@@ -10,9 +10,11 @@ const DELETE_ACCOUNT_LIMIT = 5;
 const DELETE_ACCOUNT_WINDOW_MS = 15 * 60_000;
 
 /**
- * Supprime définitivement le compte parent (RGPD) après vérification qu'aucune
- * cagnotte non soldée, bonus inutilisé ni commande en cours ne subsiste.
- * Les écritures du Grand Livre (`ledger_entries`) sont conservées anonymisées.
+ * Supprime définitivement le compte parent (RGPD), immédiatement et sans blocage.
+ * V2 : CadeauBot ne détient plus de fonds tiers. Les cascades SQL suppriment
+ * profil, listes, cadeaux et réservations ; les écritures comptables
+ * (`digital_sales`, ancien `ledger_entries`) sont conservées avec leurs clés
+ * étrangères passées à NULL (ON DELETE SET NULL) pour l'obligation légale.
  */
 export async function POST(request: Request) {
   try {
@@ -58,9 +60,11 @@ export async function POST(request: Request) {
       );
     }
 
+    // V2 : plus de fonds tiers, de bonus ni de commandes conciergerie -> aucun blocage.
+    // Seules les listes du parent sont lues pour anonymiser les traces e-mail.
     const { data: lists, error: listsErr } = await auth.supabaseAdmin
       .from("lists")
-      .select("id, title, bonus_savings_cents")
+      .select("id")
       .eq("parent_id", auth.userId);
 
     if (listsErr) {
@@ -73,84 +77,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const ownedLists = lists ?? [];
-    const listIds = ownedLists.map((l) => l.id as string);
-    const blockers: string[] = [];
-
-    if (listIds.length > 0) {
-      const [{ data: gifts, error: giftsErr }, { data: orders, error: ordersErr }] =
-        await Promise.all([
-          auth.supabaseAdmin
-            .from("gifts")
-            .select("id, title, status, funded_cents")
-            .in("list_id", listIds),
-          auth.supabaseAdmin
-            .from("concierge_orders")
-            .select("id, workflow_status")
-            .in("list_id", listIds),
-        ]);
-
-      if (giftsErr || ordersErr) {
-        return jsonUtf8(
-          {
-            ok: false,
-            error: "Impossible de vérifier l'état de vos commandes et cagnottes.",
-          },
-          500
-        );
-      }
-
-      const pendingApprovals = (orders ?? []).filter(
-        (o) => o.workflow_status === "parent_approved"
-      );
-      if (pendingApprovals.length > 0) {
-        blockers.push(
-          `${pendingApprovals.length} commande(s) validée(s) sont encore en cours de traitement par la conciergerie.`
-        );
-      }
-
-      const unsettledGifts = (gifts ?? []).filter(
-        (g) => g.status !== "purchased" && Number(g.funded_cents ?? 0) > 0
-      );
-      if (unsettledGifts.length > 0) {
-        const unsettledCents = unsettledGifts.reduce(
-          (sum, g) => sum + Number(g.funded_cents ?? 0),
-          0
-        );
-        const formattedEuros = (unsettledCents / 100).toLocaleString("fr-FR", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
-        blockers.push(
-          `${unsettledGifts.length} cadeau(x) comportent encore ${formattedEuros} € de fonds collectés non finalisés. Finalisez-les, convertissez-les ou demandez un remboursement avant de supprimer votre compte.`
-        );
-      }
-
-      const totalBonusCents = ownedLists.reduce(
-        (sum, l) => sum + Math.max(0, Number(l.bonus_savings_cents ?? 0)),
-        0
-      );
-      if (totalBonusCents > 0) {
-        const formattedBonus = (totalBonusCents / 100).toLocaleString("fr-FR", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
-        blockers.push(
-          `Il reste ${formattedBonus} € de bonus d'économies non utilisé sur vos listes.`
-        );
-      }
-    }
-
-    if (blockers.length > 0) {
-      return jsonUtf8(
-        {
-          ok: false,
-          error: blockers[0],
-          blockers,
-        },
-        409
-      );
-    }
+    const listIds = (lists ?? []).map((l) => l.id as string);
 
     // Anonymiser les traces d'e-mails contenant la PII parent avant la suppression
     const anonymizedPayload = {
