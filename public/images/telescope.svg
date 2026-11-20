@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="nightSky" x1="0" y1="0" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16382C" />
+      <stop offset="100%" stop-color="#241E1A" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#nightSky)" />
+
+  <!-- Soft horizon -->
+  <path d="M0 430 Q260 390 520 420 T800 400 L800 520 L0 520 Z" fill="#1F4E3D" opacity="0.55" />
+
+  <!-- Crescent moon -->
+  <path d="M620 90 C578 96, 548 134, 554 176 C560 218, 598 248, 640 242 C610 232, 590 202, 594 166 C598 132, 616 108, 620 90 Z" fill="#FAF6F0" />
+
+  <!-- Stars & constellation -->
+  <circle cx="170" cy="110" r="4" fill="#D4A359" />
+  <circle cx="240" cy="82" r="3" fill="#FAF6F0" />
+  <circle cx="315" cy="135" r="4.5" fill="#D4A359" />
+  <path d="M170 110 L240 82 L315 135" stroke="#FAF6F0" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="4 4" />
+  <path d="M495 100 L499 112 L511 116 L499 120 L495 132 L491 120 L479 116 L491 112 Z" fill="#D4A359" />
+  <circle cx="695" cy="240" r="3.5" fill="#FAF6F0" opacity="0.8" />
+  <circle cx="135" cy="220" r="3" fill="#FAF6F0" opacity="0.7" />
+
+  <!-- Telescope Tripod -->
+  <line x1="395" y1="275" x2="295" y2="455" stroke="#DFD5C5" stroke-width="12" stroke-linecap="round" />
+  <line x1="395" y1="275" x2="495" y2="455" stroke="#DFD5C5" stroke-width="12" stroke-linecap="round" />
+  <line x1="395" y1="275" x2="395" y2="462" stroke="#B7AA98" stroke-width="10" stroke-linecap="round" />
+  <circle cx="395" cy="275" r="18" fill="#A34326" />
+
+  <!-- Telescope Tube -->
+  <g transform="translate(395 258) rotate(-26)">
+    <rect x="-150" y="-22" width="105" height="44" rx="8" fill="#A34326" />
+    <rect x="-45" y="-28" width="165" height="56" rx="10" fill="#FAF6F0" />
+    <rect x="112" y="-34" width="44" height="68" rx="8" fill="#D4A359" />
+    <rect x="-175" y="-12" width="28" height="24" rx="5" fill="#D4A359" />
+    <rect x="30" y="-28" width="16" height="56" fill="#1F4E3D" />
+  </g>
+</svg>

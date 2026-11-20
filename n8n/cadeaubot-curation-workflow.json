@@ -1,0 +1,86 @@
+{
+  "name": "CadeauBot — Pont Webhook → Agent Personal Shopper",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cadeaubot-curation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-curation-in",
+      "name": "Webhook Curation CadeauBot",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 280],
+      "webhookId": "cadeaubot-curation"
+    },
+    {
+      "parameters": {
+        "agentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "CadeauBot — Personal Shopper"
+        },
+        "message": "={{ (() => { const payload = $json.body || $json; const p = payload.profile || payload; const exclude = Array.isArray(payload.excludeTitles) ? payload.excludeTitles : []; return [\n  `Nouvelle demande de curation CadeauBot :`,\n  `- Enfant : ${p.childName || 'Léo'}, ${p.age ?? 7} ans, genre ${p.gender || 'Neutre'}`,\n  `- Catégorie d'événement : ${p.occasion || 'Anniversaire'}`,\n  `- Passions : ${Array.isArray(p.passions) && p.passions.length ? p.passions.join(', ') : 'Éveil & Découverte'}`,\n  `- Précisions du parent : ${p.description || 'Aucune précision libre'}`,\n  exclude.length ? `- Cadeaux à EXCLURE (déjà vus ou déjà dans la liste) : ${exclude.join(' | ')}` : '',\n  Array.isArray(payload.catalog) && payload.catalog.length ? `- Catalogue transmis : ${JSON.stringify(payload.catalog.slice(0, 16))}` : '',\n  `Propose 5 idées vraiment alignées avec le profil (évite tout hors-sujet, reste humble sur les pistes d'ouverture avec aiScore 70-85, et inclus externalUrl + vraie imageUrl https:// via Microlink si trouvé sur le web).`\n].filter(Boolean).join('\\n'); })() }}",
+        "options": {
+          "useStructuredOutput": true,
+          "jsonSchemaType": "jsonSchema",
+          "jsonSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"reasoningSummary\": { \"type\": \"string\" },\n    \"suggestions\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"id\": { \"type\": \"string\" },\n          \"title\": { \"type\": \"string\" },\n          \"category\": { \"type\": \"string\" },\n          \"passions\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n          \"price\": { \"type\": \"number\" },\n          \"originalPrice\": { \"type\": \"number\" },\n          \"merchant\": { \"type\": \"string\" },\n          \"aiScore\": { \"type\": \"integer\" },\n          \"isTopPick\": { \"type\": \"boolean\" },\n          \"imageUrl\": { \"type\": \"string\" },\n          \"externalUrl\": { \"type\": \"string\" },\n          \"whyIdeal\": { \"type\": \"string\" },\n          \"stockStatus\": { \"type\": \"string\" }\n        },\n        \"required\": [\"title\", \"category\", \"price\", \"merchant\", \"whyIdeal\"]\n      }\n    }\n  },\n  \"required\": [\"reasoningSummary\", \"suggestions\"]\n}",
+          "session": {
+            "session": {
+              "sessionIdType": "customKey",
+              "sessionKey": "={{ (($json.body?.profile?.childName || $json.profile?.childName || $json.body?.childName || 'enfant').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)) + '-' + (($json.body?.profile?.occasion || $json.profile?.occasion || 'liste').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20)) }}"
+            }
+          },
+          "allowOtherNodesData": true
+        }
+      },
+      "id": "message-agent-curation",
+      "name": "Message an Agent — Personal Shopper",
+      "type": "n8n-nodes-base.messageAnAgent",
+      "typeVersion": 3.1,
+      "position": [520, 280]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const out = $json.structuredOutput || $json.output || {}; return { ok: true, source: 'n8n-published-agent', engineLabel: 'Agent Publié n8n • Personal Shopper', reasoningSummary: out.reasoningSummary || 'Sélection générée par votre Agent CadeauBot.', suggestions: Array.isArray(out.suggestions) ? out.suggestions.slice(0, 5) : [] }; })() }}",
+        "options": {}
+      },
+      "id": "respond-curation-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [820, 280]
+    }
+  ],
+  "connections": {
+    "Webhook Curation CadeauBot": {
+      "main": [
+        [
+          {
+            "node": "Message an Agent — Personal Shopper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message an Agent — Personal Shopper": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

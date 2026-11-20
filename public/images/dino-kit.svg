@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="dinoBg" x1="0" y1="0" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF6F0" />
+      <stop offset="100%" stop-color="#EFE8DC" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#dinoBg)" />
+
+  <!-- Ground & hills -->
+  <path d="M0 390 Q210 330 430 380 T800 360 L800 520 L0 520 Z" fill="#E6F0EC" />
+  <path d="M0 435 Q280 395 540 430 T800 415 L800 520 L0 520 Z" fill="#DFD5C5" opacity="0.7" />
+  <circle cx="620" cy="125" r="56" fill="#FBECE7" />
+  <circle cx="620" cy="125" r="38" fill="#A34326" opacity="0.85" />
+
+  <!-- Botanical fern leaves -->
+  <path d="M125 405 C105 335, 130 270, 175 245 C165 305, 155 360, 125 405 Z" fill="#1F4E3D" opacity="0.22" />
+  <path d="M675 400 C695 330, 675 270, 635 245 C645 300, 650 355, 675 400 Z" fill="#1F4E3D" opacity="0.22" />
+
+  <!-- Friendly Dino silhouette -->
+  <path d="M265 405 L265 330 C235 322, 195 302, 175 272 C195 272, 222 276, 245 282 C255 242, 290 218, 338 214 L365 152 C372 126, 396 110, 434 110 L492 110 C512 110, 524 122, 524 138 C524 154, 510 162, 488 162 L442 162 L442 174 L485 174 C495 174, 502 182, 502 190 C502 198, 495 204, 482 204 L430 204 C422 232, 424 265, 416 298 L442 298 L442 320 L414 320 L414 405 L382 405 L382 340 L318 340 L318 405 Z" fill="#1F4E3D" />
+  <!-- Dino eye & back plates -->
+  <circle cx="476" cy="133" r="6" fill="#FAF6F0" />
+  <path d="M352 172 L334 162 L346 188 Z" fill="#A34326" />
+  <path d="M335 204 L314 198 L328 220 Z" fill="#A34326" />
+  <path d="M306 232 L286 228 L298 248 Z" fill="#A34326" />
+
+  <!-- Fossil egg & brush -->
+  <ellipse cx="565" cy="390" rx="34" ry="42" fill="#FAF6F0" stroke="#A34326" stroke-width="4" />
+  <path d="M535 385 L555 375 L572 392 L596 380" stroke="#A34326" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

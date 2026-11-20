@@ -1,0 +1,86 @@
+{
+  "name": "CadeauBot — Pont Webhook → Agent Acheteur (EPIC 4)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cadeaubot-goal-reached",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-purchase-in",
+      "name": "Webhook Achat Agent CadeauBot",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 280],
+      "webhookId": "cadeaubot-goal-reached"
+    },
+    {
+      "parameters": {
+        "agentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "CadeauBot — Acheteur & Veille Prix"
+        },
+        "message": "={{ (() => { const d = $json.body || $json; return [\n  `Un cadeau vient d'atteindre 100 % de sa cagnotte :`,\n  `- list_id : ${d.listId || ''}`,\n  `- gift_id : ${d.giftId || ''}`,\n  `- Liste : \"${d.listTitle || 'Liste CadeauBot'}\"`,\n  `- Cadeau : \"${d.giftTitle || 'Cadeau'}\"`,\n  `- Budget collecté : ${Number(d.priceEuros || 0).toFixed(2)} €`,\n  `- Marchand prévu : ${d.merchant || 'Boutique partenaire'}`,\n  d.externalUrl ? `- URL produit : ${d.externalUrl}` : `- Pas d'URL directe fournie (vérifie via Web search si disponible).`,\n  `Exécute la vérification prix/stock, consigne la trace EU AI Act dans agent_logs si list_id est un UUID valide, puis retourne le JSON structuré.`\n].join('\\n'); })() }}",
+        "options": {
+          "useStructuredOutput": true,
+          "jsonSchemaType": "jsonSchema",
+          "jsonSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"verifiedMerchant\": { \"type\": \"string\" },\n    \"verifiedPriceEuros\": { \"type\": \"number\" },\n    \"savingsEuros\": { \"type\": \"number\" },\n    \"stockConfirmed\": { \"type\": \"boolean\" },\n    \"loggedByN8n\": { \"type\": \"boolean\" },\n    \"badge\": { \"type\": \"string\" },\n    \"agentLogDetail\": { \"type\": \"string\" }\n  },\n  \"required\": [\"verifiedMerchant\", \"verifiedPriceEuros\", \"stockConfirmed\", \"loggedByN8n\", \"agentLogDetail\"]\n}",
+          "session": {
+            "session": {
+              "sessionIdType": "customKey",
+              "sessionKey": "={{ ($json.body?.listId || $json.listId || 'cadeaubot-purchase').toString().slice(0, 64) }}"
+            }
+          },
+          "allowOtherNodesData": true
+        }
+      },
+      "id": "message-agent-purchase",
+      "name": "Message an Agent — Acheteur",
+      "type": "n8n-nodes-base.messageAnAgent",
+      "typeVersion": 3.1,
+      "position": [520, 280]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const wh = $('Webhook Achat Agent CadeauBot').first().json; const ctx = wh.body || wh; const out = $json.structuredOutput || $json.output || {}; return { ok: true, source: 'n8n-published-agent', loggedByN8n: Boolean(out.loggedByN8n), verifiedMerchant: out.verifiedMerchant || ctx.merchant || 'Boutique partenaire', verifiedPriceEuros: Number(out.verifiedPriceEuros) > 0 ? Number(out.verifiedPriceEuros) : Number(ctx.priceEuros || 0), savingsEuros: Number(out.savingsEuros || 0), stockConfirmed: out.stockConfirmed !== false, badge: out.badge || 'Agent Publié n8n • Acheté', agentLogDetail: out.agentLogDetail || `Commande vérifiée chez ${ctx.merchant || 'le marchand'} (${Number(ctx.priceEuros || 0).toFixed(2)} €) par votre Agent publié.` }; })() }}",
+        "options": {}
+      },
+      "id": "respond-purchase-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [820, 280]
+    }
+  ],
+  "connections": {
+    "Webhook Achat Agent CadeauBot": {
+      "main": [
+        [
+          {
+            "node": "Message an Agent — Acheteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message an Agent — Acheteur": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

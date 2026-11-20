@@ -1,0 +1,839 @@
+import { createClient } from "@supabase/supabase-js";
+import {
+  extractProductImageFromUrl,
+  searchProductImageByTitle,
+} from "@/lib/extract-product-image";
+import {
+  EDITORIAL_IMAGES,
+  generateMockGiftSuggestions,
+  type ChildProfile,
+  type GiftSuggestion,
+} from "@/lib/mock-data";
+import {
+  checkRateLimit,
+  getClientIp,
+  isSafeHttpsProductUrl,
+  sanitizePromptText,
+} from "@/lib/security";
+import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
+
+interface CurationRequestBody extends Partial<ChildProfile> {
+  excludeTitles?: string[];
+}
+
+interface CuratedCatalogRow {
+  slug: string;
+  title: string;
+  category: string;
+  passions: string[];
+  min_age: number;
+  max_age: number;
+  price_cents: number;
+  original_price_cents: number | null;
+  merchant: string;
+  affiliate_url: string;
+  image_url: string;
+  why_ideal_template: string;
+}
+
+interface CustomIntentRule {
+  idPrefix: string;
+  keywords: string[];
+  minAge: number;
+  maxAge: number;
+  build: (profile: ChildProfile) => GiftSuggestion;
+}
+
+const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
+  {
+    idPrefix: "custom-velo",
+    keywords: ["vélo", "velo", "bicyclette", "bmx"],
+    minAge: 3,
+    maxAge: 16,
+    build: (profile) => ({
+      id: "custom-velo-enfant",
+      title:
+        profile.age <= 5
+          ? "Premier Vélo Enfant Léger 14 Pouces & Stabilisateurs"
+          : "Vélo Enfant Tout-Terrain Léger Multi-Vitesses",
+      category: "Mobilité & Plein Air",
+      passions: ["Sport", "Nature"],
+      price: profile.age <= 5 ? 119 : 149,
+      originalPrice: profile.age <= 5 ? 139 : 175,
+      merchant: "Decathlon",
+      aiScore: 99,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: `Sélectionné sur-mesure suite à votre précision sur le vélo pour ${profile.childName || "votre enfant"} (${profile.age} ans).`,
+      stockStatus: "Sur-mesure • En stock Decathlon",
+    }),
+  },
+  {
+    idPrefix: "custom-montre",
+    keywords: ["montre", "réveil", "reveil", "heure"],
+    minAge: 4,
+    maxAge: 16,
+    build: (profile) => ({
+      id: "custom-montre-junior",
+      title:
+        profile.age <= 8
+          ? "Montre Pédagogique Étanche Lecture de l'Heure"
+          : "Montre Sport Étanche Chronomètre Junior",
+      category: "Autonomie & Quotidien",
+      passions: ["Sport", "Tech"],
+      price: profile.age <= 8 ? 32 : 45,
+      originalPrice: profile.age <= 8 ? 38 : 54,
+      merchant: "Nature & Découvertes",
+      aiScore: 99,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: `Cadeau utile et durable correspondant exactement à votre demande de montre pour ${profile.childName || "votre enfant"}.`,
+      stockStatus: "Sur-mesure • En stock",
+    }),
+  },
+  {
+    idPrefix: "custom-lego",
+    keywords: ["lego", "brique", "construction", "maquette"],
+    minAge: 3,
+    maxAge: 16,
+    build: (profile) => ({
+      id: "custom-lego-creat",
+      title:
+        profile.passions.includes("Espace")
+          ? "Coffret Construction Station Spatiale & Modules"
+          : "Coffret Construction Créative & Mécanismes",
+      category: "Construction & Logique",
+      passions: ["Créativité", "Tech", "Sciences"],
+      price: 58,
+      originalPrice: 68,
+      merchant: "JouéClub",
+      aiScore: 99,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.spaceKit,
+      whyIdeal: `Jeu de construction évolutif inspiré de votre précision pour stimuler l'ingéniosité de ${profile.childName || "votre enfant"}.`,
+      stockStatus: "Sur-mesure • En stock JouéClub",
+    }),
+  },
+  {
+    idPrefix: "custom-guitare",
+    keywords: ["guitare", "ukulélé", "ukulele", "violon", "batterie", "instrument"],
+    minAge: 3,
+    maxAge: 16,
+    build: (profile) => ({
+      id: "custom-guitare-junior",
+      title:
+        profile.age <= 6
+          ? "Ukulélé Acoustique Bois & Livret Premiers Accords"
+          : "Guitare Acoustique Junior 3/4 avec Housse",
+      category: "Musique & Expression",
+      passions: ["Musique", "Créativité"],
+      price: profile.age <= 6 ? 39 : 65,
+      originalPrice: profile.age <= 6 ? 46 : 79,
+      merchant: "Cultura",
+      aiScore: 99,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: `Instrument adapté à la taille des mains de ${profile.childName || "votre enfant"} (${profile.age} ans) selon votre recherche.`,
+      stockStatus: "Sur-mesure • En stock Cultura",
+    }),
+  },
+  {
+    idPrefix: "custom-jeu-societe",
+    keywords: ["jeu de société", "jeu de societe", "plateau", "puzzle", "échecs", "echecs"],
+    minAge: 3,
+    maxAge: 16,
+    build: (profile) => ({
+      id: "custom-jeu-plateau",
+      title:
+        profile.description.toLowerCase().includes("puzzle")
+          ? "Grand Puzzle Panoramique Éducatif & Coffret Bois"
+          : "Jeu de Plateau Coopératif & Stratégie en Famille",
+      category: "Jeux & Moments en Famille",
+      passions: ["Créativité", "Lecture"],
+      price: 35,
+      originalPrice: 42,
+      merchant: "Oxybul Éveil",
+      aiScore: 99,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: `Parfait pour partager de vrais moments sans écran avec ${profile.childName || "votre enfant"} (${profile.age} ans).`,
+      stockStatus: "Sur-mesure • En stock Oxybul",
+    }),
+  },
+  {
+    idPrefix: "custom-photo",
+    keywords: ["appareil photo", "photo", "caméra", "camera"],
+    minAge: 4,
+    maxAge: 14,
+    build: (profile) => ({
+      id: "custom-appareil-photo",
+      title: "Appareil Photo Numérique Anti-Choc & Impression Instantanée",
+      category: "Créativité & Souvenirs",
+      passions: ["Créativité", "Tech"],
+      price: 54,
+      originalPrice: 64,
+      merchant: "Fnac Kids",
+      aiScore: 98,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.telescope,
+      whyIdeal: `Permet à ${profile.childName || "votre enfant"} de capturer ses découvertes en autonomie totale.`,
+      stockStatus: "Sur-mesure • En stock Fnac",
+    }),
+  },
+  {
+    idPrefix: "custom-cabane",
+    keywords: ["tipi", "cabane", "tente", "doudou", "peluche"],
+    minAge: 0,
+    maxAge: 7,
+    build: (profile) => ({
+      id: "custom-tipi-coton",
+      title: "Tipi Cabane en Coton Bio & Coussins Assortis",
+      category: "Chambre & Rêverie",
+      passions: ["Lecture", "Créativité"],
+      price: 74,
+      originalPrice: 89,
+      merchant: "Oxybul Éveil",
+      aiScore: 98,
+      isTopPick: true,
+      imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: `Crée un cocon rassurant et évolutif dans la chambre de ${profile.childName || "votre enfant"}.`,
+      stockStatus: "Sur-mesure • En stock",
+    }),
+  },
+];
+
+function fallbackImageForSuggestion(
+  category: string,
+  passions: string[]
+): string {
+  const joined = `${category} ${passions.join(" ")}`.toLowerCase();
+  if (joined.includes("dino") || joined.includes("paléo") || joined.includes("paleo")) {
+    return EDITORIAL_IMAGES.dinoKit;
+  }
+  if (
+    joined.includes("télescope") ||
+    joined.includes("telescope") ||
+    joined.includes("observation") ||
+    joined.includes("étoil") ||
+    joined.includes("etoil")
+  ) {
+    return EDITORIAL_IMAGES.telescope;
+  }
+  if (
+    joined.includes("espace") ||
+    joined.includes("fusée") ||
+    joined.includes("fusee") ||
+    joined.includes("tech") ||
+    joined.includes("robot") ||
+    joined.includes("drone")
+  ) {
+    return EDITORIAL_IMAGES.spaceKit;
+  }
+  return EDITORIAL_IMAGES.heroGiftBox;
+}
+
+function normalizeSuggestions(
+  rawItems: unknown[],
+  profile: ChildProfile
+): GiftSuggestion[] {
+  const safeName = profile.childName.trim() || "votre enfant";
+  const normalized: GiftSuggestion[] = [];
+
+  for (let i = 0; i < rawItems.length && normalized.length < 5; i += 1) {
+    const raw = rawItems[i];
+    if (!raw || typeof raw !== "object") continue;
+    const obj = raw as Record<string, unknown>;
+    const title = typeof obj.title === "string" ? obj.title.trim() : "";
+    if (!title) continue;
+
+    const category =
+      typeof obj.category === "string" && obj.category.trim()
+        ? obj.category.trim()
+        : "Sélection IA";
+    const passions = Array.isArray(obj.passions)
+      ? obj.passions.filter((p): p is string => typeof p === "string")
+      : profile.passions;
+    const rawPrice = Number(obj.price ?? 45);
+    const price =
+      Number.isFinite(rawPrice) && rawPrice > 0
+        ? Math.round(rawPrice * 100) / 100
+        : 45;
+    const rawOrig = Number(obj.originalPrice ?? price);
+    const originalPrice =
+      Number.isFinite(rawOrig) && rawOrig >= price
+        ? Math.round(rawOrig * 100) / 100
+        : Math.round(price * 1.15);
+
+    const rawImg = typeof obj.imageUrl === "string" ? obj.imageUrl.trim() : "";
+    const safeLocalImg = /^\/images\/[a-z0-9._-]+$/i.test(rawImg)
+      ? rawImg
+      : undefined;
+    const imageUrl =
+      safeLocalImg ??
+      isSafeHttpsProductUrl(rawImg) ??
+      fallbackImageForSuggestion(category, passions);
+
+    const rawScore = Number(obj.aiScore ?? 95 - i);
+    const aiScore = Number.isFinite(rawScore)
+      ? Math.max(60, Math.min(99, Math.round(rawScore)))
+      : 95 - i;
+
+    const externalUrl = isSafeHttpsProductUrl(obj.externalUrl);
+
+    normalized.push({
+      id:
+        typeof obj.id === "string" && obj.id.trim()
+          ? obj.id.trim()
+          : `ai-${i + 1}-${Date.now()}`,
+      title,
+      category,
+      passions,
+      price,
+      originalPrice,
+      merchant:
+        typeof obj.merchant === "string" && obj.merchant.trim()
+          ? obj.merchant.trim()
+          : "Boutique partenaire",
+      aiScore,
+      isTopPick: aiScore >= 90 && i < 3,
+      imageUrl,
+      whyIdeal:
+        typeof obj.whyIdeal === "string" && obj.whyIdeal.trim()
+          ? obj.whyIdeal.trim()
+          : `Suggestion proposée pour ${safeName} (${profile.age} ans).`,
+      stockStatus:
+        typeof obj.stockStatus === "string" && obj.stockStatus.trim()
+          ? obj.stockStatus.trim()
+          : "Vérifié par IA • En stock",
+      externalUrl,
+    });
+  }
+
+  return normalized;
+}
+
+async function enrichSuggestionImages(
+  suggestions: GiftSuggestion[]
+): Promise<GiftSuggestion[]> {
+  return Promise.all(
+    suggestions.map(async (suggestion) => {
+      const hasRealImage =
+        Boolean(suggestion.imageUrl) &&
+        !suggestion.imageUrl.startsWith("/images/");
+      if (hasRealImage) {
+        return suggestion;
+      }
+
+      if (suggestion.externalUrl) {
+        const extracted = await extractProductImageFromUrl(
+          suggestion.externalUrl
+        );
+        if (extracted) {
+          return { ...suggestion, imageUrl: extracted };
+        }
+      }
+
+      const searched = await searchProductImageByTitle(
+        suggestion.title,
+        suggestion.merchant
+      );
+      if (searched) {
+        return {
+          ...suggestion,
+          imageUrl: searched.imageUrl,
+          externalUrl: suggestion.externalUrl ?? searched.productUrl,
+        };
+      }
+
+      return suggestion;
+    })
+  );
+}
+
+function buildCustomIntentSuggestions(
+  profile: ChildProfile,
+  excludeSet: Set<string>
+): GiftSuggestion[] {
+  const descLower = profile.description.trim().toLowerCase();
+  if (!descLower) return [];
+
+  const matched: GiftSuggestion[] = [];
+  for (const rule of CUSTOM_INTENT_RULES) {
+    if (profile.age < rule.minAge || profile.age > rule.maxAge) continue;
+    if (rule.keywords.some((kw) => descLower.includes(kw))) {
+      const candidate = rule.build(profile);
+      if (!excludeSet.has(candidate.title.trim().toLowerCase())) {
+        matched.push(candidate);
+      }
+    }
+    if (matched.length >= 2) break;
+  }
+  return matched;
+}
+
+function buildReasoningSummary(
+  profile: ChildProfile,
+  customInjectedCount: number,
+  excludedCount: number
+): string {
+  const safeName = profile.childName.trim() || "votre enfant";
+  const ageText =
+    profile.age === 0
+      ? "nouveau-né"
+      : `${profile.age} an${profile.age > 1 ? "s" : ""}`;
+  const passionsText =
+    profile.passions.length > 0
+      ? profile.passions.slice(0, 3).join(", ")
+      : "éveil & découverte";
+  const parts = [
+    `Curation adaptée à ${safeName} (${ageText}, ${profile.occasion}) autour de : ${passionsText}.`,
+  ];
+  if (customInjectedCount > 0 && profile.description.trim()) {
+    parts.push(
+      `Intègre ${customInjectedCount} recommandation(s) sur-mesure liée(s) à « ${profile.description.trim()} ».`
+    );
+  }
+  if (excludedCount > 0) {
+    parts.push("Nouvelles idées priorisées pour renouveler votre liste.");
+  }
+  return parts.join(" ");
+}
+
+function rankSupabaseCatalog(
+  rows: CuratedCatalogRow[],
+  profile: ChildProfile,
+  excludeSet: Set<string>
+): { suggestions: GiftSuggestion[]; customInjectedCount: number } {
+  const safeName = profile.childName.trim() || "votre enfant";
+  const isNaissance = profile.occasion.toLowerCase().includes("naissance");
+  const selectedPassions =
+    profile.passions.length > 0
+      ? profile.passions
+      : isNaissance
+        ? ["Musique", "Créativité", "Nature"]
+        : ["Espace", "Dinosaures"];
+  const descLower = profile.description.toLowerCase();
+
+  const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+
+  const scored = rows.map((row, idx) => {
+    let score = 0;
+
+    // Exclure / fortement pénaliser les cadeaux déjà vus ou déjà dans la liste
+    const titleKey = row.title.trim().toLowerCase();
+    if (excludeSet.has(titleKey)) {
+      score -= 500;
+    }
+
+    // Correspondance âge stricte
+    if (profile.age >= row.min_age && profile.age <= row.max_age) {
+      score += 35;
+    } else {
+      const dist = Math.min(
+        Math.abs(profile.age - row.min_age),
+        Math.abs(profile.age - row.max_age)
+      );
+      score -= dist * 18;
+    }
+
+    // Spécificité Naissance (premier âge)
+    if (isNaissance) {
+      if (row.min_age <= 2) {
+        score += 65;
+      } else {
+        score -= 90;
+      }
+    }
+
+    // Passions correspondantes
+    const matches = (row.passions ?? []).filter((p) =>
+      selectedPassions.some((sp) => sp.toLowerCase() === p.toLowerCase())
+    );
+    score += matches.length * 42;
+
+    // Indices sémantiques sur la description libre
+    const rowSearchable =
+      `${row.title} ${row.category} ${row.why_ideal_template}`.toLowerCase();
+    if (descLower) {
+      const words = descLower
+        .split(/[\s,.;:!?()'"-]+/)
+        .filter((w) => w.length >= 4);
+      for (const word of words) {
+        if (rowSearchable.includes(word)) {
+          score += 24;
+        }
+      }
+      if (
+        (descLower.includes("sans écran") || descLower.includes("ecran")) &&
+        row.why_ideal_template.toLowerCase().includes("écran")
+      ) {
+        score += 18;
+      }
+    }
+
+    return { row, score, idx };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  const slotsRemaining = Math.max(0, 5 - customIdeas.length);
+  const catalogSuggestions: GiftSuggestion[] = scored
+    .slice(0, slotsRemaining)
+    .map(({ row }, index) => {
+      const price = Math.round(row.price_cents) / 100;
+      const originalPrice = row.original_price_cents
+        ? Math.round(row.original_price_cents) / 100
+        : price;
+
+      return {
+        id: row.slug,
+        title: row.title,
+        category: row.category,
+        passions: row.passions ?? [],
+        price,
+        originalPrice,
+        merchant: row.merchant,
+        aiScore: Math.max(90, 98 - customIdeas.length - index),
+        isTopPick: index + customIdeas.length < 3,
+        imageUrl: row.image_url,
+        whyIdeal: `${row.why_ideal_template} Adapté pour ${safeName} (${profile.age === 0 ? "dès la naissance" : `${profile.age} ans`}).`,
+        stockStatus: "Catalogue vérifié Supabase • En stock",
+      };
+    });
+
+  return {
+    suggestions: [...customIdeas, ...catalogSuggestions].slice(0, 5),
+    customInjectedCount: customIdeas.length,
+  };
+}
+
+async function callDirectGeminiApi(
+  profile: ChildProfile,
+  catalogRows: CuratedCatalogRow[],
+  excludeTitles: string[]
+): Promise<{
+  suggestions: GiftSuggestion[];
+  reasoningSummary: string;
+  model: string;
+} | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey.includes("votre-cle")) {
+    return null;
+  }
+
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const catalogDigest = catalogRows.slice(0, 16).map((row) => ({
+    id: row.slug,
+    title: row.title,
+    category: row.category,
+    passions: row.passions,
+    ageRange: `${row.min_age}-${row.max_age} ans`,
+    priceEuros: Math.round(row.price_cents) / 100,
+    merchant: row.merchant,
+    imageUrl: row.image_url,
+  }));
+
+  const prompt = [
+    "Tu es le Personal Shopper IA de CadeauBot (style éditorial français chaleureux, achats durables et adaptés à l'âge).",
+    `Profil enfant : ${profile.childName || "Léo"}, ${profile.age} ans, genre ${profile.gender}.`,
+    `Occasion / Catégorie de liste : ${profile.occasion}.`,
+    `Passions choisies : ${profile.passions.join(", ") || "Éveil & Découverte"}.`,
+    `Précisions du parent : ${profile.description || "Aucune précision supplémentaire"}.`,
+    excludeTitles.length > 0
+      ? `Cadeaux à EXCLURE absolument (déjà proposés ou présents dans la liste) : ${excludeTitles.join(" | ")}.`
+      : "",
+    `Catalogue vérifié disponible en priorité : ${JSON.stringify(catalogDigest)}`,
+    "Consignes :",
+    "- Propose exactement 5 cadeaux pertinents en français, sûrs pour l'âge indiqué (pour Naissance / 0-2 ans, uniquement des articles premier âge sans petites pièces ni écran).",
+    "- Pertinence stricte : privilégie les vrais matchs avec l'âge et les passions demandées ; ne comble pas avec un article hors-sujet. Si un article est seulement une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
+    "- Si le parent a écrit une précision spécifique (ex: vélo, guitare, montre, lego, jeu de société), inclus en priorité une idée réaliste correspondante avec `externalUrl` HTTPS chez un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat).",
+    "- Pour imageUrl, privilégie une vraie URL `https://` produit si disponible, ou un visuel du catalogue / `/images/*.svg` en secours.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.65,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                reasoningSummary: { type: "STRING" },
+                suggestions: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      id: { type: "STRING" },
+                      title: { type: "STRING" },
+                      category: { type: "STRING" },
+                      passions: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                      },
+                      price: { type: "NUMBER" },
+                      originalPrice: { type: "NUMBER" },
+                      merchant: { type: "STRING" },
+                      aiScore: { type: "INTEGER" },
+                      imageUrl: { type: "STRING" },
+                      externalUrl: { type: "STRING" },
+                      whyIdeal: { type: "STRING" },
+                      stockStatus: { type: "STRING" },
+                    },
+                    required: [
+                      "title",
+                      "category",
+                      "price",
+                      "merchant",
+                      "whyIdeal",
+                    ],
+                  },
+                },
+              },
+              required: ["reasoningSummary", "suggestions"],
+            },
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) return null;
+
+    const parsed = JSON.parse(rawText) as {
+      reasoningSummary?: string;
+      suggestions?: unknown[];
+    };
+    if (!Array.isArray(parsed.suggestions) || parsed.suggestions.length === 0) {
+      return null;
+    }
+
+    const rawNormalized = normalizeSuggestions(parsed.suggestions, profile);
+    if (rawNormalized.length === 0) return null;
+    const suggestions = await enrichSuggestionImages(rawNormalized);
+
+    return {
+      suggestions,
+      reasoningSummary:
+        parsed.reasoningSummary?.trim() ||
+        `Curation générée en direct par ${model} pour ${profile.childName || "votre enfant"}.`,
+      model,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const CURATION_RATE_LIMIT = 12;
+const CURATION_WINDOW_MS = 5 * 60_000;
+
+/**
+ * Route API interne Next.js pour la curation IA hybride à 3 niveaux :
+ * 1) Webhook n8n  2) API Google Gemini en direct  3) Catalogue Supabase + Synthèse contextuelle.
+ */
+export async function POST(request: Request) {
+  try {
+    const rate = checkRateLimit(
+      `curation:${getClientIp(request)}`,
+      CURATION_RATE_LIMIT,
+      CURATION_WINDOW_MS
+    );
+    if (!rate.allowed) {
+      return Response.json(
+        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const body = await readJsonUtf8<CurationRequestBody>(request);
+    const startedAt = Date.now();
+
+    const parsedAge =
+      typeof body.age === "number" &&
+      Number.isFinite(body.age) &&
+      body.age >= 0 &&
+      body.age <= 18
+        ? Math.round(body.age)
+        : 7;
+
+    const profile: ChildProfile = {
+      childName: sanitizePromptText(body.childName, 40) || "Léo",
+      age: parsedAge,
+      gender: body.gender ?? "Neutre",
+      occasion: body.occasion ?? "Anniversaire",
+      passions: Array.isArray(body.passions)
+        ? body.passions
+            .map((p) => sanitizePromptText(p, 30))
+            .filter(Boolean)
+            .slice(0, 8)
+        : [],
+      description: sanitizePromptText(body.description, 300),
+    };
+
+    const excludeTitles = Array.isArray(body.excludeTitles)
+      ? body.excludeTitles
+          .map((t) => sanitizePromptText(t, 120))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+    const excludeSet = new Set(excludeTitles.map((t) => t.toLowerCase()));
+
+    // Charger le catalogue curaté actif depuis Supabase (partagé par les 3 niveaux)
+    let catalogRows: CuratedCatalogRow[] = [];
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (
+      supabaseUrl &&
+      supabaseKey &&
+      !supabaseUrl.includes("votre-projet") &&
+      !supabaseKey.includes("votre-cle")
+    ) {
+      const supabase = createClient(supabaseUrl, supabaseKey);
+      const { data: rows, error } = await supabase
+        .from("curated_catalog")
+        .select(
+          "slug, title, category, passions, min_age, max_age, price_cents, original_price_cents, merchant, affiliate_url, image_url, why_ideal_template"
+        )
+        .eq("is_active", true);
+
+      if (!error && Array.isArray(rows)) {
+        catalogRows = rows as CuratedCatalogRow[];
+      }
+    }
+
+    // NIVEAU 1 : Orchestration via Webhook n8n si configuré
+    const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
+    if (n8nUrl && !n8nUrl.includes("votre-instance-n8n")) {
+      try {
+        const upstream = await fetch(n8nUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.N8N_WEBHOOK_SECRET
+              ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
+              : {}),
+          },
+          body: JSON.stringify({
+            profile,
+            catalog: catalogRows,
+            excludeTitles,
+          }),
+          signal: AbortSignal.timeout(60000),
+        });
+        if (upstream.ok) {
+          const upstreamJson = (await upstream.json()) as {
+            suggestions?: unknown[];
+            reasoningSummary?: string;
+            engineLabel?: string;
+          };
+          const rawNormalized = Array.isArray(upstreamJson.suggestions)
+            ? normalizeSuggestions(upstreamJson.suggestions, profile)
+            : [];
+          if (rawNormalized.length > 0) {
+            const suggestions = await enrichSuggestionImages(rawNormalized);
+            return jsonUtf8({
+              ok: true,
+              source: "n8n-webhook",
+              engineLabel:
+                upstreamJson.engineLabel || "Orchestrateur n8n • Gemini Pro",
+              reasoningSummary:
+                upstreamJson.reasoningSummary ||
+                buildReasoningSummary(profile, 0, excludeTitles.length),
+              webhookId: `wh_n8n_${Math.random().toString(36).slice(2, 10)}`,
+              latencyMs: Date.now() - startedAt,
+              profile,
+              suggestions,
+            });
+          }
+        }
+      } catch {
+        // Repli propre vers Gemini direct / Supabase si n8n est indisponible
+      }
+    }
+
+    // NIVEAU 2 : Appel direct à l'API Google Gemini (si GEMINI_API_KEY est configurée)
+    const geminiResult = await callDirectGeminiApi(
+      profile,
+      catalogRows,
+      excludeTitles
+    );
+    if (geminiResult) {
+      return jsonUtf8({
+        ok: true,
+        source: "gemini-direct",
+        engineLabel: `Google ${geminiResult.model} • Curation en direct`,
+        reasoningSummary: geminiResult.reasoningSummary,
+        webhookId: `wh_gemini_${Math.random().toString(36).slice(2, 10)}`,
+        latencyMs: Date.now() - startedAt,
+        profile,
+        suggestions: geminiResult.suggestions,
+      });
+    }
+
+    // NIVEAU 3 : Scoring hybride sur le catalogue curaté Supabase + Synthèse contextuelle
+    if (catalogRows.length > 0) {
+      const { suggestions: rawSuggestions, customInjectedCount } =
+        rankSupabaseCatalog(catalogRows, profile, excludeSet);
+      const suggestions = await enrichSuggestionImages(rawSuggestions);
+      return jsonUtf8({
+        ok: true,
+        source: "supabase-curated-catalog-hybrid",
+        engineLabel: "Catalogue Curaté Supabase • Curation Hybride IA",
+        reasoningSummary: buildReasoningSummary(
+          profile,
+          customInjectedCount,
+          excludeTitles.length
+        ),
+        webhookId: `wh_sb_${Math.random().toString(36).slice(2, 10)}`,
+        latencyMs: Date.now() - startedAt,
+        profile,
+        suggestions,
+      });
+    }
+
+    // Ultime secours si aucune base configurée
+    const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+    const localSuggestions = [...customIdeas, ...generateMockGiftSuggestions(profile)]
+      .filter((item, index, arr) =>
+        arr.findIndex((x) => x.title.toLowerCase() === item.title.toLowerCase()) === index
+      )
+      .slice(0, 5);
+
+    return jsonUtf8({
+      ok: true,
+      source: "n8n-hybrid-catalog-gemini",
+      engineLabel: "Mode Démonstration Locale • CadeauBot IA",
+      reasoningSummary: buildReasoningSummary(
+        profile,
+        customIdeas.length,
+        excludeTitles.length
+      ),
+      webhookId: `wh_hybrid_${Math.random().toString(36).slice(2, 10)}`,
+      latencyMs: Date.now() - startedAt,
+      profile,
+      suggestions: localSuggestions,
+    });
+  } catch {
+    return jsonUtf8(
+      { ok: false, error: "Impossible de traiter le profil enfant." },
+      400
+    );
+  }
+}

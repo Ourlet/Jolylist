@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="spaceBg" x1="0" y1="0" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16382C" />
+      <stop offset="100%" stop-color="#1F4E3D" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#spaceBg)" />
+
+  <!-- Orbit rings -->
+  <ellipse cx="400" cy="270" rx="280" ry="120" transform="rotate(-14 400 270)" stroke="#E6F0EC" stroke-opacity="0.2" stroke-width="2" stroke-dasharray="8 8" />
+  <ellipse cx="400" cy="270" rx="190" ry="75" transform="rotate(-14 400 270)" stroke="#D4A359" stroke-opacity="0.35" stroke-width="2" />
+
+  <!-- Planet Saturn -->
+  <circle cx="170" cy="145" r="46" fill="#A34326" />
+  <ellipse cx="170" cy="148" rx="78" ry="18" transform="rotate(-18 170 148)" stroke="#FAF6F0" stroke-width="6" stroke-opacity="0.85" />
+
+  <!-- Moon -->
+  <circle cx="645" cy="135" r="36" fill="#FAF6F0" opacity="0.92" />
+  <circle cx="633" cy="126" r="7" fill="#DFD5C5" />
+  <circle cx="658" cy="147" r="10" fill="#DFD5C5" />
+
+  <!-- Rocket -->
+  <g transform="translate(400 250) rotate(18)">
+    <!-- Flame -->
+    <path d="M-22 98 C-26 145, 0 175, 0 175 C0 175, 26 145, 22 98 Z" fill="#D4A359" />
+    <path d="M-12 98 C-14 128, 0 148, 0 148 C0 148, 14 128, 12 98 Z" fill="#FAF6F0" />
+    <!-- Fins -->
+    <path d="M-42 52 L-82 104 L-36 92 Z" fill="#A34326" />
+    <path d="M42 52 L82 104 L36 92 Z" fill="#A34326" />
+    <!-- Body -->
+    <path d="M0 -130 C44 -70, 48 25, 38 98 L-38 98 C-48 25, -44 -70, 0 -130 Z" fill="#FAF6F0" />
+    <!-- Nose cone -->
+    <path d="M0 -130 C23 -98, 34 -68, 38 -42 L-38 -42 C-34 -68, -23 -98, 0 -130 Z" fill="#A34326" />
+    <!-- Window -->
+    <circle cx="0" cy="8" r="24" fill="#1F4E3D" stroke="#D4A359" stroke-width="6" />
+    <circle cx="-6" cy="2" r="6" fill="#E6F0EC" opacity="0.7" />
+  </g>
+
+  <!-- Stars -->
+  <path d="M130 350 L134 362 L146 366 L134 370 L130 382 L126 370 L114 366 L126 362 Z" fill="#D4A359" />
+  <path d="M665 340 L670 355 L685 360 L670 365 L665 380 L660 365 L645 360 L660 355 Z" fill="#FAF6F0" />
+  <circle cx="290" cy="95" r="3" fill="#FAF6F0" opacity="0.8" />
+  <circle cx="525" cy="90" r="4" fill="#D4A359" opacity="0.9" />
+  <circle cx="585" cy="435" r="3.5" fill="#FAF6F0" opacity="0.7" />
+  <circle cx="240" cy="410" r="3" fill="#D4A359" opacity="0.7" />
+</svg>

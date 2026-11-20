@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF6F0" />
+      <stop offset="100%" stop-color="#EFE8DC" />
+    </linearGradient>
+    <linearGradient id="boxGrad" x1="250" y1="180" x2="550" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1F4E3D" />
+      <stop offset="100%" stop-color="#16382C" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#bg)" />
+  <circle cx="150" cy="120" r="85" fill="#E6F0EC" />
+  <circle cx="660" cy="400" r="110" fill="#FBECE7" />
+  <circle cx="640" cy="110" r="46" fill="#EFE8DC" stroke="#DFD5C5" stroke-width="2" />
+
+  <!-- Botanical leaves -->
+  <path d="M180 390 C140 340, 145 270, 210 250 C205 315, 200 360, 180 390 Z" fill="#1F4E3D" opacity="0.16" />
+  <path d="M620 380 C665 335, 665 265, 600 245 C605 310, 608 355, 620 380 Z" fill="#A34326" opacity="0.18" />
+
+  <!-- Soft shadow -->
+  <ellipse cx="400" cy="432" rx="185" ry="20" fill="#241E1A" opacity="0.1" />
+
+  <!-- Gift box body -->
+  <rect x="245" y="210" width="310" height="215" rx="16" fill="url(#boxGrad)" />
+  <rect x="230" y="170" width="340" height="56" rx="12" fill="#275D49" />
+  <rect x="230" y="218" width="340" height="8" fill="#133126" opacity="0.35" />
+
+  <!-- Terracotta ribbon -->
+  <rect x="378" y="170" width="44" height="255" fill="#A34326" />
+  <rect x="245" y="292" width="310" height="36" fill="#A34326" />
+
+  <!-- Bow loops -->
+  <path d="M400 172 C355 110, 290 120, 315 166 C332 186, 378 178, 400 172 Z" fill="#B85334" />
+  <path d="M400 172 C445 110, 510 120, 485 166 C468 186, 422 178, 400 172 Z" fill="#A34326" />
+  <circle cx="400" cy="170" r="18" fill="#D4A359" />
+
+  <!-- Sparkles -->
+  <path d="M210 155 L216 172 L233 178 L216 184 L210 201 L204 184 L187 178 L204 172 Z" fill="#D4A359" />
+  <path d="M595 155 L599 167 L611 171 L599 175 L595 187 L591 175 L579 171 L591 167 Z" fill="#A34326" />
+  <circle cx="290" cy="105" r="5" fill="#1F4E3D" opacity="0.45" />
+  <circle cx="520" cy="95" r="6" fill="#D4A359" opacity="0.8" />
+</svg>
