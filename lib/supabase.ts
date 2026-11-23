@@ -4,7 +4,6 @@ import type { ComparedOffer } from "@/lib/concierge";
 import {
   EDITORIAL_IMAGES,
   type AgentLog,
-  type Contribution,
   type GiftList,
   type GiftSuggestion,
   type ListOccasion,
@@ -71,7 +70,7 @@ export function getSupabaseClient(): SupabaseClient | null {
  */
 export async function savePublishedList(
   payload: PublishedListPayload
-): Promise<{ mode: "supabase" | "local"; slug: string }> {
+): Promise<{ mode: "supabase" | "local"; slug: string; error?: string }> {
   const client = getSupabaseClient();
 
   if (client) {
@@ -116,11 +115,6 @@ export async function savePublishedList(
           title: gift.title,
           category: gift.category,
           price_cents: Math.round(gift.price * 100),
-          funded_cents: 0,
-          shipping_included_cents: Math.max(
-            0,
-            Math.round((gift.shippingIncluded ?? 0) * 100)
-          ),
           merchant: gift.merchant,
           external_url: gift.externalUrl ?? null,
           image_url: gift.imageUrl,
@@ -128,7 +122,17 @@ export async function savePublishedList(
           status: "available",
         }));
 
-        await client.from("gifts").insert(giftRows);
+        const { error: giftsError } = await client
+          .from("gifts")
+          .insert(giftRows);
+        if (giftsError) {
+          console.error("savePublishedList gifts insert error:", giftsError.message);
+          return {
+            mode: "supabase",
+            slug: insertedList.slug,
+            error: `La liste a été créée, mais certains cadeaux n'ont pas pu être enregistrés (${giftsError.message}).`,
+          };
+        }
         return { mode: "supabase", slug: insertedList.slug };
       }
     }
@@ -820,8 +824,6 @@ export async function addGiftToSupabaseList(
       gift.category?.trim() ||
       (trimmedUrl ? "Lien choisi par le parent" : "Sélection"),
     price_cents: Math.max(100, Math.round(gift.price * 100)),
-    funded_cents: 0,
-    shipping_included_cents: 0,
     merchant: gift.merchant.trim() || "Boutique partenaire",
     external_url: trimmedUrl,
     image_url: gift.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,

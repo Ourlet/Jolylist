@@ -199,7 +199,7 @@ export default function LoginPage() {
           <p className="text-xs leading-relaxed text-muted">
             {mode === "forgot"
               ? "Saisissez votre adresse email pour recevoir un lien sécurisé de réinitialisation."
-              : "Sauvegardez vos sélections IA et suivez les achats de votre agent."}
+              : "Sauvegardez vos sélections IA, partagez vos listes et suivez les réservations de vos proches."}
           </p>
           {supabaseConfigured && (
             <span className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-[11px] font-semibold text-forest-ink">
@@ -373,7 +373,7 @@ export default function LoginPage() {
                 rel="noopener noreferrer"
                 className="underline hover:text-ink"
               >
-                CGV &amp; Mandat
+                CGU / CGV
               </Link>{" "}
               et notre{" "}
               <Link
@@ -393,7 +393,7 @@ export default function LoginPage() {
           href="/liste/demo"
           className="rounded-sm border border-outline-variant bg-white py-2.5 text-center text-xs font-semibold text-muted transition-colors hover:border-forest hover:text-ink"
         >
-          Voir un exemple de cagnotte invité →
+          Voir un exemple de liste invité →
         </Link>
       </div>
     </div>

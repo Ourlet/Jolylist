@@ -47,8 +47,9 @@ function isAlreadyAffiliatedUrl(parsed: URL): boolean {
  */
 export function buildAffiliateUrl(
   rawUrl: string,
-  _merchant?: string | null
+  merchant?: string | null
 ): AffiliateLinkResult | null {
+  void merchant;
   const parsed = parseSafePublicUrl(rawUrl);
   if (!parsed) return null;
 

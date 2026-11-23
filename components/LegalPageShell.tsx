@@ -15,7 +15,7 @@ interface LegalPageShellProps {
 }
 
 const LEGAL_TABS: { href: LegalPath; label: string }[] = [
-  { href: "/cgv", label: "CGV & Mandat conciergerie" },
+  { href: "/cgv", label: "CGU / CGV (Pass & Affiliation)" },
   { href: "/confidentialite", label: "Confidentialité (RGPD)" },
   { href: "/mentions-legales", label: "Mentions légales" },
 ];

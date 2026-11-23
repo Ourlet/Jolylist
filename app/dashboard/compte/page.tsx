@@ -258,11 +258,12 @@ export default function CompteParentPage() {
           Espace Personnel &amp; Sécurité
         </span>
         <h1 className="mt-1 font-serif text-3xl font-bold text-ink">
-          Mon compte &amp; Adresse de livraison
+          Mon compte &amp; Coordonnées
         </h1>
         <p className="mt-1.5 text-sm text-muted">
-          Gérez vos identifiants Supabase (email, mot de passe) et l&apos;adresse postale
-          utilisée par notre Agent IA lors des expéditions.
+          Gérez vos identifiants Supabase (email, mot de passe) et votre adresse
+          postale facultative, communiquée uniquement après réservation si vous
+          activez l&apos;option sur votre liste.
         </p>
       </div>
 
@@ -300,10 +301,11 @@ export default function CompteParentPage() {
                 <MapPin className="h-5 w-5 text-forest" />
                 <div>
                   <h2 className="font-serif text-xl font-bold text-ink">
-                    Coordonnées &amp; Adresse de livraison
+                    Coordonnées &amp; Adresse postale (facultative)
                   </h2>
                   <p className="text-xs text-muted">
-                    Utilisée uniquement pour livrer les cadeaux financés à 100 %.
+                    Visible par un proche uniquement après réservation d&apos;un
+                    cadeau si vous activez l&apos;option sur votre liste.
                   </p>
                 </div>
               </div>
@@ -565,7 +567,8 @@ export default function CompteParentPage() {
                       Back-Office Opérateur
                     </p>
                     <p className="mt-0.5 text-xs text-ink/85">
-                      Accéder à la file conciergerie et à la comptabilité Stripe.
+                      Accéder aux revenus Pass, pourboires, clics affiliés et
+                      notifications.
                     </p>
                   </div>
                   <Link
@@ -591,10 +594,10 @@ export default function CompteParentPage() {
                       Zone de danger — Supprimer mon compte
                     </h2>
                     <p className="mt-0.5 text-xs text-muted">
-                      Supprime définitivement votre profil, votre adresse postale
-                      et vos listes. Impossible tant qu&apos;une cagnotte non
-                      soldée ou une commande en cours subsiste ; les écritures
-                      comptables obligatoires sont conservées de façon anonyme.
+                      Supprime définitivement votre profil, votre adresse
+                      postale et vos listes à tout moment. Les justificatifs
+                      comptables obligatoires (ventes numériques Stripe) sont
+                      conservés de façon anonyme.
                     </p>
                   </div>
                 </div>

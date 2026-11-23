@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const alt =
-  "CadeauBot — Des cadeaux choisis avec soin, financés ensemble";
+  "CadeauBot — Listes de cadeaux enfants, comparateur IA & zéro doublon";
 
 export const size = {
   width: 1200,
@@ -48,7 +48,7 @@ export default function OpenGraphImage() {
               textTransform: "uppercase",
             }}
           >
-            Personal Shopper IA &amp; Cagnotte
+            Personal Shopper IA &amp; Liste anti-doublon
           </div>
 
           <div
@@ -75,7 +75,7 @@ export default function OpenGraphImage() {
               color: "#1C241E",
             }}
           >
-            Des cadeaux choisis avec soin, financés ensemble.
+            Des cadeaux choisis avec soin, réservés sans doublon.
           </div>
 
           <div
@@ -86,8 +86,8 @@ export default function OpenGraphImage() {
               color: "#4F5A51",
             }}
           >
-            Curation sur-mesure par IA • Cagnotte Stripe sans création de compte
-            • Achat conciergerie au meilleur prix
+            Curation sur-mesure par IA • Réservation sans compte • Comparateur
+            multi-marchands
           </div>
         </div>
 
@@ -110,7 +110,7 @@ export default function OpenGraphImage() {
               fontWeight: 700,
             }}
           >
-            Paiements 100 % sécurisés par Stripe
+            100 % gratuit pour démarrer • Pass Liste Magique 6,90 €
           </div>
           <div style={{ display: "flex" }}>cadeaubot.fr</div>
         </div>

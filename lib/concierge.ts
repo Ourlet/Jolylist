@@ -8,42 +8,6 @@ export interface ComparedOffer {
   isRecommended?: boolean;
 }
 
-export const DIGITAL_GIFT_CARD_BRANDS = [
-  "Carte multi-enseignes (Illicado / Ethi'Kdo — montant exact)",
-  "Fnac / Darty",
-  "Decathlon",
-  "Cultura",
-  "Amazon",
-  "Autre enseigne (à préciser à la conciergerie)",
-] as const;
-
-export const CUSTOM_GIFT_CARD_BRAND_OPTION =
-  "Autre enseigne (à préciser à la conciergerie)";
-
-/**
- * Valide et normalise une enseigne de carte-cadeau (préréglée ou saisie manuellement).
- */
-export function resolveGiftCardBrand(
-  rawBrand: string | undefined
-): string | null {
-  const trimmed = rawBrand?.trim() ?? "";
-  if (!trimmed) return null;
-  const canonical = DIGITAL_GIFT_CARD_BRANDS.find(
-    (b) => b.toLowerCase() === trimmed.toLowerCase()
-  );
-  if (canonical) {
-    return canonical === CUSTOM_GIFT_CARD_BRAND_OPTION ? null : canonical;
-  }
-  const sanitized = sanitizePromptText(trimmed, 75);
-  if (
-    sanitized.length < 2 ||
-    sanitized.toLowerCase() === CUSTOM_GIFT_CARD_BRAND_OPTION.toLowerCase()
-  ) {
-    return null;
-  }
-  return sanitized;
-}
-
 export interface PurchaseProposal {
   checkedAt: string;
   source: string;
@@ -55,53 +19,6 @@ export interface PurchaseProposal {
   badge: string;
   agentLogDetail: string;
   offers: ComparedOffer[];
-  orderKind?: "physical_gift" | "digital_gift_card";
-  brand?: string;
-  originalGiftTitle?: string;
-}
-
-/**
- * Indique si une commande conciergerie correspond à l'émission d'une carte-cadeau digitale.
- */
-export function isDigitalGiftCardOrder(
-  proposal: PurchaseProposal | null | undefined
-): boolean {
-  return proposal?.orderKind === "digital_gift_card";
-}
-
-export type ConciergeWorkflowStatus =
-  | "proposal_ready"
-  | "parent_approved"
-  | "ordered"
-  | "cancelled";
-
-export interface ConciergeOrderSummary {
-  id: string;
-  giftId: string;
-  workflowStatus: ConciergeWorkflowStatus;
-  proposal: PurchaseProposal | null;
-  approvedMerchant: string | null;
-  approvedPriceEuros: number | null;
-  approvedUrl: string | null;
-  approvedAt: string | null;
-  orderMerchant: string | null;
-  orderActualCostEuros: number | null;
-  orderReference: string | null;
-  orderTrackingUrl: string | null;
-  orderedAt: string | null;
-  savingsTransferredEuros: number;
-}
-
-/**
- * Indique si la suppression d'un cadeau est verrouillée (validé par le parent ou déjà commandé).
- */
-export function isGiftDeletionLocked(gift: {
-  status?: string | null;
-  conciergeOrder?: { workflowStatus?: string | null } | null;
-}): boolean {
-  if (gift.status === "purchased") return true;
-  const wf = gift.conciergeOrder?.workflowStatus ?? null;
-  return wf === "parent_approved" || wf === "ordered";
 }
 
 const SKIPPED_LABELS = new Set([

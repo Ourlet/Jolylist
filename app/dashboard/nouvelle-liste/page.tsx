@@ -396,6 +396,9 @@ export default function NouvelleListePage() {
         gifts: selectedGifts,
         createdAt: new Date().toISOString(),
       });
+      if (result.error) {
+        setPublishError(result.error);
+      }
       setPublishedSlug(result.slug);
     } finally {
       setIsPublishing(false);
@@ -1169,23 +1172,23 @@ export default function NouvelleListePage() {
                       />
                     </div>
                   )}
-                    <div
-                      className={cn(
-                        (signedInProfile || isSupabaseConfigured()) &&
-                        "sm:col-span-2"
-                      )}
-                    >
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        Date de l&apos;événement
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={eventDate}
-                        onChange={(e) => setEventDate(e.target.value)}
-                        className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
-                      />
-                    </div>
+                  <div
+                    className={cn(
+                      (signedInProfile || isSupabaseConfigured()) &&
+                      "sm:col-span-2"
+                    )}
+                  >
+                    <label className="mb-1 block text-xs font-semibold text-ink">
+                      Date de l&apos;événement
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                    />
+                  </div>
                 </div>
 
                 <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">

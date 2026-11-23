@@ -35,7 +35,7 @@ export const LEGAL_ENTITY = {
   registeredAddress,
   directorName,
   contactEmail,
-  lastUpdated: "20 novembre 2026",
+  lastUpdated: "23 novembre 2026",
   hasPlaceholders: [
     legalName,
     legalForm,

@@ -4,174 +4,180 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "CGV & Mandat d'achat conciergerie — CadeauBot",
+  title: "CGU / CGV — Pass Liste Magique & Affiliation — CadeauBot",
   description:
-    "Conditions générales d'utilisation, de vente et mandat d'achat conciergerie CadeauBot : fonctionnement de la cagnotte, frais 5 % + 0,50 € plafonnés à 9 €, IA supervisée et remboursements Stripe.",
+    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass Liste Magique à 6,90 € TTC, pourboire facultatif, transparence affiliation et comparateur IA.",
 };
 
 export default function CgvPage() {
   return (
     <LegalPageShell
-      eyebrow="Cadre contractuel & Paiements"
-      title="Conditions Générales & Mandat d'achat conciergerie"
-      summary="Ce document encadre l'utilisation de CadeauBot par les Parents créateurs de listes et par les Invités contributeurs, ainsi que le mandat d'achat confié à la conciergerie CadeauBot."
+      eyebrow="Cadre contractuel & Transparence V2"
+      title="Conditions Générales d'Utilisation & de Vente"
+      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot par les Parents et les Invités, la vente du Pass Liste Magique (6,90 € TTC) ainsi que nos liens affiliés marchands."
       currentPath="/cgv"
     >
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          1. Objet et rôle de mandataire de conciergerie
+          1. Objet et rôle d&apos;éditeur SaaS / comparateur (zéro fonds tiers)
         </h2>
         <p>
           <strong>{LEGAL_ENTITY.brandName}</strong> (édité par{" "}
-          {LEGAL_ENTITY.legalName}) propose un service combinant la création de
-          listes de cadeaux assistée par intelligence artificielle, la collecte de
-          participations affectées via <strong>Stripe Checkout</strong>, et
-          l&apos;achat pour compte auprès de sites marchands tiers dans le cadre
-          d&apos;un <strong>mandat d&apos;achat conciergerie</strong>.
+          {LEGAL_ENTITY.legalName}) est un service logiciel en ligne permettant aux
+          Parents de composer des listes de cadeaux assistées par intelligence
+          artificielle, aux Invités de{" "}
+          <strong>réserver un cadeau sans doublon</strong> puis d&apos;acheter
+          directement auprès des sites marchands tiers via un comparateur de prix.
         </p>
         <p>
-          En créant et en publiant une liste, le Parent donne mandat à{" "}
-          {LEGAL_ENTITY.brandName} pour encaisser les participations destinées
-          exclusivement au financement des cadeaux sélectionnés et pour exécuter
-          les achats correspondants dès validation humaine par le Parent.{" "}
           <strong>
-            Aucun virement d&apos;espèces ou versement financier direct n&apos;est
-            effectué sur un compte bancaire personnel du Parent
-          </strong>
-          , garantissant l&apos;affectation stricte des fonds aux cadeaux ou bons
-          d&apos;achat.
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          2. Fonctionnement de la cagnotte &amp; report automatique (Waterfall)
-        </h2>
-        <ul className="list-disc space-y-1.5 pl-5">
-          <li>
-            Les Invités participent librement sans création de compte, à partir
-            d&apos;un montant minimum de 1,00 €.
-          </li>
-          <li>
-            Chaque participation est affectée en priorité au cadeau choisi. Si une
-            participation dépasse le reste à financer sur ce cadeau, ou si le
-            cadeau est déjà financé à 100 % et que l&apos;Invité confirme quand
-            même sa contribution, l&apos;excédent est automatiquement reporté sur
-            le cadeau suivant encore ouvert dans la liste.
-          </li>
-          <li>
-            Lorsque tous les cadeaux de la liste atteignent 100 %, les éventuels
-            surplus sont crédités sur la ligne de{" "}
-            <strong>bonus d&apos;économies</strong> de la liste.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          3. Tarification transparente &amp; TVA
-        </h2>
-        <p>
-          La création de compte parent et la composition de listes sont gratuites.
-          Lors de chaque paiement par carte bancaire (ou Apple Pay / Google Pay)
-          via Stripe, des{" "}
-          <strong>
-            frais de conciergerie et de paiement sécurisé de 5 % + 0,50 € par
-            transaction, plafonnés à 9,00 € maximum
-          </strong>
-          , s&apos;ajoutent au montant net affecté au cadeau. Leur montant exact
-          est toujours affiché en clair avant confirmation du paiement.
-        </p>
-        <p>
-          100 % du montant net de participation est affecté au financement du
-          cadeau. Les sommes encaissées pour le compte des cadeaux constituent des
-          fonds affectés sous mandat de débours ; seule la prestation de
-          conciergerie constitue le chiffre d&apos;affaires du service et supporte
-          la TVA applicable selon le régime fiscal de l&apos;éditeur.
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          4. Transparence IA (EU AI Act) &amp; validation humaine en 2 étapes
-        </h2>
-        <p>
-          L&apos;agent d&apos;intelligence artificielle (Gemini via n8n) propose
-          des idées de cadeaux lors de la composition et réalise en lecture seule
-          une comparaison indicative des prix et disponibilités chez différents
-          marchands une fois un cadeau financé à 100 %.{" "}
-          <strong>
-            Aucun achat réel n&apos;est déclenché automatiquement sans
-            validation explicite du Parent
+            CadeauBot n&apos;encaisse jamais de fonds pour le compte d&apos;un
+            tiers, ne gère aucune cagnotte financière interne et n&apos;agit à
+            aucun titre comme mandataire d&apos;achat ou prestataire de services
+            de paiement.
           </strong>{" "}
-          dans son tableau de bord.
-        </p>
-        <p>
-          100 % des économies réalisées lorsqu&apos;une offre validée et
-          commandée coûte moins cher que le montant collecté sont créditées sur le
-          bonus d&apos;économies de la liste du Parent.
+          Les seuls paiements traités sur CadeauBot via{" "}
+          <strong>Stripe</strong> concernent exclusivement des services
+          numériques fournis directement par {LEGAL_ENTITY.brandName} (le{" "}
+          <strong>Pass Liste Magique</strong> et les éventuels{" "}
+          <strong>pourboires facultatifs</strong>).
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          5. Surcoût marchand, cadeaux partiels, reliquats &amp; cartes-cadeaux
+          2. Offre Gratuite (Freemium) &amp; Pass Liste Magique (6,90 € TTC)
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            <strong>Offre marchande supérieure au budget :</strong> si le Parent
-            sélectionne un marchand plus cher que le montant collecté (ex. par
-            préférence d&apos;enseigne), il règle uniquement la différence via
-            Stripe avant transmission de la commande à la conciergerie.
+            <strong>Offre Gratuite :</strong> la création de compte Parent, la
+            création et le partage de listes, la réservation anti-doublon par les
+            proches, l&apos;ajout d&apos;articles par URL, 2 générations de
+            suggestions IA par liste et 1 aperçu du comparateur de prix sont
+            accessibles gratuitement.
           </li>
           <li>
-            <strong>Cadeaux partiellement financés :</strong> le Parent peut à
-            tout moment compléter le solde par carte bancaire (avec frais de
-            conciergerie plafonnés), réaffecter le montant collecté vers un autre
-            cadeau ouvert de sa liste, ou demander la conversion en carte-cadeau
-            ou bon d&apos;achat.
+            <strong>Pass Liste Magique (6,90 € TTC par liste) :</strong> paiement
+            numérique unique, sans abonnement ni renouvellement automatique,
+            débloquant immédiatement pour la liste concernée : les générations IA
+            avancées (jusqu&apos;à 20 par jour), l&apos;accès complet au
+            comparateur multi-marchands pour tous les cadeaux disponibles, la
+            veille quotidienne des baisses de prix (≥ 10 %) avec alertes e-mail,
+            et l&apos;affichage facultatif d&apos;un lien de cagnotte externe
+            personnel.
           </li>
           <li>
-            <strong>Cartes-cadeaux &amp; bons d&apos;achat :</strong> la
-            conversion d&apos;une cagnotte ou d&apos;un bonus en carte-cadeau (ex.
-            carte multi-enseignes à montant exact ou enseigne dédiée selon les
-            coupures disponibles chez l&apos;émetteur) est traitée manuellement
-            par l&apos;opérateur conciergerie.
+            Le paiement du Pass s&apos;effectue par carte bancaire, Apple Pay ou
+            Google Pay via <strong>Stripe Checkout</strong>. La facture ou le
+            justificatif Stripe fait foi.
           </li>
         </ul>
       </section>
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          6. Livraison, garanties &amp; remboursements
+          3. Exécution immédiate &amp; droit de rétractation (Art. L221-28)
         </h2>
         <p>
-          Les commandes validées sont passées auprès des marchands avec livraison
-          à l&apos;adresse renseignée par le Parent dans son compte. Le Parent est
-          responsable de l&apos;exactitude de cette adresse avant toute validation
-          de commande. Les produits bénéficient des garanties légales et
-          commerciales des marchands vendeurs ; CadeauBot assiste le Parent pour
-          transmettre les informations de suivi et de service après-vente.
+          Le Pass Liste Magique constitue la fourniture d&apos;un contenu ou
+          service numérique non fourni sur support matériel, activé immédiatement
+          sur la liste dès confirmation du paiement Stripe.
         </p>
         <p>
-          En cas d&apos;indisponibilité définitive ou d&apos;annulation justifiée
-          avant expédition, le Parent peut choisir un produit équivalent, un
-          report sur sa liste ou l&apos;annulation : tout remboursement financier
-          effectué via Stripe est strictement recrédité sur le{" "}
-          <strong>moyen de paiement d&apos;origine du contributeur</strong> (jamais
-          en espèces ni vers un autre compte).
+          Conformément à l&apos;article{" "}
+          <strong>L221-28 13° du Code de la consommation</strong>, avant de
+          régler les 6,90 € TTC, le Parent donne son{" "}
+          <strong>
+            accord préalable exprès pour l&apos;exécution immédiate du service
+          </strong>{" "}
+          et reconnaît renoncer expressément à son droit de rétractation de 14
+          jours une fois le Pass activé sur sa liste.
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          7. Droit applicable &amp; réclamations
+          4. Pourboire facultatif invité
         </h2>
+        <p>
+          Les Invités peuvent réserver un cadeau et consulter les liens
+          marchands gratuitement et sans création de compte. S&apos;ils le
+          souhaitent, ils ont la possibilité de verser un{" "}
+          <strong>pourboire libre et facultatif</strong> (de 1,00 € à 50,00 €)
+          pour soutenir l&apos;hébergement et l&apos;accès gratuit de
+          CadeauBot. Ce pourboire rémunère exclusivement l&apos;éditeur et n&apos;est
+          jamais reversé ni affecté au financement d&apos;un cadeau.
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-serif text-xl font-bold text-ink">
+          5. Liens affiliés &amp; classement du comparateur de prix
+        </h2>
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li>
+            <strong>Transparence affiliation :</strong> certains liens sortants
+            vers les marchands (via notre route de redirection{" "}
+            <code>/api/out</code>) contiennent un identifiant d&apos;affiliation
+            (notamment Amazon Partenaires, Skimlinks ou partenaires directs).{" "}
+            <strong>
+              CadeauBot peut percevoir une commission sur les achats éligibles,
+              sans aucun surcoût pour l&apos;utilisateur.
+            </strong>
+          </li>
+          <li>
+            <strong>Critères de classement :</strong> les offres affichées dans
+            le comparateur sont classées prioritairement par prix TTC indicatif
+            croissant parmi les résultats disponibles en stock relevés au moment
+            de l&apos;analyse (et mis en cache jusqu&apos;à 24 heures). Les
+            marchands non suivis ne figurent pas au comparateur ; la relation
+            commerciale d&apos;affiliation n&apos;altère pas l&apos;ordre par
+            prix croissant des offres comparées.
+          </li>
+          <li>
+            Les prix et disponibilités affichés sur CadeauBot restent
+            indicatifs : seul le prix figurant sur le site du marchand au moment
+            du paiement fait foi.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-serif text-xl font-bold text-ink">
+          6. Achats chez les marchands tiers &amp; lien de cagnotte externe
+        </h2>
+        <p>
+          Lorsque l&apos;Invité clique sur une offre et finalise son achat sur
+          un site tiers (Fnac, Decathlon, Oxybul, Amazon, Cultura, etc.), le
+          contrat de vente est conclu exclusivement entre l&apos;Invité et ce
+          marchand tiers. La livraison, la facturation, les retours et les
+          garanties légales ou commerciales relèvent uniquement du marchand
+          vendeur.
+        </p>
+        <p>
+          Dans le cadre du Pass Liste Magique, un Parent peut choisir d&apos;afficher
+          un lien vers une solution de cagnotte ou de paiement entre proches
+          externe (Twint, PayPal.me, Wero, Lydia…). Ce lien est configuré sous
+          la seule responsabilité du Parent ; CadeauBot n&apos;intervient pas
+          dans ces transferts et n&apos;y prélève aucune commission.
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-serif text-xl font-bold text-ink">
+          7. Transparence IA (EU AI Act), droit applicable &amp; réclamations
+        </h2>
+        <p>
+          Les suggestions d&apos;idées et comparatifs tarifaires sont assistés
+          par des systèmes d&apos;intelligence artificielle (Google Gemini via
+          n8n) dont l&apos;utilisation reste facultative et soumise au contrôle du
+          Parent lors de la sélection des cadeaux.
+        </p>
         <p>
           Les présentes conditions sont soumises au droit français (sous réserve
           des dispositions impératives applicables au pays de résidence du
-          consommateur dans l&apos;UE/EEE). Pour toute question ou réclamation
-          relative à une participation ou une commande, contactez :{" "}
+          consommateur dans l&apos;UE/EEE). Pour toute question ou réclamation,
+          contactez :{" "}
           <a
             href={`mailto:${LEGAL_ENTITY.contactEmail}`}
             className="font-semibold text-forest underline"
@@ -184,6 +190,13 @@ export default function CgvPage() {
             className="font-semibold text-forest underline"
           >
             Politique de confidentialité
+          </Link>{" "}
+          et nos{" "}
+          <Link
+            href="/mentions-legales"
+            className="font-semibold text-forest underline"
+          >
+            Mentions légales
           </Link>
           .
         </p>

@@ -6,7 +6,7 @@ import { LEGAL_ENTITY } from "@/lib/legal-config";
 export const metadata: Metadata = {
   title: "Mentions légales — CadeauBot",
   description:
-    "Informations légales sur l'éditeur, l'hébergement et les prestataires de paiement de CadeauBot.",
+    "Informations légales sur l'éditeur, l'hébergement, la transparence affiliation et le prestataire Stripe de CadeauBot.",
 };
 
 export default function MentionsLegalesPage() {
@@ -14,7 +14,7 @@ export default function MentionsLegalesPage() {
     <LegalPageShell
       eyebrow="Informations réglementaires"
       title="Mentions légales"
-      summary="Identité de l'éditeur, directeur de publication, hébergement et prestataire de services de paiement du site CadeauBot."
+      summary="Identité de l'éditeur, directeur de publication, hébergement, transparence d'affiliation et prestataire de paiement de CadeauBot."
       currentPath="/mentions-legales"
     >
       <section className="space-y-2">
@@ -92,34 +92,46 @@ export default function MentionsLegalesPage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          3. Services de paiement sécurisés
+          3. Services de paiement numériques (Stripe)
         </h2>
         <p>
-          Les paiements par carte bancaire, Apple Pay et Google Pay sont assurés
-          par <strong>Stripe Payments Europe, Ltd.</strong> (1 Grand Canal Street
+          Les paiements liés aux services numériques de CadeauBot (Pass Liste
+          Magique à 6,90 € TTC et pourboires facultatifs) sont traités par{" "}
+          <strong>Stripe Payments Europe, Ltd.</strong> (1 Grand Canal Street
           Lower, Grand Canal Dock, Dublin, Irlande), établissement de monnaie
-          électronique agréé.
+          électronique agréé. CadeauBot ne réalise aucune opération de collecte ni
+          de cantonnement de fonds pour compte de tiers.
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          4. Propriété intellectuelle &amp; transparence IA
+          4. Transparence affiliation, propriété intellectuelle &amp; IA
         </h2>
+        <p>
+          CadeauBot participe à différents programmes d&apos;affiliation
+          e-commerce (dont Skimlinks et le Programme Partenaires d&apos;Amazon
+          EU).{" "}
+          <strong>
+            En tant que Partenaire Amazon, CadeauBot réalise un bénéfice sur les
+            achats remplissant les conditions requises.
+          </strong>{" "}
+          Ces commissions financent le service sans majorer le prix payé par
+          l&apos;utilisateur chez le marchand.
+        </p>
         <p>
           L&apos;ensemble des contenus éditoriaux, interfaces, codes et marques{" "}
           {LEGAL_ENTITY.brandName} sont protégés par le droit de la propriété
           intellectuelle. Les marques marchandes citées ou liées depuis une liste
           appartiennent à leurs propriétaires respectifs. Conformément au
           règlement européen sur l&apos;IA (EU AI Act), les utilisateurs sont
-          informés que les suggestions de cadeaux et vérifications tarifaires
-          sont assistées par des systèmes d&apos;IA sous supervision humaine des
-          Parents et de la conciergerie.
+          informés que les suggestions de cadeaux et comparatifs tarifaires sont
+          assistés par des systèmes d&apos;IA sous le contrôle des Parents.
         </p>
         <p>
           Voir aussi :{" "}
           <Link href="/cgv" className="font-semibold text-forest underline">
-            CGV &amp; Mandat d&apos;achat
+            CGU / CGV (Pass &amp; Affiliation)
           </Link>{" "}
           •{" "}
           <Link

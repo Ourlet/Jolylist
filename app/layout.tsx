@@ -19,9 +19,9 @@ const playfairDisplay = Playfair_Display({
 });
 
 const DEFAULT_TITLE =
-  "CadeauBot — Des cadeaux choisis avec soin, financés ensemble";
+  "CadeauBot — Listes de cadeaux enfants, comparateur IA & zéro doublon";
 const DEFAULT_DESCRIPTION =
-  "Confiez-nous l'âge et les passions de votre enfant. Notre IA imagine une sélection curatée, puis orchestre la cagnotte Stripe et l'achat au meilleur prix.";
+  "Confiez-nous l'âge et les passions de votre enfant. Notre IA imagine une sélection sur-mesure, vos proches réservent sans doublon et achètent au meilleur prix.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(getPublicSiteUrl()),

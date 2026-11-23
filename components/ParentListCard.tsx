@@ -143,18 +143,17 @@ export function ParentListCard({
   };
 
   // Paramètres rapides de la liste (adresse après réservation + cagnotte externe)
-  const [shareShipping, setShareShipping] = useState<boolean>(
-    list.shareShippingOnReserve
+  const [draftShareShipping, setDraftShareShipping] = useState<boolean | null>(
+    null
   );
-  const [externalPotInput, setExternalPotInput] = useState<string>(
-    list.externalPotUrl ?? ""
-  );
+  const [draftExternalPotInput, setDraftExternalPotInput] = useState<
+    string | null
+  >(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  useEffect(() => {
-    setShareShipping(list.shareShippingOnReserve);
-    setExternalPotInput(list.externalPotUrl ?? "");
-  }, [list.shareShippingOnReserve, list.externalPotUrl]);
+  const shareShipping = draftShareShipping ?? list.shareShippingOnReserve;
+  const externalPotInput =
+    draftExternalPotInput ?? (list.externalPotUrl ?? "");
 
   useEffect(() => {
     if (!initialFocusGiftId) return;
@@ -317,11 +316,11 @@ export function ParentListCard({
       if (res.status === 402 && data.code === "PASS_REQUIRED") {
         setAiError(
           data.error ||
-            "Limite de 2 générations gratuites atteinte pour cette liste."
+          "Limite de 2 générations gratuites atteinte pour cette liste."
         );
         openUpgradeModal(
           data.error ||
-            "Limite de 2 générations gratuites atteinte : passez au Pass Liste Magique pour des idées IA illimitées."
+          "Limite de 2 générations gratuites atteinte : passez au Pass Liste Magique pour des idées IA illimitées."
         );
         return;
       }
@@ -378,9 +377,10 @@ export function ParentListCard({
   };
 
   const handleToggleShareShipping = async (nextChecked: boolean) => {
-    setShareShipping(nextChecked);
+    setDraftShareShipping(nextChecked);
     if (isDemo && onDemoChange) {
       onDemoChange({ ...list, shareShippingOnReserve: nextChecked });
+      setDraftShareShipping(null);
       onNotice(
         nextChecked
           ? "Adresse de livraison partagée après réservation (démo) ✓"
@@ -393,8 +393,8 @@ export function ParentListCard({
       shareShippingOnReserve: nextChecked,
     });
     setSavingSettings(false);
+    setDraftShareShipping(null);
     if (!res.ok) {
-      setShareShipping(list.shareShippingOnReserve);
       onNotice(res.error || "Impossible d'enregistrer ce paramètre.");
       return;
     }
@@ -422,6 +422,7 @@ export function ParentListCard({
 
     if (isDemo && onDemoChange) {
       onDemoChange({ ...list, externalPotUrl: clean });
+      setDraftExternalPotInput(null);
       onNotice(
         clean
           ? "Lien cagnotte externe enregistré (démo) ✓"
@@ -443,6 +444,7 @@ export function ParentListCard({
       }
       return;
     }
+    setDraftExternalPotInput(null);
     onNotice(
       clean
         ? "Lien cagnotte externe affiché sur votre liste invité ✓"
@@ -541,11 +543,11 @@ export function ParentListCard({
           gifts: list.gifts.map((g) =>
             g.id === gift.id
               ? {
-                  ...g,
-                  comparedOffers: offers,
-                  bestPriceEuros: discounted,
-                  offersUpdatedAt: new Date().toISOString(),
-                }
+                ...g,
+                comparedOffers: offers,
+                bestPriceEuros: discounted,
+                offersUpdatedAt: new Date().toISOString(),
+              }
               : g
           ),
           agentLogs: [demoLog, ...(list.agentLogs ?? [])],
@@ -629,12 +631,12 @@ export function ParentListCard({
         gifts: list.gifts.map((g) =>
           g.id === gift.id
             ? {
-                ...g,
-                status: "purchased",
-                reservation: g.reservation
-                  ? { ...g.reservation, status: "purchased" }
-                  : null,
-              }
+              ...g,
+              status: "purchased",
+              reservation: g.reservation
+                ? { ...g.reservation, status: "purchased" }
+                : null,
+            }
             : g
         ),
         reservations: list.reservations.map((r) =>
@@ -1001,7 +1003,7 @@ export function ParentListCard({
               type="url"
               value={externalPotInput}
               disabled={!list.isPremium || savingSettings}
-              onChange={(e) => setExternalPotInput(e.target.value)}
+              onChange={(e) => setDraftExternalPotInput(e.target.value)}
               placeholder={
                 list.isPremium
                   ? "https://paypal.me/monnom"
