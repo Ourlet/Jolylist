@@ -37,14 +37,14 @@ export function Navbar() {
     };
   }, []);
 
-  // Invité non connecté sur une vraie cagnotte : vue strictement dédiée à la liste partagée
+  // Invité non connecté sur une vraie liste : vue strictement dédiée à la liste partagée
   const isGuestOnlyView = isRealGuestListPathname(pathname) && !signedInEmail;
 
   if (isGuestOnlyView) {
     return (
       <>
         <div className="bg-forest px-4 py-2 text-center text-xs font-medium tracking-wide text-white">
-          Cagnotte sécurisée CadeauBot • Paiements 100 % sécurisés par Stripe
+          Liste de cadeaux CadeauBot • 100 % gratuite &amp; zéro doublon
         </div>
 
         <header className="sticky top-0 z-30 border-b border-cream-dark bg-cream/95 backdrop-blur-sm">
@@ -55,7 +55,7 @@ export function Navbar() {
             </span>
             <span className="inline-flex items-center gap-1.5 justify-self-end text-xs font-semibold text-forest">
               <Lock className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Paiement sécurisé</span>
+              <span className="hidden sm:inline">Liste gratuite • Zéro doublon</span>
             </span>
           </div>
         </header>
@@ -77,8 +77,8 @@ export function Navbar() {
     <>
       {/* Top Announcement Bar */}
       <div className="bg-forest px-4 py-2 text-center text-xs font-medium tracking-wide text-white">
-        Conciergerie cadeaux IA • Paiements 100 % sécurisés par Stripe •
-        Meilleur prix garanti
+        Liste de cadeaux IA gratuite • Comparateur de prix multi-marchands •
+        Pass Liste Magique 6,90 €
       </div>
 
       {/* Global Website Header */}

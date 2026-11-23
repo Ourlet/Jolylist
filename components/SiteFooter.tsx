@@ -47,12 +47,12 @@ export function SiteFooter() {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-forest" />
-              Paiements 100 % sécurisés par Stripe
+              Liste 100 % gratuite • Zéro doublon
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <Link href="/cgv" className="hover:text-ink">
-              CGV &amp; Mandat
+              CGV
             </Link>
             <Link href="/confidentialite" className="hover:text-ink">
               Confidentialité
@@ -61,7 +61,7 @@ export function SiteFooter() {
               Mentions légales
             </Link>
             <Link href="/" className="font-medium text-forest hover:underline">
-              Créer une cagnotte CadeauBot →
+              Créer une liste CadeauBot →
             </Link>
           </div>
         </div>
@@ -83,20 +83,20 @@ export function SiteFooter() {
               </span>
             </div>
             <p className="text-xs leading-relaxed text-muted">
-              Le premier Personal Shopper IA pensé pour alléger la charge mentale
-              des parents. Curation Gemini Pro orchestrée par n8n et cagnottes
-              sécurisées par Stripe.
+              Le premier Personal Shopper IA pour créer des listes de cadeaux
+              sans doublon, comparer les prix multi-marchands et guider vos
+              proches en toute transparence.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-forest" />
-              Stripe Checkout &amp; Conciergerie
+              Zéro doublon sans compte
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-terracotta" />
-              Curation Gemini Pro
+              Comparateur de prix IA
             </span>
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-forest" />
@@ -106,7 +106,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
-          <p>© 2026 CadeauBot — Conciergerie &amp; cagnotte cadeaux IA.</p>
+          <p>© 2026 CadeauBot — Listes de cadeaux intelligentes &amp; comparateur IA.</p>
           <div className="flex flex-wrap gap-5">
             <Link href="/" className="hover:text-ink">
               Accueil
@@ -137,7 +137,7 @@ export function SiteFooter() {
               </>
             )}
             <Link href="/cgv" className="hover:text-ink">
-              CGV &amp; Mandat
+              CGV
             </Link>
             <Link href="/confidentialite" className="hover:text-ink">
               Confidentialité

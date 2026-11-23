@@ -1,3 +1,5 @@
+import type { ComparedOffer } from "@/lib/concierge";
+
 export type ChildGender = "Fille" | "Garçon" | "Neutre";
 
 export type ListOccasion =
@@ -46,6 +48,10 @@ export interface GiftSuggestion {
   externalUrl?: string;
   fundedAmount?: number;
   shippingIncluded?: number;
+  status?: "available" | "reserved" | "purchased";
+  comparedOffers?: ComparedOffer[];
+  offersUpdatedAt?: string | null;
+  bestPriceEuros?: number | null;
 }
 
 export interface Contribution {
@@ -82,6 +88,9 @@ export interface GiftList {
   shareUrl: string;
   targetTotal: number;
   collectedTotal: number;
+  isPremium?: boolean;
+  externalPotUrl?: string | null;
+  shareShippingOnReserve?: boolean;
   gifts: (GiftSuggestion & { fundedAmount: number; agentPurchased?: boolean })[];
   contributions: Contribution[];
 }
@@ -397,6 +406,9 @@ export const DEMO_LISTS: Record<string, GiftList> = {
     shareUrl: "cadeaubot.fr/liste/leo-7ans",
     targetTotal: 338,
     collectedTotal: 183,
+    isPremium: true,
+    externalPotUrl: null,
+    shareShippingOnReserve: true,
     gifts: [
       {
         id: "gift-telescope-junior",
@@ -411,8 +423,32 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         imageUrl: EDITORIAL_IMAGES.telescope,
         whyIdeal:
           "Choisi par Camille avec l'aide de CadeauBot pour observer la Lune et les planètes.",
-        stockStatus: "En stock • Achat autonome à 100 %",
-        fundedAmount: 90,
+        stockStatus: "Comparateur IA : -16 € repérés • Disponible",
+        fundedAmount: 0,
+        status: "available",
+        bestPriceEuros: 104,
+        offersUpdatedAt: "2026-11-20T06:00:00.000Z",
+        comparedOffers: [
+          {
+            merchant: "Fnac",
+            priceEuros: 104,
+            url: "https://www.fnac.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+          {
+            merchant: "Nature & Découvertes",
+            priceEuros: 120,
+            url: "https://www.natureetdecouvertes.com/",
+            inStock: true,
+          },
+          {
+            merchant: "Cultura",
+            priceEuros: 124.9,
+            url: "https://www.cultura.com/",
+            inStock: true,
+          },
+        ],
       },
       {
         id: "gift-fusee-apollo",
@@ -426,9 +462,25 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         isTopPick: true,
         imageUrl: EDITORIAL_IMAGES.spaceKit,
         whyIdeal: "Stimule la logique spatiale sans écran.",
-        stockStatus: "Financé • Commandé au meilleur prix",
+        stockStatus: "Réservé par un proche • Zéro doublon",
         fundedAmount: 49,
-        agentPurchased: true,
+        status: "reserved",
+        bestPriceEuros: 44.9,
+        comparedOffers: [
+          {
+            merchant: "JouéClub",
+            priceEuros: 44.9,
+            url: "https://www.joueclub.fr/",
+            inStock: true,
+            isRecommended: true,
+          },
+          {
+            merchant: "Cultura",
+            priceEuros: 49,
+            url: "https://www.cultura.com/",
+            inStock: true,
+          },
+        ],
       },
       {
         id: "gift-fouille-trex",
@@ -444,6 +496,23 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         whyIdeal: "Véritable expérience tactile de paléontologie.",
         stockStatus: "En stock • Livraison 48h",
         fundedAmount: 0,
+        status: "available",
+        bestPriceEuros: 29.9,
+        comparedOffers: [
+          {
+            merchant: "Oxybul Éveil",
+            priceEuros: 29.9,
+            url: "https://www.oxybul.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+          {
+            merchant: "Fnac",
+            priceEuros: 34,
+            url: "https://www.fnac.com/",
+            inStock: true,
+          },
+        ],
       },
       {
         id: "gift-robot-logique",
@@ -459,6 +528,23 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         whyIdeal: "Initie à la programmation par blocs dès 7 ans, zéro écran.",
         stockStatus: "En stock • Livraison 48h",
         fundedAmount: 0,
+        status: "available",
+        bestPriceEuros: 61,
+        comparedOffers: [
+          {
+            merchant: "Amazon",
+            priceEuros: 61,
+            url: "https://www.amazon.fr/",
+            inStock: true,
+            isRecommended: true,
+          },
+          {
+            merchant: "Fnac Kids",
+            priceEuros: 68,
+            url: "https://www.fnac.com/",
+            inStock: true,
+          },
+        ],
       },
       {
         id: "gift-atelier-botanique",
@@ -473,7 +559,18 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         imageUrl: EDITORIAL_IMAGES.heroGiftBox,
         whyIdeal: "Permet de faire pousser ses premières plantes et d'observer les racines.",
         stockStatus: "En stock • Livraison 48h",
-        fundedAmount: 15,
+        fundedAmount: 0,
+        status: "available",
+        bestPriceEuros: 35,
+        comparedOffers: [
+          {
+            merchant: "Nature & Découvertes",
+            priceEuros: 35,
+            url: "https://www.natureetdecouvertes.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+        ],
       },
       {
         id: "gift-atlas-dinos-sonore",
@@ -487,40 +584,23 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         isTopPick: false,
         imageUrl: EDITORIAL_IMAGES.dinoKit,
         whyIdeal: "De grandes planches détaillées pour approfondir ses connaissances sur les dinosaures.",
-        stockStatus: "Financé • Commandé au meilleur prix",
+        stockStatus: "Offert par un proche ✓",
         fundedAmount: 29,
+        status: "purchased",
         agentPurchased: true,
+        bestPriceEuros: 29,
+        comparedOffers: [
+          {
+            merchant: "Cultura",
+            priceEuros: 29,
+            url: "https://www.cultura.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+        ],
       },
     ],
-    contributions: [
-      {
-        id: "c-1",
-        giftId: "gift-telescope-junior",
-        guestName: "Mamie",
-        amount: 30,
-        message: "Pour observer les étoiles avec nous ! Joyeux 7 ans Léo.",
-        createdAtLabel: "Il y a 2 heures",
-        paymentMethod: "Carte Bancaire",
-      },
-      {
-        id: "c-2",
-        giftId: "gift-telescope-junior",
-        guestName: "Tonton Marc",
-        amount: 40,
-        message: "En avant petit astronaute !",
-        createdAtLabel: "Hier",
-        paymentMethod: "Apple Pay",
-      },
-      {
-        id: "c-3",
-        giftId: "gift-telescope-junior",
-        guestName: "Sophie",
-        amount: 20,
-        message: "Très bel anniversaire Léo ✨",
-        createdAtLabel: "Il y a 2 jours",
-        paymentMethod: "Google Pay",
-      },
-    ],
+    contributions: [],
   },
   "maya-4-ans": {
     id: "maya-4-ans",
@@ -529,11 +609,14 @@ export const DEMO_LISTS: Record<string, GiftList> = {
     childName: "Maya",
     childAge: 4,
     occasion: "Noël",
-    eventDateLabel: "Brouillon • En attente de validation",
+    eventDateLabel: "Liste active",
     parentName: "Camille",
     shareUrl: "cadeaubot.fr/liste/maya-4ans",
-    targetTotal: 85,
+    targetTotal: 39,
     collectedTotal: 0,
+    isPremium: false,
+    externalPotUrl: null,
+    shareShippingOnReserve: false,
     gifts: [
       {
         id: "gift-atelier-botanique",
@@ -549,6 +632,17 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         whyIdeal: "Encourage la créativité manuelle et l'observation de la nature.",
         stockStatus: "En stock • Bois certifié FSC",
         fundedAmount: 0,
+        status: "available",
+        bestPriceEuros: 34.5,
+        comparedOffers: [
+          {
+            merchant: "Cultura",
+            priceEuros: 34.5,
+            url: "https://www.cultura.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+        ],
       },
     ],
     contributions: [],

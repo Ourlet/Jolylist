@@ -10,15 +10,7 @@ import { fetchPublicGiftListBySlug } from "@/lib/supabase";
 function redactGuestList(list: GiftList): GiftList {
   return {
     ...list,
-    contributions: list.contributions.map((c, idx) => ({
-      id: `anon-${idx}`,
-      giftId: c.giftId,
-      guestName: "",
-      amount: 0,
-      message: "",
-      createdAtLabel: "",
-      paymentMethod: "Carte Bancaire" as const,
-    })),
+    contributions: [],
   };
 }
 
@@ -30,7 +22,7 @@ function buildListShareMetadata(params: {
 }): Metadata {
   const encodedSlug = encodeURIComponent(params.slug);
   const ogImageUrl = `/api/og/liste/${encodedSlug}`;
-  const fullTitle = `${params.title} — Cagnotte CadeauBot`;
+  const fullTitle = `${params.title} — Liste CadeauBot`;
 
   return {
     title: fullTitle,
@@ -71,7 +63,7 @@ export async function generateMetadata({
     return buildListShareMetadata({
       slug: id,
       title: demo.title,
-      description: `Exemple interactif CadeauBot : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Participez sans compte via Stripe.`,
+      description: `Exemple interactif CadeauBot : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Réservez sans compte et comparez les meilleurs prix.`,
       noIndex: false,
     });
   }
@@ -81,7 +73,7 @@ export async function generateMetadata({
 
   if (!realList) {
     return {
-      title: "Cagnotte introuvable — CadeauBot",
+      title: "Liste introuvable — CadeauBot",
       robots: { index: false, follow: false },
     };
   }
@@ -89,7 +81,7 @@ export async function generateMetadata({
   return buildListShareMetadata({
     slug: realList.slug,
     title: realList.title,
-    description: `Participez librement aux ${realList.gifts.length} cadeaux choisis pour ${realList.childName} (${realList.occasion}). Paiement 100 % sécurisé via Stripe, sans compte requis.`,
+    description: `Liste de cadeaux gratuite pour ${realList.childName} (${realList.occasion}) : ${realList.gifts.length} idées sélectionnées. Réservation anti-doublon sans compte et comparateur de prix IA.`,
     noIndex: true,
   });
 }
@@ -135,7 +127,7 @@ export default function ListeInvitesPage(props: PageProps<"/liste/[id]">) {
     <Suspense
       fallback={
         <div className="mx-auto max-w-5xl px-4 py-12 text-center text-sm text-muted">
-          Chargement de la cagnotte CadeauBot...
+          Chargement de la liste CadeauBot...
         </div>
       }
     >

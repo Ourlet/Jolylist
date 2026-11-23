@@ -6,25 +6,29 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowLeft,
-  Bot,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Coins,
+  Copy,
   ExternalLink,
   Eye,
   Filter,
   Gift as GiftIcon,
+  Heart,
   LayoutGrid,
-  Lock,
+  MapPin,
   Rows3,
   ShieldCheck,
   Sparkles,
-  Truck,
+  Tag,
+  Undo2,
+  Wallet,
 } from "lucide-react";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
-import { type GiftList, type GiftSuggestion } from "@/lib/mock-data";
-import { calculateConciergeFeeEuros } from "@/lib/pricing";
+import type { ComparedOffer } from "@/lib/concierge";
+import type { GiftList, GiftSuggestion } from "@/lib/mock-data";
+import { GUEST_TIP_PRESETS_CENTS } from "@/lib/pricing";
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn, formatEuro } from "@/lib/utils";
 
@@ -33,32 +37,98 @@ interface GuestListClientProps {
   isSupabaseList?: boolean;
 }
 
-type StatusFilter = "all" | "open" | "funded";
+type GuestGiftStatus = "available" | "reserved" | "purchased";
+type StatusFilter = "all" | "available" | "taken";
 type PriceFilter = "all" | "under40" | "40to80" | "over80";
 type ExplorerView = "carousel" | "grid";
 
-const QUICK_PRESET_AMOUNTS = [20, 30, 40, 50] as const;
+interface ShippingAddressInfo {
+  fullName?: string;
+  street?: string;
+  postalCode?: string;
+  city?: string;
+  country?: string;
+  phone?: string;
+}
+
+interface LocalReservationRecord {
+  reservationId: string;
+  cancelToken: string;
+  guestName: string;
+  selectedMerchant?: string | null;
+  shippingAddress?: ShippingAddressInfo | null;
+}
+
+function getReservationStorageKey(giftId: string): string {
+  return `cadeaubot_res_${giftId}`;
+}
+
+function resolveInitialGiftStatus(gift: GiftSuggestion): GuestGiftStatus {
+  if (gift.status === "reserved" || gift.status === "purchased") {
+    return gift.status;
+  }
+  if (gift.status === "available") {
+    return "available";
+  }
+  return (gift.fundedAmount ?? 0) >= gift.price ? "purchased" : "available";
+}
+
+function buildDisplayOffers(gift: GiftSuggestion): ComparedOffer[] {
+  if (Array.isArray(gift.comparedOffers) && gift.comparedOffers.length > 0) {
+    return [...gift.comparedOffers].sort((a, b) => a.priceEuros - b.priceEuros);
+  }
+  return [
+    {
+      merchant: gift.merchant,
+      priceEuros: gift.price,
+      url: gift.externalUrl ?? null,
+      inStock: true,
+      isRecommended: true,
+    },
+  ];
+}
 
 export function GuestListClient({
   initialList,
   isSupabaseList = false,
 }: GuestListClientProps) {
   const router = useRouter();
-  const [demoGifts, setDemoGifts] = useState<GiftSuggestion[]>(initialList.gifts);
-  const gifts = isSupabaseList ? initialList.gifts : demoGifts;
   const [selectedGiftIndex, setSelectedGiftIndex] = useState<number>(0);
+  const [statusOverrides, setStatusOverrides] = useState<
+    Record<string, GuestGiftStatus>
+  >({});
+  const [localReservations, setLocalReservations] = useState<
+    Record<string, LocalReservationRecord>
+  >({});
 
-  // Montant libre (synchronisé en chaîne pour permettre la saisie fluide)
-  const [amountInput, setAmountInput] = useState<string>("30");
+  // Formulaire de réservation anti-doublon
   const [guestName, setGuestName] = useState<string>("");
   const [guestMessage, setGuestMessage] = useState<string>("");
-
+  const [selectedMerchant, setSelectedMerchant] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [allowOverflowOnFunded, setAllowOverflowOnFunded] =
+  const [updatingReservation, setUpdatingReservation] =
     useState<boolean>(false);
-  const [isOwnerPreview, setIsOwnerPreview] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedAddress, setCopiedAddress] = useState<boolean>(false);
 
+  // Aperçu parent & retours pourboire
+  const [isOwnerPreview, setIsOwnerPreview] = useState<boolean>(false);
+  const [tipBanner, setTipBanner] = useState<
+    "success" | "cancelled" | "demo_success" | null
+  >(null);
+  const [tipDismissed, setTipDismissed] = useState<boolean>(false);
+  const [tipLoadingCents, setTipLoadingCents] = useState<number | null>(null);
+
+  // Filtres & vue du catalogue en bas de page
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [priceFilter, setPriceFilter] = useState<PriceFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [explorerView, setExplorerView] = useState<ExplorerView>("carousel");
+
+  const explorerTrackRef = useRef<HTMLDivElement | null>(null);
+  const gifts = initialList.gifts;
+
+  // Vérifier si l'utilisateur connecté est le parent propriétaire (bandeau aperçu)
   useEffect(() => {
     if (!isSupabaseList) return;
     const client = getSupabaseClient();
@@ -92,168 +162,118 @@ export function GuestListClient({
       sub.subscription.unsubscribe();
     };
   }, [initialList.id, isSupabaseList]);
-  const [checkoutBanner, setCheckoutBanner] = useState<
-    "success" | "cancelled" | null
-  >(null);
-  const [gaugeCelebration, setGaugeCelebration] = useState<{
-    giftId: string;
-    addedEuros: number;
-    phase: "start" | "filling";
-  } | null>(null);
-  const [lastContribution, setLastContribution] = useState<{
-    guestName: string;
-    amount: number;
-    giftTitle: string;
-  } | null>(null);
 
+  // Charger les réservations enregistrées localement + gérer ?tip=success|cancelled
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const status = params.get("checkout");
-    if (status !== "success" && status !== "cancelled") return;
 
+    const loaded: Record<string, LocalReservationRecord> = {};
+    for (const gift of initialList.gifts) {
+      try {
+        const raw = window.localStorage.getItem(
+          getReservationStorageKey(gift.id)
+        );
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as Partial<LocalReservationRecord>;
+        if (parsed.reservationId && parsed.cancelToken) {
+          loaded[gift.id] = {
+            reservationId: parsed.reservationId,
+            cancelToken: parsed.cancelToken,
+            guestName: parsed.guestName || "Vous",
+            selectedMerchant: parsed.selectedMerchant ?? null,
+            shippingAddress: parsed.shippingAddress ?? null,
+          };
+        }
+      } catch {
+        // Ignorer un localStorage corrompu
+      }
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const tipStatus = params.get("tip");
     const giftParam = params.get("gift");
-    const amountCentsParam = Number.parseInt(params.get("amount") ?? "0", 10);
     const matchedIndex = giftParam
       ? initialList.gifts.findIndex((g) => g.id === giftParam)
       : -1;
 
-    params.delete("checkout");
-    params.delete("gift");
-    params.delete("amount");
-    params.delete("session_id");
-    const query = params.toString();
-    const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
-    window.history.replaceState({}, "", nextUrl);
-
-    const addedEuros =
-      Number.isFinite(amountCentsParam) && amountCentsParam > 0
-        ? Math.round(amountCentsParam) / 100
-        : 0;
+    if (tipStatus === "success" || tipStatus === "cancelled") {
+      params.delete("tip");
+      params.delete("gift");
+      params.delete("session_id");
+      const query = params.toString();
+      const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
 
     const frameId = window.requestAnimationFrame(() => {
+      setLocalReservations(loaded);
       if (matchedIndex >= 0) {
         setSelectedGiftIndex(matchedIndex);
       }
-      setCheckoutBanner(status);
-      if (
-        status === "success" &&
-        giftParam &&
-        matchedIndex >= 0 &&
-        addedEuros > 0
-      ) {
-        setGaugeCelebration({
-          giftId: giftParam,
-          addedEuros,
-          phase: "start",
-        });
+      if (tipStatus === "success" || tipStatus === "cancelled") {
+        setTipBanner(tipStatus);
       }
     });
 
-    if (status !== "success") {
-      return () => window.cancelAnimationFrame(frameId);
-    }
-
-    const fillTimer = window.setTimeout(() => {
-      setGaugeCelebration((curr) =>
-        curr ? { ...curr, phase: "filling" } : null
-      );
-    }, 180);
-    const clearTimer = window.setTimeout(() => {
-      setGaugeCelebration(null);
-    }, 5000);
-    const refreshTimer1 = isSupabaseList
-      ? window.setTimeout(() => router.refresh(), 1400)
-      : null;
-    const refreshTimer2 = isSupabaseList
-      ? window.setTimeout(() => router.refresh(), 3800)
-      : null;
-
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(fillTimer);
-      window.clearTimeout(clearTimer);
-      if (refreshTimer1) window.clearTimeout(refreshTimer1);
-      if (refreshTimer2) window.clearTimeout(refreshTimer2);
-    };
-  }, [initialList.gifts, isSupabaseList, router]);
-
-  // Compteur local anonyme des participations ajoutées pendant la session
-  const [sessionContribCounts, setSessionContribCounts] = useState<
-    Record<string, number>
-  >({});
-
-  // Filtres & mode d'affichage du catalogue en bas de page
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [priceFilter, setPriceFilter] = useState<PriceFilter>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [explorerView, setExplorerView] = useState<ExplorerView>("carousel");
-
-  const explorerTrackRef = useRef<HTMLDivElement | null>(null);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [initialList.gifts]);
 
   const safeSelectedIndex =
     gifts.length === 0 ? 0 : Math.min(selectedGiftIndex, gifts.length - 1);
   const activeGift = gifts[safeSelectedIndex];
 
-  const numericAmount = useMemo(() => {
-    const parsed = Number.parseFloat(amountInput.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
-    return Math.round(parsed * 100) / 100;
-  }, [amountInput]);
+  const getGiftStatus = useMemo(() => {
+    return (gift: GiftSuggestion): GuestGiftStatus =>
+      statusOverrides[gift.id] ?? resolveInitialGiftStatus(gift);
+  }, [statusOverrides]);
 
-  const isValidAmount = numericAmount >= 1 && numericAmount <= 5000;
-  const conciergeFeeEuros = isValidAmount
-    ? calculateConciergeFeeEuros(numericAmount)
-    : 0;
-  const totalToPay = isValidAmount
-    ? Math.round((numericAmount + conciergeFeeEuros) * 100) / 100
-    : 0;
-
-  const activeFunded = activeGift ? (activeGift.fundedAmount ?? 0) : 0;
-  const activeRemaining = activeGift
-    ? Math.max(0, Math.round((activeGift.price - activeFunded) * 100) / 100)
-    : 0;
-  const activePct = activeGift
-    ? Math.min(
-      100,
-      Math.round((activeFunded / Math.max(1, activeGift.price)) * 100)
-    )
-    : 0;
-  const isGiftFunded = activeRemaining <= 0;
-
-  // Montant cible pour "Offrir en totalité" (reste à financer, ou prix total si 0 € financé)
-  const fullGiftOfferAmount = activeRemaining > 0 ? activeRemaining : 0;
-  const isFullGiftSelected =
-    fullGiftOfferAmount > 0 && Math.abs(numericAmount - fullGiftOfferAmount) < 0.01;
-
-  // Nombre de participations pour ce cadeau (strictement anonyme : aucun nom ni montant exposé)
-  const anonymousContribCount = useMemo(() => {
-    if (!activeGift) return 0;
-    const baseCount = initialList.contributions.filter(
-      (c) => c.giftId === activeGift.id
-    ).length;
-    const sessionAdded = sessionContribCounts[activeGift.id] ?? 0;
-    return baseCount + sessionAdded;
-  }, [activeGift, initialList.contributions, sessionContribCounts]);
-
-  // Avancement global de la liste
-  const fundedGiftCount = useMemo(
-    () => gifts.filter((g) => (g.fundedAmount ?? 0) >= g.price).length,
-    [gifts]
+  const activeStatus: GuestGiftStatus = activeGift
+    ? getGiftStatus(activeGift)
+    : "available";
+  const activeOffers = useMemo(
+    () => (activeGift ? buildDisplayOffers(activeGift) : []),
+    [activeGift]
   );
-  const openGiftCount = gifts.length - fundedGiftCount;
+  const activeMyReservation = activeGift
+    ? localReservations[activeGift.id] ?? null
+    : null;
 
-  const nextOpenGiftIndex = useMemo(() => {
+  const bestOfferPrice = useMemo(() => {
+    if (!activeGift) return null;
+    if (
+      typeof activeGift.bestPriceEuros === "number" &&
+      activeGift.bestPriceEuros > 0
+    ) {
+      return activeGift.bestPriceEuros;
+    }
+    const inStock = activeOffers.filter((o) => o.inStock !== false);
+    return inStock[0]?.priceEuros ?? activeOffers[0]?.priceEuros ?? null;
+  }, [activeGift, activeOffers]);
+
+  const activeSavingsEuros =
+    activeGift &&
+    bestOfferPrice !== null &&
+    bestOfferPrice < activeGift.price - 0.01
+      ? Math.round((activeGift.price - bestOfferPrice) * 100) / 100
+      : 0;
+
+  const reservedGiftCount = useMemo(
+    () => gifts.filter((g) => getGiftStatus(g) !== "available").length,
+    [gifts, getGiftStatus]
+  );
+  const availableGiftCount = gifts.length - reservedGiftCount;
+
+  const nextAvailableGiftIndex = useMemo(() => {
     if (gifts.length <= 1) return -1;
     for (let offset = 1; offset < gifts.length; offset += 1) {
       const idx = (safeSelectedIndex + offset) % gifts.length;
       const candidate = gifts[idx];
-      if (candidate && candidate.price - (candidate.fundedAmount ?? 0) > 0) {
+      if (candidate && getGiftStatus(candidate) === "available") {
         return idx;
       }
     }
     return -1;
-  }, [gifts, safeSelectedIndex]);
+  }, [gifts, safeSelectedIndex, getGiftStatus]);
 
   const uniqueCategories = useMemo(() => {
     const seen = new Set<string>();
@@ -267,9 +287,9 @@ export function GuestListClient({
 
   const filteredGifts = useMemo(() => {
     return gifts.filter((gift) => {
-      const isFunded = (gift.fundedAmount ?? 0) >= gift.price;
-      if (statusFilter === "open" && isFunded) return false;
-      if (statusFilter === "funded" && !isFunded) return false;
+      const st = getGiftStatus(gift);
+      if (statusFilter === "available" && st !== "available") return false;
+      if (statusFilter === "taken" && st === "available") return false;
 
       if (priceFilter === "under40" && gift.price >= 40) return false;
       if (priceFilter === "40to80" && (gift.price < 40 || gift.price > 80)) {
@@ -282,7 +302,7 @@ export function GuestListClient({
       }
       return true;
     });
-  }, [gifts, statusFilter, priceFilter, categoryFilter]);
+  }, [gifts, statusFilter, priceFilter, categoryFilter, getGiftStatus]);
 
   const hasActiveFilters =
     statusFilter !== "all" || priceFilter !== "all" || categoryFilter !== "all";
@@ -297,9 +317,9 @@ export function GuestListClient({
     if (gifts.length === 0) return;
     const wrapped = ((index % gifts.length) + gifts.length) % gifts.length;
     setSelectedGiftIndex(wrapped);
-    setAllowOverflowOnFunded(false);
+    setSelectedMerchant("");
     setErrorMsg(null);
-    setLastContribution(null);
+    setCopiedAddress(false);
 
     if (scrollToTop && typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -315,108 +335,274 @@ export function GuestListClient({
     });
   }
 
-  function handleSelectAmount(value: number) {
-    setAmountInput(String(value));
-    setErrorMsg(null);
-    setLastContribution(null);
+  function buildOfferHref(
+    gift: GiftSuggestion,
+    offer: ComparedOffer,
+    offerIndex: number
+  ): string | null {
+    if (isSupabaseList) {
+      const hasCompared =
+        Array.isArray(gift.comparedOffers) && gift.comparedOffers.length > 0;
+      if (!offer.url && !gift.externalUrl) return null;
+      return hasCompared
+        ? `/api/out?giftId=${encodeURIComponent(gift.id)}&offerIndex=${offerIndex}`
+        : `/api/out?giftId=${encodeURIComponent(gift.id)}`;
+    }
+    return offer.url && offer.url.startsWith("https://") ? offer.url : null;
   }
 
-  async function handleContribute(e: React.FormEvent) {
+  async function handleReserveSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!activeGift) return;
 
-    if (!isValidAmount) {
-      setErrorMsg("Veuillez saisir un montant valide entre 1 € et 5 000 €.");
+    const cleanName = guestName.trim();
+    if (!cleanName) {
+      setErrorMsg("Veuillez saisir votre prénom pour éviter tout doublon.");
       return;
     }
 
-    setErrorMsg(null);
-    setCheckoutBanner(null);
-    setSubmitting(true);
+    const chosenMerchant =
+      selectedMerchant.trim() ||
+      activeOffers[0]?.merchant ||
+      activeGift.merchant;
 
-    const displayGuestName = guestName.trim() || "Un proche attentionné";
+    setErrorMsg(null);
+    setSubmitting(true);
 
     try {
       if (isSupabaseList) {
-        const res = await fetch("/api/stripe/checkout", {
+        const res = await fetch("/api/reservations", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            listSlug: initialList.slug,
             giftId: activeGift.id,
-            guestName: displayGuestName,
-            guestMessage: guestMessage.trim(),
-            amountEuros: numericAmount,
+            guestName: cleanName,
+            guestMessage: guestMessage.trim() || undefined,
+            selectedMerchant: chosenMerchant,
           }),
         });
         const data = (await res.json()) as {
           ok?: boolean;
-          checkoutUrl?: string;
+          code?: string;
           error?: string;
+          reservationId?: string;
+          cancelToken?: string;
+          shippingAddress?: ShippingAddressInfo | null;
         };
-        if (!res.ok || !data.checkoutUrl) {
+
+        if (!res.ok || !data.ok || !data.reservationId || !data.cancelToken) {
+          if (res.status === 409) {
+            setStatusOverrides((prev) => ({
+              ...prev,
+              [activeGift.id]: "reserved",
+            }));
+            router.refresh();
+          }
           throw new Error(
-            data.error || "Impossible d'ouvrir le paiement Stripe."
+            data.error || "Impossible de réserver ce cadeau pour le moment."
           );
         }
-        window.location.assign(data.checkoutUrl);
+
+        const record: LocalReservationRecord = {
+          reservationId: data.reservationId,
+          cancelToken: data.cancelToken,
+          guestName: cleanName,
+          selectedMerchant: chosenMerchant,
+          shippingAddress: data.shippingAddress ?? null,
+        };
+        try {
+          window.localStorage.setItem(
+            getReservationStorageKey(activeGift.id),
+            JSON.stringify(record)
+          );
+        } catch {
+          // Stockage local optionnel
+        }
+
+        setLocalReservations((prev) => ({ ...prev, [activeGift.id]: record }));
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [activeGift.id]: "reserved",
+        }));
+        setGuestMessage("");
+        setTipDismissed(false);
+        router.refresh();
         return;
       }
 
-      // Report automatique (waterfall) sur les cadeaux de la liste (démo)
-      setDemoGifts((prevGifts) => {
-        const nextGifts = prevGifts.map((g) => ({ ...g }));
-        let budget = numericAmount;
-
-        for (let offset = 0; offset < nextGifts.length && budget > 0; offset += 1) {
-          const idx = (safeSelectedIndex + offset) % nextGifts.length;
-          const gift = nextGifts[idx];
-          if (!gift) continue;
-          const currentFunded = gift.fundedAmount ?? 0;
-          const needed = Math.max(0, gift.price - currentFunded);
-          if (needed > 0) {
-            const alloc = Math.min(needed, budget);
-            gift.fundedAmount =
-              Math.round((currentFunded + alloc) * 100) / 100;
-            budget = Math.round((budget - alloc) * 100) / 100;
-          }
-        }
-        return nextGifts;
-      });
-
-      setGaugeCelebration({
-        giftId: activeGift.id,
-        addedEuros: numericAmount,
-        phase: "start",
-      });
-      window.setTimeout(() => {
-        setGaugeCelebration((curr) =>
-          curr ? { ...curr, phase: "filling" } : null
+      // Mode démonstration interactif (sans écriture Supabase)
+      const demoRecord: LocalReservationRecord = {
+        reservationId: `demo-res-${Date.now()}`,
+        cancelToken: "demo-token",
+        guestName: cleanName,
+        selectedMerchant: chosenMerchant,
+        shippingAddress: initialList.shareShippingOnReserve
+          ? {
+              fullName: "Famille de Léo",
+              street: "12 rue des Lilas",
+              postalCode: "69003",
+              city: "Lyon",
+              country: "France",
+            }
+          : null,
+      };
+      try {
+        window.localStorage.setItem(
+          getReservationStorageKey(activeGift.id),
+          JSON.stringify(demoRecord)
         );
-      }, 120);
-      window.setTimeout(() => {
-        setGaugeCelebration(null);
-      }, 4200);
-
-      setSessionContribCounts((prev) => ({
+      } catch {
+        // Ignorer en mode démo
+      }
+      setLocalReservations((prev) => ({
         ...prev,
-        [activeGift.id]: (prev[activeGift.id] ?? 0) + 1,
+        [activeGift.id]: demoRecord,
       }));
-
-      setLastContribution({
-        guestName: displayGuestName,
-        amount: numericAmount,
-        giftTitle: activeGift.title,
-      });
+      setStatusOverrides((prev) => ({
+        ...prev,
+        [activeGift.id]: "reserved",
+      }));
       setGuestMessage("");
+      setTipDismissed(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Impossible d'enregistrer votre participation."
+          : "Impossible d'enregistrer votre réservation."
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleUpdateReservation(action: "cancel" | "mark_purchased") {
+    if (!activeGift || !activeMyReservation) return;
+    setErrorMsg(null);
+    setUpdatingReservation(true);
+
+    try {
+      if (isSupabaseList) {
+        const res = await fetch("/api/reservations", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            giftId: activeGift.id,
+            action,
+            cancelToken: activeMyReservation.cancelToken,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          giftStatus?: GuestGiftStatus;
+        };
+
+        if (!res.ok || !data.ok) {
+          throw new Error(
+            data.error || "Impossible de mettre à jour la réservation."
+          );
+        }
+      }
+
+      if (action === "cancel") {
+        try {
+          window.localStorage.removeItem(
+            getReservationStorageKey(activeGift.id)
+          );
+        } catch {
+          // Ignorer
+        }
+        setLocalReservations((prev) => {
+          const next = { ...prev };
+          delete next[activeGift.id];
+          return next;
+        });
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [activeGift.id]: "available",
+        }));
+      } else {
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [activeGift.id]: "purchased",
+        }));
+      }
+
+      if (isSupabaseList) {
+        router.refresh();
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Erreur lors de la mise à jour de votre réservation."
+      );
+    } finally {
+      setUpdatingReservation(false);
+    }
+  }
+
+  async function handleGuestTip(amountCents: number) {
+    if (!activeGift) return;
+    setErrorMsg(null);
+    setTipLoadingCents(amountCents);
+
+    try {
+      if (!isSupabaseList) {
+        setTipBanner("demo_success");
+        setTipDismissed(true);
+        return;
+      }
+
+      const res = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          checkoutType: "guest_tip",
+          listId: initialList.id,
+          listSlug: initialList.slug,
+          giftId: activeGift.id,
+          amountCents,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        checkoutUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.checkoutUrl) {
+        throw new Error(
+          data.error || "Impossible d'ouvrir le paiement de soutien."
+        );
+      }
+      window.location.assign(data.checkoutUrl);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Impossible d'initialiser le soutien."
+      );
+    } finally {
+      setTipLoadingCents(null);
+    }
+  }
+
+  async function handleCopyAddress(addr: ShippingAddressInfo) {
+    const lines = [
+      addr.fullName,
+      addr.street,
+      [addr.postalCode, addr.city].filter(Boolean).join(" "),
+      addr.country,
+      addr.phone ? `Tél : ${addr.phone}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopiedAddress(true);
+      window.setTimeout(() => setCopiedAddress(false), 2500);
+    } catch {
+      // Presse-papiers indisponible
     }
   }
 
@@ -435,6 +621,11 @@ export function GuestListClient({
     );
   }
 
+  const hasValidExternalPot =
+    Boolean(initialList.isPremium) &&
+    typeof initialList.externalPotUrl === "string" &&
+    initialList.externalPotUrl.startsWith("https://");
+
   return (
     <div
       id="gift-focus-top"
@@ -444,7 +635,8 @@ export function GuestListClient({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/75 px-4 py-2.5 text-xs text-forest-ink">
           <span className="inline-flex items-center gap-2 font-medium">
             <Eye className="h-4 w-4 shrink-0 text-forest" />
-            Aperçu Vue Invité — Vous voyez cette cagnotte exactement comme vos proches.
+            Aperçu Vue Invité — Vous voyez cette liste exactement comme vos
+            proches.
           </span>
           <Link
             href={`/dashboard#list-${initialList.id}`}
@@ -455,11 +647,43 @@ export function GuestListClient({
           </Link>
         </div>
       )}
-      {/* Zone haute équilibrée : Focus cadeau (gauche) + Participation (droite) */}
+
+      {tipBanner === "success" && (
+        <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
+          <p className="font-semibold">
+            Merci infiniment pour votre soutien à CadeauBot ✓
+          </p>
+          <p className="mt-0.5 opacity-90">
+            Votre pourboire facultatif aide à maintenir la plateforme 100 %
+            gratuite et sans publicité intrusive pour les familles.
+          </p>
+        </div>
+      )}
+
+      {tipBanner === "demo_success" && (
+        <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
+          <p className="font-semibold">
+            Merci pour votre test de soutien (mode démonstration) ✓
+          </p>
+          <p className="mt-0.5 opacity-90">
+            Sur une liste réelle, ce clic ouvre un paiement Stripe facultatif et
+            sécurisé.
+          </p>
+        </div>
+      )}
+
+      {tipBanner === "cancelled" && (
+        <div className="mb-4 rounded-xl border border-cream-dark bg-white px-4 py-2.5 text-xs text-muted">
+          Soutien annulé : aucun montant n&apos;a été débité. Votre réservation
+          reste bien enregistrée.
+        </div>
+      )}
+
+      {/* ZONE HAUTE : Focus cadeau + Comparateur IA (gauche) | Réservation anti-doublon (droite) */}
       <div className="grid min-w-0 gap-5 sm:gap-6 lg:grid-cols-12 lg:items-stretch">
-        {/* COLONNE GAUCHE : Focus sur le cadeau sélectionné */}
+        {/* COLONNE GAUCHE */}
         <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-cream-dark bg-white shadow-editorial lg:col-span-7">
-          {/* Visuel principal + flèches navigation */}
+          {/* Visuel + badges statut */}
           <div className="relative h-56 w-full bg-cream sm:h-72 md:h-80">
             <SafeGiftImage
               src={activeGift.imageUrl}
@@ -468,29 +692,38 @@ export function GuestListClient({
               className="object-cover"
             />
 
-            {/* Badge statut haut gauche */}
             <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-              {isGiftFunded ? (
+              {activeStatus === "purchased" ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-forest px-3 py-1 text-xs font-semibold text-white shadow-sm">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Financé à 100 %
+                  Offert ✓
                 </span>
-              ) : activeGift.isTopPick ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-cream-dark bg-white/95 px-3 py-1 text-xs font-semibold text-ink shadow-sm backdrop-blur">
+              ) : activeStatus === "reserved" ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-terracotta px-3 py-1 text-xs font-semibold text-white shadow-sm">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Déjà réservé
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-forest/25 bg-white/95 px-3 py-1 text-xs font-semibold text-forest-ink shadow-sm backdrop-blur">
                   <Sparkles className="h-3.5 w-3.5 text-terracotta" />
-                  Coup de cœur {initialList.parentName}
+                  Disponible
                 </span>
-              ) : null}
+              )}
+
+              {activeSavingsEuros > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-forest px-3 py-1 text-xs font-bold text-white shadow-sm">
+                  <Tag className="h-3 w-3" />
+                  Économie IA : -{formatEuro(activeSavingsEuros)}
+                </span>
+              )}
             </div>
 
-            {/* Compteur haut droite */}
             {gifts.length > 1 && (
               <span className="absolute right-4 top-4 rounded-full border border-cream-dark bg-white/95 px-3 py-1 text-xs font-semibold text-ink shadow-sm backdrop-blur">
                 Cadeau {safeSelectedIndex + 1} / {gifts.length}
               </span>
             )}
 
-            {/* Flèches gauche / droite */}
             {gifts.length > 1 && (
               <>
                 <button
@@ -513,23 +746,28 @@ export function GuestListClient({
             )}
           </div>
 
-          {/* Contenu éditorial du cadeau */}
           <div className="flex flex-1 flex-col justify-between p-4 sm:p-7">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-widest text-terracotta">
                   {initialList.title} • {activeGift.category}
                 </p>
-                <span
-                  className={cn(
-                    "rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums",
-                    isGiftFunded
-                      ? "bg-forest-soft text-forest-ink"
-                      : "bg-cream text-muted"
+                <div className="flex items-baseline gap-2 tabular-nums">
+                  {activeSavingsEuros > 0 && bestOfferPrice !== null ? (
+                    <>
+                      <span className="text-xs text-muted line-through">
+                        {formatEuro(activeGift.price)}
+                      </span>
+                      <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-xs font-bold text-forest-ink">
+                        dès {formatEuro(bestOfferPrice)}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-semibold text-ink">
+                      {formatEuro(activeGift.price)} indicatif
+                    </span>
                   )}
-                >
-                  {activePct} %
-                </span>
+                </div>
               </div>
 
               <h1 className="mt-2 font-serif text-2xl font-bold leading-tight text-ink sm:text-3xl">
@@ -540,119 +778,100 @@ export function GuestListClient({
                 {activeGift.whyIdeal}
               </p>
 
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted">
-                <span className="rounded-md bg-cream px-2.5 py-1 font-medium text-ink">
-                  Marchand : {activeGift.merchant}
-                </span>
-                {(activeGift.shippingIncluded ?? 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-forest-soft/75 px-2.5 py-1 font-medium text-forest-ink">
-                    <Truck className="h-3.5 w-3.5 text-forest" />
-                    Livraison incluse (+{formatEuro(activeGift.shippingIncluded!)})
+              {/* Bloc Comparateur IA & Achat Direct chez les marchands */}
+              <div className="mt-6 rounded-xl border border-cream-dark bg-cream/55 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-forest-ink">
+                    <Sparkles className="h-3.5 w-3.5 text-terracotta" />
+                    {activeOffers.length > 1
+                      ? `Comparateur IA (${activeOffers.length} offres triées par prix)`
+                      : "Où acheter ce cadeau"}
                   </span>
-                )}
-                {isGiftFunded && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-forest-soft px-2.5 py-1 font-medium text-forest-ink">
-                    <Bot className="h-3.5 w-3.5 text-forest" />
-                    Achat autonome activé à 100 %
-                  </span>
-                )}
-                {activeGift.externalUrl && (
-                  <a
-                    href={activeGift.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-terracotta hover:underline"
-                  >
-                    Voir le produit
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
+                  {activeSavingsEuros > 0 && (
+                    <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-bold text-forest-ink">
+                      -{formatEuro(activeSavingsEuros)} vs prix initial
+                    </span>
+                  )}
+                </div>
 
-              {/* Bloc avancement confidentiel + animation retour Stripe (aucun prénom exposé) */}
-              {(() => {
-                const isCelebratingGift = Boolean(
-                  gaugeCelebration && gaugeCelebration.giftId === activeGift.id
-                );
-                const deltaPct = Math.round(
-                  ((gaugeCelebration?.addedEuros ?? 0) /
-                    Math.max(1, activeGift.price)) *
-                    100
-                );
-                const displayedGaugePct = isCelebratingGift
-                  ? gaugeCelebration!.phase === "start"
-                    ? Math.max(0, activePct - deltaPct)
-                    : activePct
-                  : activePct;
-
-                return (
-                  <div
-                    className={cn(
-                      "relative mt-6 rounded-xl border bg-cream/65 p-4 transition-colors",
-                      isCelebratingGift
-                        ? "border-forest/50 bg-forest-soft/35"
-                        : "border-cream-dark"
-                    )}
-                  >
-                    {isCelebratingGift && gaugeCelebration && (
+                <div className="mt-3 space-y-2">
+                  {activeOffers.map((offer, idx) => {
+                    const href = buildOfferHref(activeGift, offer, idx);
+                    const isCheapest = idx === 0 && activeOffers.length > 1;
+                    return (
                       <div
-                        aria-live="polite"
-                        className="animate-badge-pop pointer-events-none absolute -top-3 right-3 inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm"
-                      >
-                        <Coins className="h-3 w-3 text-amber-300" />
-                        +{formatEuro(gaugeCelebration.addedEuros)} ajoutés !
-                      </div>
-                    )}
-
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-serif text-2xl font-bold tabular-nums text-ink">
-                          {formatEuro(activeFunded)}
-                        </span>
-                        <span className="text-sm tabular-nums text-muted">
-                          / {formatEuro(activeGift.price)}
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold tabular-nums text-forest-ink">
-                        {isGiftFunded
-                          ? "Financé à 100 % ✓"
-                          : `Reste ${formatEuro(activeRemaining)}`}
-                      </span>
-                    </div>
-
-                    <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                      <div
+                        key={`${offer.merchant}-${idx}`}
                         className={cn(
-                          "h-full rounded-full bg-forest transition-all",
-                          isCelebratingGift
-                            ? "duration-1000 ease-out"
-                            : "duration-progress-fill ease-progress-fill"
+                          "flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white px-3.5 py-2.5 text-xs",
+                          isCheapest
+                            ? "border-forest/40 ring-1 ring-forest/15"
+                            : "border-cream-dark"
                         )}
-                        style={{ width: `${displayedGaugePct}%` }}
-                      />
-                    </div>
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-ink">
+                              {offer.merchant}
+                            </span>
+                            {isCheapest && (
+                              <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
+                                Meilleur prix
+                              </span>
+                            )}
+                            {offer.inStock === false && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                Stock incertain
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-forest">
+                            {formatEuro(offer.priceEuros)}
+                          </p>
+                        </div>
 
-                    <p className="mt-3 text-xs text-muted">
-                      {anonymousContribCount > 0
-                        ? `${anonymousContribCount} participation${anonymousContribCount > 1 ? "s" : ""} enregistrée${anonymousContribCount > 1 ? "s" : ""}`
-                        : activeFunded > 0
-                          ? "Cagnotte déjà entamée"
-                          : "Soyez le premier proche à lancer ce cadeau"}
-                    </p>
-                  </div>
-                );
-              })()}
+                        {href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="sponsored noopener noreferrer"
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                              isCheapest
+                                ? "bg-forest text-white hover:opacity-95"
+                                : "border border-cream-dark bg-cream/60 text-ink hover:border-forest hover:bg-white"
+                            )}
+                          >
+                            <span>Acheter chez {offer.merchant}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-muted">
+                            Lien marchand non renseigné
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Transparence DGCCRF (Art. L111-7 C. conso) + EU AI Act */}
+                <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                  Classement par prix total croissant (assisté par IA). Liens
+                  partenaires affiliés sans surcoût pour vous. Vous réglez
+                  directement sur le site du marchand, sans aucun frais sur
+                  CadeauBot.
+                </p>
+              </div>
             </div>
 
-            {/* Raccourci vers le catalogue en bas de page */}
             {gifts.length > 1 && (
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-cream-dark pt-4 text-xs">
                 <span className="text-muted">
                   Liste de {initialList.childName} :{" "}
                   <strong className="font-semibold text-ink">
-                    {fundedGiftCount} / {gifts.length}
+                    {reservedGiftCount} / {gifts.length}
                   </strong>{" "}
-                  cadeaux financés
+                  cadeaux réservés ou offerts
                 </span>
                 <a
                   href="#catalogue-cadeaux"
@@ -666,373 +885,399 @@ export function GuestListClient({
           </div>
         </section>
 
-        {/* COLONNE DROITE : Formulaire de participation ou redirection si déjà financé */}
+        {/* COLONNE DROITE : Réservation anti-doublon sans compte + pourboire facultatif */}
         <section className="flex min-w-0 flex-col rounded-2xl border border-cream-dark bg-white p-4 shadow-editorial sm:p-7 lg:col-span-5">
-          {isGiftFunded && nextOpenGiftIndex !== -1 && !allowOverflowOnFunded ? (
-            (() => {
-              const nextOpenGift = gifts[nextOpenGiftIndex];
-              const nextRemaining = nextOpenGift
-                ? Math.max(
-                    0,
-                    Math.round(
-                      (nextOpenGift.price - (nextOpenGift.fundedAmount ?? 0)) *
-                        100
-                    ) / 100
-                  )
-                : 0;
-              return (
-                <div className="flex flex-1 flex-col justify-between gap-5">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-xs font-bold text-forest-ink">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
-                      Objectif atteint (100 %)
-                    </span>
-                    <h2 className="mt-3 font-serif text-2xl font-bold text-ink">
-                      Ce cadeau est déjà financé !
-                    </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-muted">
-                      «{" "}
-                      <strong className="text-ink">{activeGift.title}</strong>{" "}
-                      » a déjà réuni ses{" "}
-                      <strong className="tabular-nums text-ink">
-                        {formatEuro(activeGift.price)}
-                      </strong>
-                      . Pour gâter{" "}
-                      <strong className="text-ink">
-                        {initialList.childName}
-                      </strong>
-                      , nous vous invitons à choisir un autre cadeau encore
-                      ouvert.
-                    </p>
-
-                    {nextOpenGift && (
-                      <div className="mt-5 rounded-xl border border-forest/25 bg-forest-soft/45 p-4 text-xs">
-                        <p className="font-bold uppercase tracking-wider text-forest-ink">
-                          Prochain cadeau à financer
-                        </p>
-                        <p className="mt-1 font-serif text-base font-bold text-ink">
-                          {nextOpenGift.title}
-                        </p>
-                        <p className="mt-0.5 text-muted">
-                          {nextOpenGift.merchant} • Reste{" "}
-                          <strong className="tabular-nums text-forest">
-                            {formatEuro(nextRemaining)}
-                          </strong>{" "}
-                          sur {formatEuro(nextOpenGift.price)}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => selectGiftAt(nextOpenGiftIndex)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
-                    >
-                      <GiftIcon className="h-4 w-4" />
-                      Choisir un autre cadeau à financer →
-                    </button>
-
-                    <a
-                      href="#catalogue-cadeaux"
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-cream-dark bg-cream/60 px-4 py-2.5 text-xs font-semibold text-ink transition hover:border-forest hover:bg-white"
-                    >
-                      Explorer les {openGiftCount} cadeaux ouverts
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </a>
-
-                    <button
-                      type="button"
-                      onClick={() => setAllowOverflowOnFunded(true)}
-                      className="w-full pt-1 text-center text-[11px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
-                    >
-                      Contribuer quand même (montant reporté automatiquement sur{" "}
-                      {nextOpenGift
-                        ? `« ${nextOpenGift.title} »`
-                        : "un autre cadeau"}
-                      )
-                    </button>
-                  </div>
-                </div>
-              );
-            })()
-          ) : (
+          {activeStatus === "available" ? (
             <>
               <div className="mb-4">
-                <h2 className="font-serif text-2xl font-bold text-ink">
-                  Participer à la cagnotte
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-[11px] font-bold text-forest-ink">
+                  <ShieldCheck className="h-3.5 w-3.5 text-forest" />
+                  100 % gratuit • Sans création de compte
+                </span>
+                <h2 className="mt-3 font-serif text-2xl font-bold text-ink">
+                  Réserver ce cadeau
                 </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Pour :{" "}
-                  <span className="font-semibold text-ink">
-                    {activeGift.title}
-                  </span>
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                  {isGiftFunded && nextOpenGiftIndex !== -1
-                    ? `« ${activeGift.title} » étant déjà à 100 %, votre apport sera reporté directement sur « ${gifts[nextOpenGiftIndex]?.title} ».`
-                    : isGiftFunded
-                      ? `Tous les cadeaux de ${initialList.childName} sont financés : votre participation alimentera la cagnotte bonus de la liste.`
-                      : `Aucun compte requis. Si votre participation dépasse le reste à financer, l'excédent glisse automatiquement vers un autre cadeau de ${initialList.childName}.`}
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  Bloquez{" "}
+                  <strong className="text-ink">{activeGift.title}</strong> pour
+                  éviter qu&apos;un autre proche ne l&apos;achète en double,
+                  puis commandez-le directement chez le marchand de votre choix.
                 </p>
               </div>
 
               <form
-                onSubmit={handleContribute}
+                onSubmit={handleReserveSubmit}
                 className="flex flex-1 flex-col justify-between gap-4"
               >
-                <div className="space-y-4">
-                  {/* Prénom + Message privé (parents uniquement) au-dessus du montant */}
-                  <div className="space-y-2.5">
+                <div className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="guest-name-input"
+                      className="mb-1 block text-xs font-semibold text-ink"
+                    >
+                      Votre prénom *
+                    </label>
                     <input
+                      id="guest-name-input"
                       type="text"
+                      required
+                      maxLength={60}
                       value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="Votre prénom (ex : Tonton Marc)"
-                      aria-label="Votre prénom"
+                      onChange={(e) => {
+                        setGuestName(e.target.value);
+                        setErrorMsg(null);
+                      }}
+                      placeholder="Ex : Tonton Marc"
                       className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-forest"
                     />
+                  </div>
 
+                  {activeOffers.length > 1 && (
+                    <div>
+                      <label
+                        htmlFor="guest-merchant-select"
+                        className="mb-1 block text-xs font-semibold text-ink"
+                      >
+                        Marchand envisagé (optionnel)
+                      </label>
+                      <select
+                        id="guest-merchant-select"
+                        value={selectedMerchant || activeOffers[0]?.merchant || ""}
+                        onChange={(e) => setSelectedMerchant(e.target.value)}
+                        className="w-full rounded-xl border border-cream-dark bg-white px-3 py-2.5 text-sm text-ink outline-none transition focus:border-forest"
+                      >
+                        {activeOffers.map((offer, idx) => (
+                          <option
+                            key={`${offer.merchant}-${idx}`}
+                            value={offer.merchant}
+                          >
+                            {offer.merchant} — {formatEuro(offer.priceEuros)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="guest-message-input"
+                      className="mb-1 block text-xs font-semibold text-ink"
+                    >
+                      Petit mot privé aux parents (optionnel)
+                    </label>
                     <textarea
-                      rows={2}
+                      id="guest-message-input"
+                      rows={3}
+                      maxLength={500}
                       value={guestMessage}
                       onChange={(e) => setGuestMessage(e.target.value)}
-                      placeholder={`Un petit mot pour ${initialList.childName} et ses parents (optionnel)`}
-                      aria-label="Un petit mot pour l'enfant et ses parents"
+                      placeholder={`Joyeux moment à ${initialList.childName} ! (Visible uniquement par les parents)`}
                       className="w-full resize-none rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-forest"
                     />
                   </div>
 
-                  {isGiftFunded && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50/75 p-3 text-xs text-amber-950">
-                      <p className="font-semibold">
-                        {nextOpenGiftIndex !== -1
-                          ? `Report automatique vers « ${gifts[nextOpenGiftIndex]?.title} »`
-                          : `Liste complète à 100 % — crédit en cagnotte bonus 🎉`}
-                      </p>
-                      <p className="mt-0.5 text-[11px]">
-                        {nextOpenGiftIndex !== -1
-                          ? "Ce cadeau est déjà financé : 100 % de votre contribution financera le prochain cadeau ouvert."
-                          : "Les parents pourront utiliser ce bonus sur un prochain cadeau ou en carte-cadeau."}
-                      </p>
-                      {nextOpenGiftIndex !== -1 && (
-                        <button
-                          type="button"
-                          onClick={() => selectGiftAt(nextOpenGiftIndex)}
-                          className="mt-2 inline-flex items-center gap-1 font-bold text-forest hover:underline"
-                        >
-                          Basculer plutôt sur ce cadeau →
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Choix du montant libre + suggestions rapides + option "Je l'offre" */}
-                  <div>
-                    <label
-                      htmlFor="guest-amount-input"
-                      className="mb-1.5 block text-xs font-semibold text-ink"
-                    >
-                      Votre montant libre
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="guest-amount-input"
-                        type="number"
-                        min={1}
-                        max={5000}
-                        step="1"
-                        inputMode="decimal"
-                        value={amountInput}
-                        onChange={(e) => {
-                          setAmountInput(e.target.value);
-                          setErrorMsg(null);
-                          setLastContribution(null);
-                        }}
-                        placeholder="Ex : 35"
-                        className="w-full rounded-xl border border-cream-dark bg-cream/35 py-3 pl-4 pr-11 text-lg font-bold tabular-nums text-ink outline-none transition focus:border-forest focus:bg-white"
-                      />
-                      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-base font-bold text-muted">
-                        €
-                      </span>
-                    </div>
-
-                    {/* Montants rapides + puce "Je l'offre" distincte */}
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {QUICK_PRESET_AMOUNTS.map((preset) => {
-                        const isSelected = Math.abs(numericAmount - preset) < 0.01;
-                        return (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => handleSelectAmount(preset)}
-                            className={cn(
-                              "rounded-lg border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors",
-                              isSelected
-                                ? "border-forest bg-forest-soft text-forest-ink"
-                                : "border-cream-dark bg-white text-ink hover:border-forest/40 hover:bg-cream/50"
-                            )}
-                          >
-                            {preset} €
-                          </button>
-                        );
-                      })}
-
-                      {fullGiftOfferAmount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSelectAmount(fullGiftOfferAmount)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors",
-                            isFullGiftSelected
-                              ? "border-terracotta bg-terracotta text-white shadow-2xs ring-2 ring-terracotta/25"
-                              : "border-terracotta/45 bg-terracotta-soft text-terracotta-ink hover:border-terracotta hover:bg-terracotta hover:text-white"
-                          )}
-                        >
-                          <GiftIcon className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            Je l&apos;offre • {formatEuro(fullGiftOfferAmount)}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Frais de conciergerie CadeauBot (transparents) */}
-                  <div className="rounded-xl border border-cream-dark bg-cream/55 p-3.5 text-xs">
-                    <div className="flex items-center justify-between gap-2 font-semibold text-ink">
-                      <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-                        Frais de conciergerie CadeauBot
-                      </span>
-                      <span className="tabular-nums text-forest-ink">
-                        5 % + 0,50 € (max 9 €)
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-                      Ces frais permettent de faire gagner du temps aux parents
-                      tout en assurant un cadeau de qualité, personnalisé et au
-                      prix juste (paiement sécurisé, veille prix et livraison
-                      gérée).
+                  <div className="rounded-xl border border-cream-dark bg-cream/55 p-3 text-[11px] leading-relaxed text-muted">
+                    <p className="font-semibold text-ink">
+                      Comment ça fonctionne ?
                     </p>
-                    <div className="mt-2.5 space-y-1 border-t border-cream-dark pt-2 tabular-nums">
-                      <div className="flex items-center justify-between text-muted">
-                        <span>Participation au cadeau</span>
-                        <span className="font-medium text-ink">
-                          {isValidAmount ? formatEuro(numericAmount) : "—"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-muted">
-                        <span>Frais de conciergerie &amp; paiement sécurisé</span>
-                        <span className="font-medium text-ink">
-                          {isValidAmount ? formatEuro(conciergeFeeEuros) : "—"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-cream-dark pt-1 text-sm font-bold text-ink">
-                        <span>Total réglé</span>
-                        <span>{isValidAmount ? formatEuro(totalToPay) : "—"}</span>
-                      </div>
-                    </div>
+                    <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                      <li>Réservez le cadeau gratuitement en 10 secondes.</li>
+                      <li>
+                        Achetez-le sur le site marchand au meilleur prix trouvé.
+                      </li>
+                      <li>
+                        Revenez (ou gardez cet onglet) pour confirmer
+                        l&apos;achat ou annuler si besoin.
+                      </li>
+                    </ol>
                   </div>
                 </div>
 
-                {/* Zone d'envoi et retours */}
-                <div className="space-y-2.5 pt-1">
-                  {checkoutBanner === "success" && (
-                    <div className="rounded-xl border border-forest/30 bg-forest-soft/75 px-3.5 py-2.5 text-xs text-forest-ink">
-                      <p className="font-semibold">
-                        Merci ! Votre paiement Stripe a bien été confirmé ✓
-                      </p>
-                      <p className="mt-0.5 text-[11px] opacity-90">
-                        La cagnotte est créditée automatiquement et l&apos;Agent
-                        IA vérifie le meilleur prix dès 100 %.
-                      </p>
-                    </div>
-                  )}
-
-                  {checkoutBanner === "cancelled" && (
-                    <div className="rounded-lg border border-cream-dark bg-cream px-3 py-2 text-xs text-ink">
-                      Paiement Stripe annulé : aucun montant n&apos;a été débité.
-                    </div>
-                  )}
-
+                <div className="space-y-2.5 pt-2">
                   {errorMsg && (
                     <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
                       {errorMsg}
                     </div>
                   )}
 
-                  {lastContribution && (
-                    <div className="rounded-xl border border-forest/30 bg-forest-soft/75 px-3.5 py-2.5 text-xs text-forest-ink">
-                      <p className="font-semibold">
-                        Merci {lastContribution.guestName} ! Participation de{" "}
-                        {formatEuro(lastContribution.amount)} enregistrée ✓
-                      </p>
-                      <p className="mt-0.5 text-[11px] opacity-90">
-                        Pour : {lastContribution.giftTitle} • Mot transmis en
-                        privé aux parents.
-                      </p>
-                    </div>
-                  )}
-
                   <button
                     type="submit"
-                    disabled={submitting || !isValidAmount}
+                    disabled={submitting || !guestName.trim()}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <Lock className="h-4 w-4" />
+                    <GiftIcon className="h-4 w-4" />
                     {submitting
-                      ? isSupabaseList
-                        ? "Redirection vers Stripe..."
-                        : "Enregistrement en cours..."
-                      : !isValidAmount
-                        ? "Saisissez un montant (min. 1 €)"
-                        : isGiftFunded && nextOpenGiftIndex !== -1
-                          ? `Contribuer ${formatEuro(totalToPay)} (reporté sur un autre cadeau)`
-                          : isGiftFunded
-                            ? `Ajouter ${formatEuro(totalToPay)} en cagnotte bonus via Stripe`
-                            : `Contribuer ${formatEuro(totalToPay)} via Stripe`}
+                      ? "Réservation en cours..."
+                      : "Réserver ce cadeau (gratuit)"}
                   </button>
 
-                  <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted">
-                    <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-                    Paiement 100 % sécurisé • Apple Pay, Google Pay, CB
-                  </p>
-                  <p className="text-center text-[11px] leading-relaxed text-muted">
-                    En contribuant, vous acceptez les{" "}
-                    <Link
-                      href="/cgv"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline hover:text-ink"
-                    >
-                      CGV &amp; Mandat
-                    </Link>{" "}
-                    et la{" "}
-                    <Link
-                      href="/confidentialite"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline hover:text-ink"
-                    >
-                      Politique de confidentialité
-                    </Link>
-                    .
+                  <p className="text-center text-[11px] text-muted">
+                    Votre prénom reste confidentiel sur la liste publique (visible
+                    uniquement des parents).
                   </p>
                 </div>
               </form>
             </>
+          ) : activeMyReservation ? (
+            /* RÉSERVÉ PAR CET INVITÉ (cancelToken en localStorage) */
+            <div className="flex flex-1 flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-xs font-bold text-forest-ink">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
+                    {activeStatus === "purchased"
+                      ? "Achat confirmé — merci !"
+                      : "Réservé par vous — zéro doublon"}
+                  </span>
+                  <h2 className="mt-3 font-serif text-2xl font-bold text-ink">
+                    {activeStatus === "purchased"
+                      ? "Merci pour votre cadeau ✓"
+                      : "Cadeau bloqué pour vous !"}
+                  </h2>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                    Réservation au nom de{" "}
+                    <strong className="text-ink">
+                      {activeMyReservation.guestName}
+                    </strong>{" "}
+                    pour <strong className="text-ink">{activeGift.title}</strong>.
+                    Aucun autre proche ne peut plus le réserver.
+                  </p>
+                </div>
+
+                {/* Adresse de livraison conditionnelle (si activée par les parents) */}
+                {activeMyReservation.shippingAddress && (
+                  <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
+                        <MapPin className="h-3.5 w-3.5 text-forest" />
+                        Adresse de livraison des parents
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyAddress(
+                            activeMyReservation.shippingAddress!
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-forest/30 bg-white px-2 py-1 text-[11px] font-semibold text-forest-ink hover:bg-forest-soft"
+                      >
+                        {copiedAddress ? (
+                          <>
+                            <Check className="h-3 w-3" />
+                            Copiée
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copier
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="mt-2 leading-relaxed text-ink">
+                      {activeMyReservation.shippingAddress.fullName && (
+                        <>
+                          <strong>
+                            {activeMyReservation.shippingAddress.fullName}
+                          </strong>
+                          <br />
+                        </>
+                      )}
+                      {activeMyReservation.shippingAddress.street && (
+                        <>
+                          {activeMyReservation.shippingAddress.street}
+                          <br />
+                        </>
+                      )}
+                      {[
+                        activeMyReservation.shippingAddress.postalCode,
+                        activeMyReservation.shippingAddress.city,
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}{" "}
+                      {activeMyReservation.shippingAddress.country}
+                      {activeMyReservation.shippingAddress.phone && (
+                        <>
+                          <br />
+                          Tél : {activeMyReservation.shippingAddress.phone}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+
+                {/* Rappel lien d'achat direct */}
+                {(() => {
+                  const chosenOfferIdx = activeOffers.findIndex(
+                    (o) =>
+                      o.merchant.toLowerCase() ===
+                      (activeMyReservation.selectedMerchant ?? "").toLowerCase()
+                  );
+                  const idx = chosenOfferIdx >= 0 ? chosenOfferIdx : 0;
+                  const targetOffer = activeOffers[idx];
+                  const href = targetOffer
+                    ? buildOfferHref(activeGift, targetOffer, idx)
+                    : null;
+                  if (!href || !targetOffer) return null;
+                  return (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="sponsored noopener noreferrer"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                    >
+                      <span>
+                        Commander chez {targetOffer.merchant} (
+                        {formatEuro(targetOffer.priceEuros)})
+                      </span>
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                    </a>
+                  );
+                })()}
+
+                {/* Encart facultatif et non bloquant : Soutenir CadeauBot */}
+                {!tipDismissed && (
+                  <div className="rounded-xl border border-cream-dark bg-cream/60 p-3.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-ink">
+                        <Heart className="mr-1 inline h-3.5 w-3.5 text-terracotta" />
+                        {activeSavingsEuros > 0
+                          ? `Notre IA vous a fait économiser ${formatEuro(activeSavingsEuros)} — soutenir CadeauBot ?`
+                          : "Ce service sans doublon vous est utile ?"}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTipDismissed(true)}
+                        className="shrink-0 text-[11px] font-medium text-muted hover:text-ink"
+                      >
+                        Non merci
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted">
+                      100 % facultatif : un petit coup de pouce via Stripe pour
+                      garder le service gratuit pour les familles.
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {GUEST_TIP_PRESETS_CENTS.map((cents) => (
+                        <button
+                          key={cents}
+                          type="button"
+                          disabled={tipLoadingCents !== null}
+                          onClick={() => void handleGuestTip(cents)}
+                          className="rounded-lg border border-terracotta/40 bg-white px-3 py-1.5 text-xs font-bold tabular-nums text-terracotta-ink transition hover:bg-terracotta hover:text-white disabled:opacity-60"
+                        >
+                          {tipLoadingCents === cents
+                            ? "Ouverture..."
+                            : `${(cents / 100).toFixed(0)} €`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
+                    {errorMsg}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 border-t border-cream-dark pt-3">
+                {activeStatus === "reserved" && (
+                  <button
+                    type="button"
+                    disabled={updatingReservation}
+                    onClick={() => void handleUpdateReservation("mark_purchased")}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-forest/35 bg-forest-soft/75 px-4 py-2.5 text-xs font-bold text-forest-ink transition hover:bg-forest-soft disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {updatingReservation
+                      ? "Enregistrement..."
+                      : "J'ai bien acheté ce cadeau"}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={updatingReservation}
+                  onClick={() => void handleUpdateReservation("cancel")}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-cream-dark bg-white px-4 py-2 text-xs font-semibold text-muted transition hover:border-terracotta/40 hover:text-terracotta-ink disabled:opacity-60"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  Annuler ma réservation (libérer pour un autre proche)
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* RÉSERVÉ / OFFERT PAR UN AUTRE INVITÉ (anonymat strict) */
+            <div className="flex flex-1 flex-col justify-between gap-5">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-xs font-bold text-forest-ink">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
+                  {activeStatus === "purchased"
+                    ? "Déjà offert par un proche"
+                    : "Déjà réservé par un proche — zéro doublon"}
+                </span>
+                <h2 className="mt-3 font-serif text-2xl font-bold text-ink">
+                  Ce cadeau est déjà pris !
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  « <strong className="text-ink">{activeGift.title}</strong> » a
+                  déjà été réservé par un autre proche afin d&apos;éviter tout
+                  doublon pour{" "}
+                  <strong className="text-ink">{initialList.childName}</strong>.
+                </p>
+
+                {nextAvailableGiftIndex !== -1 && (
+                  <div className="mt-5 rounded-xl border border-forest/25 bg-forest-soft/45 p-4 text-xs">
+                    <p className="font-bold uppercase tracking-wider text-forest-ink">
+                      Prochain cadeau disponible
+                    </p>
+                    <p className="mt-1 font-serif text-base font-bold text-ink">
+                      {gifts[nextAvailableGiftIndex]?.title}
+                    </p>
+                    <p className="mt-0.5 text-muted">
+                      {gifts[nextAvailableGiftIndex]?.merchant} •{" "}
+                      <strong className="tabular-nums text-forest">
+                        {formatEuro(gifts[nextAvailableGiftIndex]?.price ?? 0)}
+                      </strong>
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {nextAvailableGiftIndex !== -1 && (
+                  <button
+                    type="button"
+                    onClick={() => selectGiftAt(nextAvailableGiftIndex)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                  >
+                    <GiftIcon className="h-4 w-4" />
+                    Voir un autre cadeau disponible →
+                  </button>
+                )}
+
+                <a
+                  href="#catalogue-cadeaux"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-cream-dark bg-cream/60 px-4 py-2.5 text-xs font-semibold text-ink transition hover:border-forest hover:bg-white"
+                >
+                  Explorer les {availableGiftCount} cadeau
+                  {availableGiftCount > 1 ? "x" : ""} disponible
+                  {availableGiftCount > 1 ? "s" : ""}
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
           )}
         </section>
       </div>
 
-      {/* ZONE BASSE : Explorateur / Carrousel filtrable pour petites et grandes listes (10+ cadeaux) */}
+      {/* ZONE BASSE : Explorateur / Carrousel filtrable */}
       <section
         id="catalogue-cadeaux"
         className="mt-8 w-full min-w-0 scroll-mt-24 overflow-hidden rounded-2xl border border-cream-dark bg-white p-4 shadow-editorial sm:mt-10 sm:p-7"
       >
-        {/* En-tête + Contrôles de vue */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-terracotta">
@@ -1042,13 +1287,12 @@ export function GuestListClient({
               Choisir un cadeau de {initialList.childName} ({gifts.length})
             </h2>
             <p className="mt-1 text-xs text-muted">
-              Filtrez par avancement, budget ou univers puis cliquez sur un cadeau
-              pour participer.
+              Filtrez par disponibilité, budget ou univers puis sélectionnez un
+              cadeau pour le réserver gratuitement.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Switch Carrousel / Grille */}
             <div className="inline-flex rounded-lg border border-cream-dark bg-cream/60 p-0.5 text-xs">
               <button
                 type="button"
@@ -1101,10 +1345,9 @@ export function GuestListClient({
           </div>
         </div>
 
-        {/* Barre de filtres rapides (Statut, Budget, Catégorie) */}
+        {/* Barre de filtres */}
         <div className="mt-5 space-y-3 border-y border-cream-dark py-4">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs">
-            {/* Statut */}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 inline-flex items-center gap-1 font-semibold text-muted">
                 <Filter className="h-3 w-3" />
@@ -1113,8 +1356,14 @@ export function GuestListClient({
               {(
                 [
                   { id: "all", label: `Tous (${gifts.length})` },
-                  { id: "open", label: `À financer (${openGiftCount})` },
-                  { id: "funded", label: `Financés (${fundedGiftCount})` },
+                  {
+                    id: "available",
+                    label: `Disponibles (${availableGiftCount})`,
+                  },
+                  {
+                    id: "taken",
+                    label: `Réservés / Offerts (${reservedGiftCount})`,
+                  },
                 ] as const
               ).map((item) => (
                 <button
@@ -1133,7 +1382,6 @@ export function GuestListClient({
               ))}
             </div>
 
-            {/* Prix */}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 font-semibold text-muted">Budget :</span>
               {(
@@ -1161,7 +1409,6 @@ export function GuestListClient({
             </div>
           </div>
 
-          {/* Catégories (si multiples catégories présentes) */}
           {(uniqueCategories.length > 1 || hasActiveFilters) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               {uniqueCategories.length > 1 ? (
@@ -1214,7 +1461,7 @@ export function GuestListClient({
           )}
         </div>
 
-        {/* Liste des cadeaux filtrés (Carrousel horizontal ou Grille multi-colonnes) */}
+        {/* Liste des cadeaux filtrés */}
         <div className="mt-5">
           {filteredGifts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-cream-dark bg-cream/40 px-4 py-10 text-center">
@@ -1234,22 +1481,25 @@ export function GuestListClient({
               ref={explorerView === "carousel" ? explorerTrackRef : undefined}
               className={cn(
                 explorerView === "carousel"
-                  ? "flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory scroll-smooth"
+                  ? "flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 scroll-smooth"
                   : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
               )}
             >
               {filteredGifts.map((gift) => {
                 const realIdx = gifts.findIndex((g) => g.id === gift.id);
                 const isSelected = realIdx === safeSelectedIndex;
-                const gFundedAmount = gift.fundedAmount ?? 0;
-                const gPct = Math.min(
-                  100,
-                  Math.round(
-                    (gFundedAmount / Math.max(1, gift.price)) * 100
-                  )
-                );
-                const gRemaining = Math.max(0, gift.price - gFundedAmount);
-                const gFunded = gRemaining <= 0;
+                const gStatus = getGiftStatus(gift);
+                const gMine = Boolean(localReservations[gift.id]);
+                const gOffers = buildDisplayOffers(gift);
+                const gBest =
+                  typeof gift.bestPriceEuros === "number" &&
+                  gift.bestPriceEuros > 0
+                    ? gift.bestPriceEuros
+                    : gOffers[0]?.priceEuros ?? gift.price;
+                const gSaved =
+                  gBest < gift.price - 0.01
+                    ? Math.round((gift.price - gBest) * 100) / 100
+                    : 0;
 
                 return (
                   <button
@@ -1279,13 +1529,21 @@ export function GuestListClient({
                             Sélectionné
                           </span>
                         )}
-                        {gFunded ? (
+                        {gStatus === "purchased" ? (
                           <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                            100 % financé ✓
+                            Offert ✓
+                          </span>
+                        ) : gStatus === "reserved" ? (
+                          <span className="rounded-full bg-terracotta-soft px-2.5 py-0.5 text-[10px] font-bold text-terracotta-ink shadow-xs">
+                            {gMine ? "Réservé par vous" : "Déjà réservé"}
+                          </span>
+                        ) : gSaved > 0 ? (
+                          <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            -{formatEuro(gSaved)} IA
                           </span>
                         ) : (
-                          <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink shadow-xs">
-                            Reste {formatEuro(gRemaining)}
+                          <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-ink shadow-xs">
+                            Disponible
                           </span>
                         )}
                       </div>
@@ -1301,24 +1559,15 @@ export function GuestListClient({
                         </h3>
                       </div>
 
-                      <div className="mt-3">
-                        <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className="truncate text-muted">
-                            {gift.merchant}
-                          </span>
-                          <span className="font-bold tabular-nums text-ink">
-                            {formatEuro(gift.price)}
-                          </span>
-                        </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                          <div
-                            className="h-full rounded-full bg-forest transition-all"
-                            style={{ width: `${gPct}%` }}
-                          />
-                        </div>
-                        <p className="mt-1 text-[11px] font-medium tabular-nums text-muted">
-                          {gPct} % financés
-                        </p>
+                      <div className="mt-3 flex items-baseline justify-between gap-2 text-xs">
+                        <span className="truncate text-muted">
+                          {gOffers[0]?.merchant ?? gift.merchant}
+                        </span>
+                        <span className="font-bold tabular-nums text-ink">
+                          {gSaved > 0
+                            ? `dès ${formatEuro(gBest)}`
+                            : formatEuro(gift.price)}
+                        </span>
                       </div>
                     </div>
                   </button>
@@ -1328,6 +1577,37 @@ export function GuestListClient({
           )}
         </div>
       </section>
+
+      {/* BANDEAU CAGNOTTE EXTERNE (uniquement si Pass Liste Magique actif et URL valide) */}
+      {hasValidExternalPot && initialList.externalPotUrl && (
+        <section className="mt-6 rounded-2xl border border-cream-dark bg-white p-4 shadow-editorial sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest-soft text-forest">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-ink">
+                  Vous préférez participer librement à la cagnotte des parents ?
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  Les parents ont lié leur propre lien externe (Twint,
+                  PayPal.me, Wero ou Lydia) hors CadeauBot.
+                </p>
+              </div>
+            </div>
+            <a
+              href={initialList.externalPotUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-forest bg-forest-soft/75 px-4 py-2.5 text-xs font-bold text-forest-ink transition hover:bg-forest hover:text-white"
+            >
+              <span>Ouvrir la cagnotte des parents</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

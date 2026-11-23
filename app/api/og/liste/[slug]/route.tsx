@@ -31,25 +31,27 @@ export async function GET(
 
   const badgeText = list
     ? `${list.occasion}${list.eventDateLabel ? ` • ${list.eventDateLabel}` : ""}`
-    : "Conciergerie CadeauBot";
+    : "Liste CadeauBot";
   const titleText = list
     ? truncateLabel(list.title, 58)
-    : "Cagnotte cadeaux partagée";
+    : "Liste de cadeaux partagée";
 
   const giftsCount = list?.gifts.length ?? 0;
-  const fundedCount = list
-    ? list.gifts.filter((g) => (g.fundedAmount ?? 0) >= g.price - 0.01).length
+  const reservedCount = list
+    ? list.gifts.filter(
+        (g) => g.status === "reserved" || g.status === "purchased"
+      ).length
     : 0;
   const pct =
-    list && list.targetTotal > 0
-      ? Math.min(100, Math.round((list.collectedTotal / list.targetTotal) * 100))
+    list && giftsCount > 0
+      ? Math.min(100, Math.round((reservedCount / giftsCount) * 100))
       : 0;
 
   const subtitleText = list
     ? giftsCount > 0
-      ? `${giftsCount} cadeau${giftsCount > 1 ? "x" : ""} choisis avec soin • ${fundedCount}/${giftsCount} financé${fundedCount > 1 ? "s" : ""} (${pct} %)`
-      : "Cagnotte ouverte • Participation libre dès 1 €"
-    : "Participez librement et en toute sécurité via Stripe, sans créer de compte.";
+      ? `${giftsCount} cadeau${giftsCount > 1 ? "x" : ""} choisis avec soin • ${reservedCount}/${giftsCount} réservé${reservedCount > 1 ? "s" : ""} (zéro doublon)`
+      : "Liste gratuite • Zéro doublon • Comparateur de prix IA"
+    : "Réservez un cadeau sans créer de compte et profitez du comparateur de prix IA.";
 
   const progressWidthPct = list ? Math.max(pct, 6) : 35;
 
@@ -170,10 +172,10 @@ export async function GET(
               fontWeight: 700,
             }}
           >
-            Participer en 30 s • Sans création de compte
+            Liste gratuite • Zéro doublon sans compte
           </div>
           <div style={{ display: "flex", color: "#C65D3B", fontWeight: 700 }}>
-            Paiement Stripe • Apple Pay / CB
+            Comparateur de prix IA
           </div>
         </div>
       </div>

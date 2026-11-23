@@ -2,66 +2,62 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, HeartHandshake, RotateCcw } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Gift,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 import { formatEuro } from "@/lib/utils";
 
 export function GiftPotPreview() {
-  const goal = 120;
-  const baseAmount = 90;
-  const [added, setAdded] = useState(0);
-
-  const amount = Math.min(goal, baseAmount + added);
-  const pct = Math.min(100, Math.round((amount / goal) * 100));
-  const isCompleted = amount >= goal;
+  const [reserved, setReserved] = useState(false);
 
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-cream-dark bg-white p-5 shadow-xl">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-terracotta">
-          Cagnotte en cours
+    <div className="flex flex-col gap-2.5 rounded-xl border border-cream-dark bg-white p-5 shadow-xl">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-terracotta">
+          <Sparkles className="h-3 w-3" />
+          Comparateur IA
         </span>
-        <span className="text-xs font-bold tabular-nums text-forest">{pct} %</span>
+        <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[11px] font-bold text-forest-ink">
+          -16 € trouvés
+        </span>
       </div>
 
       <p className="font-serif text-base font-bold text-ink">
         Télescope Junior Explorer
       </p>
 
-      <div
-        className="h-2.5 w-full overflow-hidden rounded-full bg-cream-dark"
-        role="progressbar"
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
-          style={{ width: `${pct}%` }}
-        />
+      <div className="space-y-1.5 text-xs">
+        <div className="flex items-center justify-between rounded-lg border border-forest/35 bg-forest-soft/45 px-2.5 py-1.5 font-semibold text-ink">
+          <span>Fnac (Meilleur prix)</span>
+          <span className="tabular-nums text-forest">{formatEuro(104)}</span>
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-cream-dark bg-cream/50 px-2.5 py-1.5 text-muted">
+          <span>Nature &amp; Découvertes</span>
+          <span className="tabular-nums line-through">{formatEuro(120)}</span>
+        </div>
       </div>
 
-      <p className="text-xs tabular-nums text-muted">
-        {formatEuro(amount)} collectés sur {formatEuro(goal)} •{" "}
-        {isCompleted ? "Palier atteint !" : `Reste ${formatEuro(goal - amount)}`}
-      </p>
-
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-cream-dark pt-2.5">
-        {!isCompleted ? (
+        {!reserved ? (
           <button
             type="button"
-            onClick={() => setAdded(30)}
+            onClick={() => setReserved(true)}
             className="inline-flex items-center gap-1 rounded-sm bg-terracotta-soft px-2.5 py-1 text-[11px] font-semibold text-terracotta-ink transition-colors duration-state-change hover:bg-terracotta hover:text-white"
           >
-            <HeartHandshake className="h-3 w-3" />
-            Simuler +30 €
+            <Gift className="h-3 w-3" />
+            Simuler une réservation
           </button>
         ) : (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Jeton Stripe Agentic prêt !
+            Réservé — zéro doublon ✓
             <button
               type="button"
-              onClick={() => setAdded(0)}
+              onClick={() => setReserved(false)}
               aria-label="Réinitialiser la simulation"
               className="ml-1 text-muted hover:text-ink"
             >
@@ -74,7 +70,7 @@ export function GiftPotPreview() {
           href="/liste/demo"
           className="inline-flex items-center gap-1 rounded-sm border border-forest/30 bg-forest-soft/70 px-2.5 py-1 text-[11px] font-semibold text-forest-ink transition-colors duration-state-change hover:border-forest hover:bg-forest-soft"
         >
-          Contribuer
+          Voir la liste
           <ArrowRight className="h-3 w-3" />
         </Link>
       </div>

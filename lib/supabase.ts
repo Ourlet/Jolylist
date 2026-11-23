@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { translateAuthError } from "@/lib/auth-helpers";
 import type {
+  ComparedOffer,
   ConciergeOrderSummary,
   ConciergeWorkflowStatus,
   PurchaseProposal,
@@ -129,7 +130,7 @@ export async function savePublishedList(
           external_url: gift.externalUrl ?? null,
           image_url: gift.imageUrl,
           why_ideal: gift.whyIdeal,
-          status: "funding",
+          status: "available",
         }));
 
         await client.from("gifts").insert(giftRows);
@@ -663,8 +664,36 @@ const LEGACY_SLUG_ALIASES: Record<string, string> = {
   "b-atrice-9ans-5408": "beatrice-9ans-5408",
 };
 
+function parseComparedOffersJson(raw: unknown): ComparedOffer[] {
+  if (!Array.isArray(raw)) return [];
+  const parsed: ComparedOffer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as {
+      merchant?: unknown;
+      priceEuros?: unknown;
+      url?: unknown;
+      inStock?: unknown;
+      isRecommended?: unknown;
+    };
+    const merchant =
+      typeof obj.merchant === "string" ? obj.merchant.trim() : "";
+    const priceEuros = Number(obj.priceEuros);
+    if (!merchant || !Number.isFinite(priceEuros) || priceEuros <= 0) continue;
+    parsed.push({
+      merchant,
+      priceEuros: Math.round(priceEuros * 100) / 100,
+      url: typeof obj.url === "string" && obj.url.trim() ? obj.url.trim() : null,
+      inStock: obj.inStock !== false,
+      ...(obj.isRecommended ? { isRecommended: true } : {}),
+    });
+  }
+  return parsed.sort((a, b) => a.priceEuros - b.priceEuros);
+}
+
 /**
- * Charge une liste publique active depuis Supabase par son slug (pour la Vue Invité).
+ * Charge une liste publique active depuis Supabase par son slug (pour la Vue Invité V2).
+ * N'expose jamais `shipping_address_json`, `guest_name`, `guest_message` ni aucune donnée privée.
  */
 export async function fetchPublicGiftListBySlug(
   slug: string
@@ -680,34 +709,43 @@ export async function fetchPublicGiftListBySlug(
   const client = createClient(url, anonKey);
   const { data: listRow, error: listErr } = await client
     .from("lists")
-    .select("id, slug, title, occasion, event_date, status")
+    .select(
+      "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve"
+    )
     .eq("slug", resolvedSlug)
     .eq("status", "active")
     .maybeSingle();
 
   if (listErr || !listRow) return null;
 
-  const [{ data: giftRows }, { data: contribRows }] = await Promise.all([
-    client
-      .from("gifts")
-      .select(
-        "id, position, source, title, category, price_cents, funded_cents, shipping_included_cents, merchant, external_url, image_url, why_ideal, status"
-      )
-      .eq("list_id", listRow.id)
-      .order("position", { ascending: true })
-      .order("created_at", { ascending: true }),
-    client
-      .from("contributions")
-      .select("id, gift_id")
-      .eq("list_id", listRow.id)
-      .eq("payment_status", "paid"),
-  ]);
+  const { data: giftRows } = await client
+    .from("gifts")
+    .select(
+      "id, position, source, title, category, price_cents, merchant, external_url, image_url, why_ideal, status, compared_offers_json, offers_updated_at, best_price_cents"
+    )
+    .eq("list_id", listRow.id)
+    .order("position", { ascending: true })
+    .order("created_at", { ascending: true });
 
   const gifts = (giftRows ?? []).map((g) => {
     const price = Math.round(Number(g.price_cents ?? 0)) / 100;
-    const fundedAmount = Math.round(Number(g.funded_cents ?? 0)) / 100;
-    const shippingIncluded =
-      Math.round(Number(g.shipping_included_cents ?? 0)) / 100;
+    const rawStatus = String(g.status ?? "available");
+    const status: "available" | "reserved" | "purchased" =
+      rawStatus === "reserved" || rawStatus === "purchased"
+        ? rawStatus
+        : "available";
+    const comparedOffers = parseComparedOffersJson(g.compared_offers_json);
+    const rawBestCents = Number(g.best_price_cents ?? 0);
+    const inStockOffers = comparedOffers.filter((o) => o.inStock !== false);
+    const bestPriceEuros =
+      Number.isFinite(rawBestCents) && rawBestCents > 0
+        ? Math.round(rawBestCents) / 100
+        : inStockOffers.length > 0
+          ? inStockOffers[0].priceEuros
+          : comparedOffers.length > 0
+            ? comparedOffers[0].priceEuros
+            : null;
+
     return {
       id: g.id as string,
       title: g.title as string,
@@ -721,33 +759,27 @@ export async function fetchPublicGiftListBySlug(
       imageUrl: (g.image_url as string) || EDITORIAL_IMAGES.heroGiftBox,
       whyIdeal:
         (g.why_ideal as string) ||
-        "Cadeau sélectionné par les parents pour cette cagnotte.",
+        "Cadeau sélectionné par les parents pour cette liste.",
       stockStatus:
-        fundedAmount >= price
-          ? "100 % financé • Agent IA activé ✓"
-          : "En stock • Achat assisté à 100 %",
+        status === "purchased"
+          ? "Offert par un proche ✓"
+          : status === "reserved"
+            ? "Réservé par un proche • Zéro doublon"
+            : "Disponible • Comparateur IA actif",
       externalUrl: (g.external_url as string | undefined) ?? undefined,
-      fundedAmount,
-      shippingIncluded,
-      agentPurchased: fundedAmount >= price,
+      fundedAmount: status === "available" ? 0 : price,
+      status,
+      comparedOffers,
+      offersUpdatedAt: (g.offers_updated_at as string | null) ?? null,
+      bestPriceEuros,
+      agentPurchased: status === "purchased",
     };
   });
 
-  const contributions: Contribution[] = (contribRows ?? []).map((c) => ({
-    id: c.id as string,
-    giftId: (c.gift_id as string) || gifts[0]?.id || "",
-    guestName: "",
-    amount: 0,
-    message: "",
-    createdAtLabel: "",
-    paymentMethod: "Carte Bancaire",
-  }));
-
   const targetTotal = gifts.reduce((sum, g) => sum + g.price, 0);
-  const collectedTotal = gifts.reduce(
-    (sum, g) => sum + Math.min(g.price, g.fundedAmount),
-    0
-  );
+  const collectedTotal = gifts
+    .filter((g) => g.status !== "available")
+    .reduce((sum, g) => sum + g.price, 0);
 
   // Extraire le prénom depuis le titre (ex: "Anniversaire de Léo (7 ans)")
   const nameMatch = (listRow.title as string).match(/de\s+([^(]+)/i);
@@ -773,8 +805,16 @@ export async function fetchPublicGiftListBySlug(
     shareUrl: `cadeaubot.fr/liste/${listRow.slug}`,
     targetTotal,
     collectedTotal,
+    isPremium: Boolean((listRow as { is_premium?: boolean }).is_premium),
+    externalPotUrl:
+      ((listRow as { external_pot_url?: string | null }).external_pot_url) ??
+      null,
+    shareShippingOnReserve: Boolean(
+      (listRow as { share_shipping_on_reserve?: boolean })
+        .share_shipping_on_reserve
+    ),
     gifts,
-    contributions,
+    contributions: [],
   };
 }
 
@@ -898,7 +938,7 @@ export async function addGiftToSupabaseList(
       (trimmedUrl
         ? "Cadeau identifié directement par le parent."
         : "Cadeau ajouté depuis le tableau de bord parent."),
-    status: "funding",
+    status: "available",
   });
 
   if (error) return { ok: false, error: error.message };
