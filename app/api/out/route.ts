@@ -1,0 +1,160 @@
+import { after } from "next/server";
+import { buildAffiliateUrl } from "@/lib/affiliate";
+import {
+  checkRateLimit,
+  getClientIp,
+  isUuid,
+  parseSafePublicUrl,
+  sanitizePromptText,
+} from "@/lib/security";
+import { getSupabaseAdminClient } from "@/lib/stripe";
+import { jsonUtf8 } from "@/lib/utils";
+
+const OUT_RATE_LIMIT = 60;
+const OUT_WINDOW_MS = 5 * 60_000;
+
+interface StoredOffer {
+  merchant?: unknown;
+  url?: unknown;
+}
+
+/**
+ * Redirecteur affilié sécurisé (anti-Open-Redirect).
+ * L'URL cible est résolue exclusivement depuis Supabase par `giftId` et `offerIndex`.
+ */
+export async function GET(request: Request) {
+  const rate = checkRateLimit(
+    `out-redirect:${getClientIp(request)}`,
+    OUT_RATE_LIMIT,
+    OUT_WINDOW_MS
+  );
+  if (!rate.allowed) {
+    return Response.json(
+      { ok: false, error: "Trop de requêtes. Veuillez patienter." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
+    );
+  }
+
+  const { searchParams } = new URL(request.url);
+  const giftId = searchParams.get("giftId")?.trim() ?? "";
+  const rawOfferIndex = searchParams.get("offerIndex");
+
+  if (!isUuid(giftId)) {
+    return jsonUtf8({ ok: false, error: "Identifiant de cadeau invalide." }, 400);
+  }
+
+  let offerIndex: number | null = null;
+  if (rawOfferIndex !== null && rawOfferIndex.trim() !== "") {
+    const parsedIdx = Number.parseInt(rawOfferIndex.trim(), 10);
+    if (
+      !Number.isInteger(parsedIdx) ||
+      parsedIdx < 0 ||
+      String(parsedIdx) !== rawOfferIndex.trim()
+    ) {
+      return jsonUtf8({ ok: false, error: "Index d'offre invalide." }, 400);
+    }
+    offerIndex = parsedIdx;
+  }
+
+  const supabaseAdmin = getSupabaseAdminClient();
+  if (!supabaseAdmin) {
+    return jsonUtf8(
+      { ok: false, error: "Service temporairement indisponible." },
+      503
+    );
+  }
+
+  const { data: giftRow, error: giftErr } = await supabaseAdmin
+    .from("gifts")
+    .select("id, list_id, merchant, external_url, compared_offers_json")
+    .eq("id", giftId)
+    .maybeSingle();
+
+  if (giftErr || !giftRow) {
+    return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
+  }
+
+  const { data: listRow, error: listErr } = await supabaseAdmin
+    .from("lists")
+    .select("id, status")
+    .eq("id", giftRow.list_id)
+    .maybeSingle();
+
+  if (listErr || !listRow || listRow.status !== "active") {
+    return jsonUtf8(
+      { ok: false, error: "Cette liste n'est plus active." },
+      404
+    );
+  }
+
+  let resolvedUrl: string | null = null;
+  let resolvedMerchant =
+    sanitizePromptText(giftRow.merchant, 120) || "Marchand partenaire";
+
+  if (
+    offerIndex !== null &&
+    Array.isArray(giftRow.compared_offers_json) &&
+    offerIndex < giftRow.compared_offers_json.length
+  ) {
+    const offer = giftRow.compared_offers_json[offerIndex] as StoredOffer | null;
+    if (offer && typeof offer === "object" && typeof offer.url === "string") {
+      const parsedOfferUrl = parseSafePublicUrl(offer.url);
+      if (parsedOfferUrl) {
+        resolvedUrl = parsedOfferUrl.toString();
+        const offerMerchant = sanitizePromptText(offer.merchant, 120);
+        if (offerMerchant) {
+          resolvedMerchant = offerMerchant;
+        }
+      }
+    }
+  }
+
+  if (!resolvedUrl && typeof giftRow.external_url === "string") {
+    const parsedDefault = parseSafePublicUrl(giftRow.external_url);
+    if (parsedDefault) {
+      resolvedUrl = parsedDefault.toString();
+    }
+  }
+
+  if (!resolvedUrl) {
+    return jsonUtf8(
+      { ok: false, error: "Lien marchand indisponible." },
+      404
+    );
+  }
+
+  const affiliate = buildAffiliateUrl(resolvedUrl, resolvedMerchant);
+  if (!affiliate) {
+    return jsonUtf8(
+      { ok: false, error: "Lien marchand indisponible." },
+      404
+    );
+  }
+
+  after(async () => {
+    try {
+      await supabaseAdmin.from("outbound_clicks").insert({
+        list_id: giftRow.list_id,
+        gift_id: giftRow.id,
+        merchant: resolvedMerchant,
+        target_url: affiliate.url,
+        affiliate_network: affiliate.network,
+      });
+    } catch {
+      // Journalisation best-effort : ne jamais bloquer la redirection
+    }
+  });
+
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: affiliate.url,
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+    },
+  });
+}

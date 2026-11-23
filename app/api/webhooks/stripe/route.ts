@@ -1,11 +1,9 @@
+import { createHash } from "node:crypto";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import { buildStructuredProposal } from "@/lib/concierge";
-import {
-  notifyAdminsOrderApproved,
-  notifyParentProposalReady,
-} from "@/lib/notifications";
+import { buildStructuredProposal, type ComparedOffer } from "@/lib/concierge";
+import { notifyParentPassActivated } from "@/lib/notifications";
 import {
   isSafeHttpsProductUrl,
   isUuid,
@@ -15,41 +13,41 @@ import { getStripeClient, getSupabaseAdminClient } from "@/lib/stripe";
 
 export const maxDuration = 60;
 
-interface AllocatedGiftRow {
-  gift_id?: string;
-  title?: string;
-  merchant?: string;
-  price_cents?: number;
-  external_url?: string | null;
-  allocated_cents?: number;
-  new_status?: string;
-}
-
-interface RecordContributionRpcResult {
-  ok?: boolean;
-  duplicate?: boolean;
-  contribution_id?: string;
-  parent_id?: string | null;
-  list_id?: string;
-  list_title?: string;
-  allocations?: AllocatedGiftRow[];
-}
+const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SettlementDetails {
   hasBalanceTransaction: boolean;
   stripePaymentIntentId: string | null;
-  stripeChargeId: string | null;
-  stripeBalanceTransactionId: string | null;
   stripeFeeCents: number;
   netCents: number | null;
-  currency: string | null;
 }
 
-/**
- * Récupère les identifiants bancaires Stripe (`pi_`, `ch_`, `txn_`) et les frais réels
- * depuis la `BalanceTransaction` associée à une Checkout Session payée.
- * Ne simule jamais de devise ou montant net lorsque Stripe n'a pas encore attaché `txn_`.
- */
+interface N8nPurchaseAgentResponse {
+  verifiedMerchant?: unknown;
+  verifiedPriceEuros?: unknown;
+  verifiedUrl?: unknown;
+  stockConfirmed?: unknown;
+  badge?: unknown;
+  agentLogDetail?: unknown;
+  comparedOffers?: unknown;
+}
+
+function normalizePriceCacheKey(title: string): {
+  cacheKey: string;
+  normalizedTitle: string;
+} {
+  const normalizedTitle = title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const cacheKey = createHash("sha256")
+    .update(normalizedTitle || title.trim().toLowerCase(), "utf8")
+    .digest("hex");
+  return { cacheKey, normalizedTitle: normalizedTitle || title.trim() };
+}
+
 async function extractSettlementFromSession(
   stripe: Stripe,
   session: Stripe.Checkout.Session
@@ -63,72 +61,72 @@ async function extractSettlementFromSession(
     return {
       hasBalanceTransaction: false,
       stripePaymentIntentId: null,
-      stripeChargeId: null,
-      stripeBalanceTransactionId: null,
       stripeFeeCents: 0,
       netCents: null,
-      currency: null,
     };
   }
 
-  const pi = await stripe.paymentIntents.retrieve(piId, {
-    expand: ["latest_charge.balance_transaction"],
-  });
+  try {
+    const pi = await stripe.paymentIntents.retrieve(piId, {
+      expand: ["latest_charge.balance_transaction"],
+    });
+    const latestCharge =
+      pi.latest_charge && typeof pi.latest_charge !== "string"
+        ? pi.latest_charge
+        : null;
 
-  const latestCharge =
-    pi.latest_charge && typeof pi.latest_charge !== "string"
-      ? pi.latest_charge
-      : null;
-  const chargeId =
-    typeof pi.latest_charge === "string"
-      ? pi.latest_charge
-      : latestCharge?.id ?? null;
+    let bt: Stripe.BalanceTransaction | null =
+      latestCharge?.balance_transaction &&
+      typeof latestCharge.balance_transaction !== "string"
+        ? latestCharge.balance_transaction
+        : null;
 
-  let bt: Stripe.BalanceTransaction | null =
-    latestCharge?.balance_transaction &&
-    typeof latestCharge.balance_transaction !== "string"
-      ? latestCharge.balance_transaction
-      : null;
+    if (!bt && typeof latestCharge?.balance_transaction === "string") {
+      bt = await stripe.balanceTransactions.retrieve(
+        latestCharge.balance_transaction
+      );
+    }
 
-  if (!bt && typeof latestCharge?.balance_transaction === "string") {
-    bt = await stripe.balanceTransactions.retrieve(
-      latestCharge.balance_transaction
-    );
-  }
+    if (!bt) {
+      return {
+        hasBalanceTransaction: false,
+        stripePaymentIntentId: piId,
+        stripeFeeCents: 0,
+        netCents: null,
+      };
+    }
 
-  if (!bt) {
+    return {
+      hasBalanceTransaction: true,
+      stripePaymentIntentId: piId,
+      stripeFeeCents: Math.max(0, bt.fee),
+      netCents: bt.net,
+    };
+  } catch {
     return {
       hasBalanceTransaction: false,
       stripePaymentIntentId: piId,
-      stripeChargeId: chargeId,
-      stripeBalanceTransactionId: null,
       stripeFeeCents: 0,
       netCents: null,
-      currency: null,
     };
   }
-
-  return {
-    hasBalanceTransaction: true,
-    stripePaymentIntentId: piId,
-    stripeChargeId: chargeId,
-    stripeBalanceTransactionId: bt.id,
-    stripeFeeCents: Math.max(0, bt.fee),
-    netCents: bt.net,
-    currency: bt.currency.toLowerCase(),
-  };
 }
 
-/**
- * Attache la `BalanceTransaction` Stripe dès réception de `charge.succeeded` ou `charge.updated`.
- */
-async function handleChargeSettlementEvent(
+async function handleChargeSettlement(
   stripe: Stripe,
   supabaseAdmin: SupabaseClient,
   charge: Stripe.Charge
-): Promise<{ settled: boolean; skipped?: string }> {
+): Promise<{ updated: boolean; reason?: string }> {
+  const piId =
+    typeof charge.payment_intent === "string"
+      ? charge.payment_intent
+      : charge.payment_intent?.id ?? null;
+
+  if (!piId) {
+    return { updated: false, reason: "missing_payment_intent" };
+  }
   if (!charge.balance_transaction) {
-    return { settled: false, skipped: "pending_balance_transaction" };
+    return { updated: false, reason: "pending_balance_transaction" };
   }
 
   const bt =
@@ -136,192 +134,168 @@ async function handleChargeSettlementEvent(
       ? await stripe.balanceTransactions.retrieve(charge.balance_transaction)
       : charge.balance_transaction;
 
-  const piId =
-    typeof charge.payment_intent === "string"
-      ? charge.payment_intent
-      : charge.payment_intent?.id ?? null;
+  const { error } = await supabaseAdmin
+    .from("digital_sales")
+    .update({
+      stripe_fee_cents: Math.max(0, bt.fee),
+      net_cents: bt.net,
+    })
+    .eq("stripe_payment_intent_id", piId);
 
-  const { error } = await supabaseAdmin.rpc("attach_stripe_settlement_details", {
-    p_stripe_session_id: null,
-    p_stripe_payment_intent_id: piId,
-    p_stripe_charge_id: charge.id,
-    p_stripe_balance_transaction_id: bt.id,
-    p_stripe_fee_cents: Math.max(0, bt.fee),
-    p_net_cents: bt.net,
-    p_currency: bt.currency.toLowerCase(),
-  });
-
-  if (error) {
-    return { settled: false, skipped: error.message };
-  }
-
-  return { settled: true };
+  return { updated: !error };
 }
 
-/**
- * Traite un événement `charge.refunded` et enregistre chaque remboursement dans le Grand Livre.
- */
 async function handleRefundEvent(
-  stripe: Stripe,
   supabaseAdmin: SupabaseClient,
   charge: Stripe.Charge
-): Promise<number> {
+): Promise<boolean> {
   const piId =
     typeof charge.payment_intent === "string"
       ? charge.payment_intent
       : charge.payment_intent?.id ?? null;
 
-  const refundsList = await stripe.refunds.list({
-    charge: charge.id,
-    limit: 100,
-    expand: ["data.balance_transaction"],
-  });
+  if (!piId) return false;
 
-  let refundsProcessed = 0;
+  const { data: salesRows } = await supabaseAdmin
+    .from("digital_sales")
+    .select("id, sale_type, list_id")
+    .eq("stripe_payment_intent_id", piId);
 
-  for (const refund of refundsList.data) {
-    if (refund.status && refund.status !== "succeeded") {
-      continue;
-    }
-
-    const bt =
-      refund.balance_transaction &&
-      typeof refund.balance_transaction !== "string"
-        ? refund.balance_transaction
-        : null;
-    const btId =
-      bt?.id ??
-      (typeof refund.balance_transaction === "string"
-        ? refund.balance_transaction
-        : null);
-    const feeRefundCents = bt && bt.fee < 0 ? Math.abs(bt.fee) : 0;
-
-    const { data, error } = await supabaseAdmin.rpc("record_stripe_refund", {
-      p_stripe_refund_id: refund.id,
-      p_stripe_charge_id: charge.id,
-      p_stripe_payment_intent_id: piId,
-      p_refund_amount_cents: refund.amount,
-      p_charge_amount_refunded_cents: charge.amount_refunded ?? refund.amount,
-      p_charge_fully_refunded: Boolean(charge.refunded),
-      p_stripe_balance_transaction_id: btId,
-      p_fee_refund_cents: feeRefundCents,
-      p_reason: refund.reason ?? null,
-    });
-
-    if (!error && data && !(data as { skipped?: string }).skipped) {
-      refundsProcessed += 1;
-    }
+  if (!Array.isArray(salesRows) || salesRows.length === 0) {
+    return false;
   }
 
-  return refundsProcessed;
+  const nowIso = new Date().toISOString();
+  await supabaseAdmin
+    .from("digital_sales")
+    .update({ status: "refunded", refunded_at: nowIso })
+    .eq("stripe_payment_intent_id", piId);
+
+  const listIdsToRevoke = salesRows
+    .filter((row) => row.sale_type === "list_pass" && row.list_id)
+    .map((row) => String(row.list_id));
+
+  if (listIdsToRevoke.length > 0) {
+    await supabaseAdmin
+      .from("lists")
+      .update({ is_premium: false, updated_at: nowIso })
+      .in("id", listIdsToRevoke);
+  }
+
+  return true;
 }
 
-/**
- * Traite les événements `charge.dispute.created` et `charge.dispute.closed`.
- */
 async function handleDisputeEvent(
   supabaseAdmin: SupabaseClient,
   eventType: "charge.dispute.created" | "charge.dispute.closed",
   dispute: Stripe.Dispute
 ): Promise<void> {
-  const phase = eventType === "charge.dispute.created" ? "created" : "closed";
-  const chargeId =
-    typeof dispute.charge === "string"
-      ? dispute.charge
-      : dispute.charge?.id ?? null;
   const piId =
     typeof dispute.payment_intent === "string"
       ? dispute.payment_intent
       : dispute.payment_intent?.id ?? null;
 
-  const balanceTxns = Array.isArray(dispute.balance_transactions)
-    ? dispute.balance_transactions
-    : [];
+  if (!piId) return;
 
-  let feeCents = 0;
-  if (phase === "created") {
-    const debitTxn =
-      balanceTxns.find((tx) => tx.reporting_category === "dispute") ??
-      balanceTxns[0];
-    if (debitTxn && debitTxn.fee !== 0) {
-      feeCents = Math.abs(debitTxn.fee);
-    }
-  } else if (phase === "closed" && dispute.status === "won") {
-    const reversalTxn =
-      balanceTxns.find((tx) => tx.reporting_category === "dispute_reversal") ??
-      balanceTxns.find((tx) => tx.amount > 0 || tx.fee < 0);
-    if (reversalTxn && reversalTxn.fee < 0) {
-      feeCents = Math.abs(reversalTxn.fee);
-    }
+  const nowIso = new Date().toISOString();
+
+  if (eventType === "charge.dispute.created") {
+    await supabaseAdmin
+      .from("digital_sales")
+      .update({ status: "disputed" })
+      .eq("stripe_payment_intent_id", piId);
+    return;
   }
 
-  await supabaseAdmin.rpc("record_stripe_dispute", {
-    p_stripe_dispute_id: dispute.id,
-    p_stripe_charge_id: chargeId,
-    p_stripe_payment_intent_id: piId,
-    p_event_phase: phase,
-    p_dispute_status: dispute.status,
-    p_amount_cents: dispute.amount,
-    p_fee_cents: feeCents,
-    p_reason: dispute.reason ?? null,
-  });
+  const won = dispute.status === "won";
+  if (won) {
+    await supabaseAdmin
+      .from("digital_sales")
+      .update({ status: "paid" })
+      .eq("stripe_payment_intent_id", piId);
+    return;
+  }
+
+  const { data: salesRows } = await supabaseAdmin
+    .from("digital_sales")
+    .select("sale_type, list_id")
+    .eq("stripe_payment_intent_id", piId);
+
+  await supabaseAdmin
+    .from("digital_sales")
+    .update({ status: "refunded", refunded_at: nowIso })
+    .eq("stripe_payment_intent_id", piId);
+
+  const listIdsToRevoke = (salesRows ?? [])
+    .filter((row) => row.sale_type === "list_pass" && row.list_id)
+    .map((row) => String(row.list_id));
+
+  if (listIdsToRevoke.length > 0) {
+    await supabaseAdmin
+      .from("lists")
+      .update({ is_premium: false, updated_at: nowIso })
+      .in("id", listIdsToRevoke);
+  }
 }
 
-/**
- * Déclenche l'Agent 2 n8n pour comparer les offres et prépare la validation humaine
- * dans `concierge_orders` (`proposal_ready`) dès qu'un cadeau atteint 100 %.
- */
-async function triggerFundedGiftsAgent(
+async function compareAvailableGiftAndPersist(
   supabaseAdmin: SupabaseClient,
-  listId: string,
-  listTitle: string,
-  parentId: string | null,
-  fundedAllocations: AllocatedGiftRow[]
-): Promise<number> {
-  const n8nPurchaseUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
-  const hasN8nAgent = Boolean(
-    n8nPurchaseUrl && !n8nPurchaseUrl.includes("votre-instance-n8n")
+  params: {
+    listId: string;
+    listTitle: string;
+    giftId: string;
+    giftTitle: string;
+    merchant: string;
+    priceCents: number;
+    externalUrl: string | null;
+  }
+): Promise<void> {
+  const priceEuros = Math.max(1, Math.round(params.priceCents)) / 100;
+  const { cacheKey, normalizedTitle } = normalizePriceCacheKey(
+    params.giftTitle
   );
-  if (fundedAllocations.length === 0) {
-    return 0;
-  }
+  const cutoffIso = new Date(Date.now() - PRICE_CACHE_TTL_MS).toISOString();
 
-  let resolvedParentId = parentId;
-  if (!resolvedParentId) {
-    const { data: listRow } = await supabaseAdmin
-      .from("lists")
-      .select("parent_id")
-      .eq("id", listId)
+  try {
+    const { data: cached } = await supabaseAdmin
+      .from("product_price_cache")
+      .select("offers_json, best_price_cents, updated_at")
+      .eq("cache_key", cacheKey)
+      .gte("updated_at", cutoffIso)
       .maybeSingle();
-    resolvedParentId = (listRow?.parent_id as string | null) ?? null;
-  }
 
-  let fundedTriggered = 0;
+    if (cached && Array.isArray(cached.offers_json) && cached.offers_json.length > 0) {
+      const nowIso = new Date().toISOString();
+      await Promise.all([
+        supabaseAdmin
+          .from("gifts")
+          .update({
+            compared_offers_json: cached.offers_json,
+            best_price_cents: cached.best_price_cents ?? params.priceCents,
+            offers_updated_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq("id", params.giftId)
+          .eq("list_id", params.listId),
+        supabaseAdmin.from("agent_logs").insert({
+          list_id: params.listId,
+          gift_id: params.giftId,
+          status: "done",
+          title: `Comparatif prêt (cache 24h) : ${params.giftTitle}`,
+          detail: `Vérification instantanée depuis le cache mutualisé (${cached.offers_json.length} offre(s) comparées).`,
+          badge: "Comparatif IA",
+        }),
+      ]);
+      return;
+    }
 
-  for (const alloc of fundedAllocations) {
-    const allocGiftId = alloc.gift_id!;
-    const giftTitle = sanitizePromptText(alloc.title, 140) || "Cadeau";
-    const dbMerchant =
-      sanitizePromptText(alloc.merchant, 80) || "Boutique partenaire";
-    const priceCents = Number(alloc.price_cents ?? 0);
-    const priceEuros = Math.round(priceCents) / 100;
-    const safeExternalUrl = isSafeHttpsProductUrl(alloc.external_url) ?? null;
+    let source = "concierge-fallback";
+    let n8nData: N8nPurchaseAgentResponse | null = null;
 
-    if (priceEuros <= 0) continue;
-
-    let agentJson: {
-      verifiedMerchant?: unknown;
-      verifiedPriceEuros?: unknown;
-      verifiedUrl?: unknown;
-      stockConfirmed?: unknown;
-      badge?: unknown;
-      agentLogDetail?: unknown;
-      comparedOffers?: unknown;
-    } | null = null;
-
-    if (hasN8nAgent) {
+    const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
+    if (webhookUrl && !webhookUrl.includes("votre-instance-n8n")) {
       try {
-        const upstream = await fetch(n8nPurchaseUrl!, {
+        const upstream = await fetch(webhookUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -330,108 +304,88 @@ async function triggerFundedGiftsAgent(
               : {}),
           },
           body: JSON.stringify({
-            listId,
-            listTitle,
-            giftId: allocGiftId,
-            giftTitle,
-            merchant: dbMerchant,
+            listId: params.listId,
+            listTitle: params.listTitle,
+            giftId: params.giftId,
+            giftTitle: params.giftTitle,
+            merchant: params.merchant,
             priceEuros,
-            externalUrl: safeExternalUrl,
+            externalUrl: params.externalUrl,
           }),
           signal: AbortSignal.timeout(45000),
         });
 
         if (upstream.ok) {
-          agentJson = (await upstream.json()) as {
-            verifiedMerchant?: unknown;
-            verifiedPriceEuros?: unknown;
-            verifiedUrl?: unknown;
-            stockConfirmed?: unknown;
-            badge?: unknown;
-            agentLogDetail?: unknown;
-            comparedOffers?: unknown;
-          };
+          n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
+          source = "n8n-purchase-agent";
         }
       } catch {
-        // Repli propre sur l'offre de la liste ci-dessous
+        // Fallback propre sur l'offre de base si n8n est indisponible
       }
     }
 
     const proposal = buildStructuredProposal({
-      giftTitle,
+      giftTitle: params.giftTitle,
       targetPriceEuros: priceEuros,
-      defaultMerchant: dbMerchant,
-      defaultUrl: safeExternalUrl,
-      source: agentJson ? "n8n-purchase-agent" : "concierge-fallback",
-      verifiedMerchant: agentJson?.verifiedMerchant ?? dbMerchant,
-      verifiedPriceEuros: agentJson?.verifiedPriceEuros ?? priceEuros,
-      verifiedUrl: agentJson?.verifiedUrl ?? safeExternalUrl,
-      stockConfirmed: agentJson?.stockConfirmed ?? true,
-      badge: agentJson?.badge ?? "Agent n8n • Offre à valider",
-      agentLogDetail: agentJson?.agentLogDetail,
-      comparedOffers: agentJson?.comparedOffers,
+      defaultMerchant: params.merchant,
+      defaultUrl: params.externalUrl,
+      source,
+      verifiedMerchant: n8nData?.verifiedMerchant ?? params.merchant,
+      verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
+      verifiedUrl: n8nData?.verifiedUrl ?? params.externalUrl,
+      stockConfirmed: n8nData?.stockConfirmed ?? true,
+      badge: n8nData?.badge ?? "Comparatif IA",
+      agentLogDetail: n8nData?.agentLogDetail,
+      comparedOffers: n8nData?.comparedOffers,
     });
 
-    try {
-      await supabaseAdmin
+    const inStockOffers = proposal.offers.filter(
+      (o: ComparedOffer) => o.inStock !== false && o.priceEuros > 0
+    );
+    const lowestPriceEuros =
+      inStockOffers[0]?.priceEuros ?? proposal.offers[0]?.priceEuros ?? priceEuros;
+    const bestPriceCents = Math.max(100, Math.round(lowestPriceEuros * 100));
+    const nowIso = new Date().toISOString();
+
+    await Promise.all([
+      supabaseAdmin.from("product_price_cache").upsert(
+        {
+          cache_key: cacheKey,
+          normalized_title: normalizedTitle,
+          offers_json: proposal.offers,
+          best_price_cents: bestPriceCents,
+          updated_at: nowIso,
+        },
+        { onConflict: "cache_key" }
+      ),
+      supabaseAdmin
         .from("gifts")
         .update({
-          status: "agent_checking",
-          updated_at: new Date().toISOString(),
+          compared_offers_json: proposal.offers,
+          best_price_cents: bestPriceCents,
+          offers_updated_at: nowIso,
+          updated_at: nowIso,
         })
-        .eq("id", allocGiftId)
-        .eq("list_id", listId);
-
-      if (resolvedParentId) {
-        await supabaseAdmin.from("concierge_orders").upsert(
-          {
-            gift_id: allocGiftId,
-            list_id: listId,
-            parent_id: resolvedParentId,
-            workflow_status: "proposal_ready",
-            proposal_json: proposal,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "gift_id" }
-        );
-      }
-
-      await supabaseAdmin.from("agent_logs").insert({
-        list_id: listId,
-        gift_id: allocGiftId,
+        .eq("id", params.giftId)
+        .eq("list_id", params.listId),
+      supabaseAdmin.from("agent_logs").insert({
+        list_id: params.listId,
+        gift_id: params.giftId,
         status: "done",
-        title: `Comparatif prêt à valider : ${giftTitle}`,
+        title: `Comparatif multi-marchands : ${params.giftTitle}`,
         detail: proposal.agentLogDetail,
-        badge: "À valider",
-      });
-
-      if (resolvedParentId) {
-        await notifyParentProposalReady(supabaseAdmin, {
-          listId,
-          listTitle,
-          giftId: allocGiftId,
-          giftTitle,
-          parentId: resolvedParentId,
-          recommendedMerchant: proposal.recommendedMerchant,
-          recommendedPriceEuros: proposal.recommendedPriceEuros,
-          targetPriceEuros: priceEuros,
-          savingsEuros: proposal.savingsEuros,
-          offersCount: proposal.offers.length,
-        });
-      }
-
-      fundedTriggered += 1;
-    } catch {
-      // Ne jamais faire échouer l'ACK Stripe 200 après engagement atomique en base
-    }
+        badge: "Comparatif IA",
+      }),
+    ]);
+  } catch {
+    // Isoler chaque cadeau pour ne pas bloquer le lot après paiement
   }
-
-  return fundedTriggered;
 }
 
 /**
- * Reçoit les webhooks signés Stripe, crédite le Grand Livre comptable de façon
- * idempotente, capture les frais réels / remboursements / litiges et déclenche l'Agent 2.
+ * POST /api/webhooks/stripe (V2)
+ * Gère exclusivement les ventes numériques CadeauBot (`list_pass` et `guest_tip`),
+ * leurs frais Stripe, remboursements et litiges.
  */
 export async function POST(request: Request) {
   const stripe = getStripeClient();
@@ -477,28 +431,23 @@ export async function POST(request: Request) {
     event.type === "charge.succeeded" ||
     event.type === "charge.updated"
   ) {
-    const result = await handleChargeSettlementEvent(
+    const res = await handleChargeSettlement(
       stripe,
       supabaseAdmin,
       event.data.object as Stripe.Charge
     );
-    return Response.json({
-      received: true,
-      event: event.type,
-      ...result,
-    });
+    return Response.json({ received: true, event: event.type, ...res });
   }
 
   if (event.type === "charge.refunded") {
-    const refundsProcessed = await handleRefundEvent(
-      stripe,
+    const processed = await handleRefundEvent(
       supabaseAdmin,
       event.data.object as Stripe.Charge
     );
     return Response.json({
       received: true,
       event: "charge.refunded",
-      refundsProcessed,
+      processed,
     });
   }
 
@@ -527,256 +476,165 @@ export async function POST(request: Request) {
   }
 
   const meta = session.metadata ?? {};
-  const listId = (meta.list_id ?? meta.listId ?? "").trim();
-  const giftId = (meta.gift_id ?? meta.giftId ?? "").trim();
-  const amountCents = Number.parseInt(
-    meta.amount_cents ?? meta.amountCents ?? "0",
-    10
-  );
-  const tipCents = Number.parseInt(
-    meta.concierge_fee_cents ?? meta.tip_cents ?? meta.tipCents ?? "0",
-    10
-  );
-  const guestName =
-    sanitizePromptText(meta.guest_name ?? meta.guestName, 80) ||
-    "Un proche attentionné";
-  const guestMessage = sanitizePromptText(
-    meta.guest_message ?? meta.guestMessage,
-    300
-  );
-  const completionScope = (meta.completion_scope ?? "").trim();
-  const isOfferSurcharge = completionScope === "offer_surcharge";
-  const approvedMerchant = sanitizePromptText(meta.approved_merchant, 80);
-  const approvedPriceCents = Number.parseInt(
-    meta.approved_price_cents ?? "0",
-    10
-  );
-  const approvedUrl = isSafeHttpsProductUrl(meta.approved_url) ?? null;
+  const checkoutType = (meta.checkoutType ?? meta.checkout_type ?? "").trim();
 
-  if (
-    !isUuid(listId) ||
-    !isUuid(giftId) ||
-    !Number.isInteger(amountCents) ||
-    amountCents < 100 ||
-    amountCents > 500000 ||
-    !Number.isInteger(tipCents) ||
-    tipCents < 0 ||
-    tipCents > 50000 ||
-    (session.amount_total != null &&
-      session.amount_total !== amountCents + tipCents)
-  ) {
-    return Response.json(
-      { ok: false, error: "Métadonnées de paiement Stripe invalides." },
-      { status: 400 }
-    );
+  if (checkoutType !== "list_pass" && checkoutType !== "guest_tip") {
+    return Response.json({
+      received: true,
+      ignored: "unsupported_checkout_type",
+    });
   }
 
-  // En cas de surcoût validé par le parent, ajuster le prix cible avant allocation waterfall
-  if (
-    isOfferSurcharge &&
-    Number.isInteger(approvedPriceCents) &&
-    approvedPriceCents > 0
-  ) {
-    const { data: existingGift } = await supabaseAdmin
-      .from("gifts")
-      .select("id, price_cents, merchant")
-      .eq("id", giftId)
-      .eq("list_id", listId)
-      .maybeSingle();
+  const settlement = await extractSettlementFromSession(stripe, session);
+  const amountCents =
+    typeof session.amount_total === "number" && session.amount_total > 0
+      ? session.amount_total
+      : Number.parseInt(meta.amountCents ?? meta.amount_cents ?? "0", 10);
 
-    if (
-      existingGift &&
-      approvedPriceCents > Number(existingGift.price_cents ?? 0)
-    ) {
-      await supabaseAdmin
-        .from("gifts")
-        .update({
-          price_cents: approvedPriceCents,
-          merchant: approvedMerchant || String(existingGift.merchant ?? ""),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", giftId)
-        .eq("list_id", listId);
+  // --------------------------------------------------------------------------
+  // Cas 1 : Pass Liste Magique (6,90 € TTC)
+  // --------------------------------------------------------------------------
+  if (checkoutType === "list_pass") {
+    const listId = (meta.listId ?? meta.list_id ?? "").trim();
+    const parentId = (meta.parentId ?? meta.parent_id ?? "").trim();
+    const waivedWithdrawal =
+      (meta.waivedWithdrawalRight ?? meta.waived_withdrawal_right) === "true";
+
+    if (!isUuid(listId) || !isUuid(parentId) || amountCents <= 0) {
+      return Response.json({
+        received: true,
+        skipped: "invalid_list_pass_metadata",
+      });
     }
-  }
 
-  const { data: rpcRaw, error: rpcErr } = await supabaseAdmin.rpc(
-    "record_stripe_contribution",
-    {
-      p_stripe_session_id: session.id,
-      p_list_id: listId,
-      p_target_gift_id: giftId,
-      p_guest_name: guestName,
-      p_guest_message: guestMessage,
-      p_amount_cents: amountCents,
-      p_tip_cents: tipCents,
-    }
-  );
-
-  if (rpcErr || !rpcRaw) {
-    return Response.json(
+    const { data: rpcRaw, error: rpcErr } = await supabaseAdmin.rpc(
+      "activate_list_pass_atomic",
       {
-        ok: false,
-        error: rpcErr?.message || "Échec enregistrement contribution.",
-      },
+        p_list_id: listId,
+        p_parent_id: parentId,
+        p_stripe_session_id: session.id,
+        p_payment_intent_id: settlement.stripePaymentIntentId,
+        p_amount_cents: amountCents,
+        p_waived_withdrawal: waivedWithdrawal,
+      }
+    );
+
+    if (rpcErr) {
+      return Response.json(
+        { ok: false, error: rpcErr.message },
+        { status: 500 }
+      );
+    }
+
+    if (settlement.hasBalanceTransaction) {
+      await supabaseAdmin
+        .from("digital_sales")
+        .update({
+          stripe_fee_cents: settlement.stripeFeeCents,
+          net_cents: settlement.netCents,
+        })
+        .eq("stripe_session_id", session.id);
+    }
+
+    const rpcData = (rpcRaw as { ok?: boolean; duplicate?: boolean } | null) ?? {};
+
+    if (rpcData.ok && !rpcData.duplicate) {
+      after(async () => {
+        const [{ data: listRow }, { data: availableGifts }] = await Promise.all([
+          supabaseAdmin
+            .from("lists")
+            .select("id, title, parent_id")
+            .eq("id", listId)
+            .maybeSingle(),
+          supabaseAdmin
+            .from("gifts")
+            .select("id, title, merchant, price_cents, external_url")
+            .eq("list_id", listId)
+            .eq("status", "available")
+            .order("position", { ascending: true }),
+        ]);
+
+        const listTitle =
+          sanitizePromptText(listRow?.title, 120) || "Liste CadeauBot";
+        const gifts = availableGifts ?? [];
+
+        await notifyParentPassActivated(supabaseAdmin, {
+          listId,
+          listTitle,
+          parentId,
+          amountEuros: amountCents / 100,
+          giftsCount: gifts.length,
+        });
+
+        await Promise.all(
+          gifts.map((g) =>
+            compareAvailableGiftAndPersist(supabaseAdmin, {
+              listId,
+              listTitle,
+              giftId: String(g.id),
+              giftTitle: sanitizePromptText(g.title, 140) || "Cadeau",
+              merchant:
+                sanitizePromptText(g.merchant, 80) || "Boutique partenaire",
+              priceCents: Number(g.price_cents ?? 100),
+              externalUrl: isSafeHttpsProductUrl(g.external_url) ?? null,
+            })
+          )
+        );
+      });
+    }
+
+    return Response.json({
+      received: true,
+      checkoutType: "list_pass",
+      result: rpcData,
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Cas 2 : Pourboire facultatif Invité (guest_tip)
+  // --------------------------------------------------------------------------
+  const listId = isUuid(meta.listId ?? meta.list_id ?? "")
+    ? (meta.listId ?? meta.list_id ?? "").trim()
+    : null;
+  const giftId = isUuid(meta.giftId ?? meta.gift_id ?? "")
+    ? (meta.giftId ?? meta.gift_id ?? "").trim()
+    : null;
+
+  if (amountCents <= 0) {
+    return Response.json({ received: true, skipped: "invalid_tip_amount" });
+  }
+
+  const { error: insertErr } = await supabaseAdmin.from("digital_sales").upsert(
+    {
+      sale_type: "guest_tip",
+      parent_id: null,
+      list_id: listId,
+      gift_id: giftId,
+      amount_cents: amountCents,
+      currency: (session.currency || "eur").toLowerCase(),
+      stripe_session_id: session.id,
+      stripe_payment_intent_id: settlement.stripePaymentIntentId,
+      stripe_fee_cents: settlement.hasBalanceTransaction
+        ? settlement.stripeFeeCents
+        : null,
+      net_cents: settlement.hasBalanceTransaction ? settlement.netCents : null,
+      status: "paid",
+      waived_withdrawal_right: false,
+    },
+    { onConflict: "stripe_session_id", ignoreDuplicates: true }
+  );
+
+  if (insertErr) {
+    return Response.json(
+      { ok: false, error: insertErr.message },
       { status: 500 }
     );
   }
 
-  // Enrichissement comptable initial (pi_, ch_, et txn_ s'il est déjà prêt à T+0ms)
-  let initialSettlement: SettlementDetails | null = null;
-  try {
-    initialSettlement = await extractSettlementFromSession(stripe, session);
-    await supabaseAdmin.rpc("attach_stripe_settlement_details", {
-      p_stripe_session_id: session.id,
-      p_stripe_payment_intent_id: initialSettlement.stripePaymentIntentId,
-      p_stripe_charge_id: initialSettlement.stripeChargeId,
-      p_stripe_balance_transaction_id:
-        initialSettlement.stripeBalanceTransactionId,
-      p_stripe_fee_cents: initialSettlement.stripeFeeCents,
-      p_net_cents: initialSettlement.netCents,
-      p_currency: initialSettlement.currency,
-    });
-  } catch {
-    // Ne jamais bloquer l'ACK Stripe 200 une fois la contribution engagée
-  }
-
-  const rpcData = rpcRaw as RecordContributionRpcResult;
-  const fundedAllocations = rpcData.duplicate
-    ? []
-    : (rpcData.allocations ?? []).filter(
-        (item) => item.new_status === "funded" && item.gift_id
-      );
-  const listTitle =
-    sanitizePromptText(
-      rpcData.list_title ?? meta.list_title ?? meta.listTitle,
-      120
-    ) || "Liste CadeauBot";
-
-  let surchargeNotifyPayload: Parameters<typeof notifyAdminsOrderApproved>[1] | null =
-    null;
-
-  if (
-    isOfferSurcharge &&
-    !rpcData.duplicate &&
-    approvedMerchant &&
-    Number.isInteger(approvedPriceCents) &&
-    approvedPriceCents > 0
-  ) {
-    const resolvedParentId = rpcData.parent_id ?? meta.parent_id ?? null;
-    const nowIso = new Date().toISOString();
-    const resolvedGiftTitle =
-      sanitizePromptText(meta.gift_title, 140) || "Cadeau";
-    const approvedPriceEuros = Math.round(approvedPriceCents) / 100;
-
-    await Promise.all([
-      supabaseAdmin
-        .from("gifts")
-        .update({ status: "agent_checking", updated_at: nowIso })
-        .eq("id", giftId)
-        .eq("list_id", listId),
-      ...(resolvedParentId
-        ? [
-            supabaseAdmin.from("concierge_orders").upsert(
-              {
-                gift_id: giftId,
-                list_id: listId,
-                parent_id: resolvedParentId,
-                workflow_status: "parent_approved",
-                approved_merchant: approvedMerchant,
-                approved_price_cents: approvedPriceCents,
-                approved_url: approvedUrl,
-                approved_at: nowIso,
-                updated_at: nowIso,
-              },
-              { onConflict: "gift_id" }
-            ),
-          ]
-        : []),
-      supabaseAdmin.from("agent_logs").insert({
-        list_id: listId,
-        gift_id: giftId,
-        status: "done",
-        title: `Surcoût réglé & achat validé : ${resolvedGiftTitle}`,
-        detail: `Complément Stripe de ${(amountCents / 100).toFixed(2)} € confirmé (${listTitle}). Offre validée chez ${approvedMerchant} (${approvedPriceEuros.toFixed(2)} €) et transmise à la conciergerie.`,
-        badge: "Validé • En cours",
-      }),
-    ]);
-
-    if (resolvedParentId) {
-      surchargeNotifyPayload = {
-        listId,
-        listTitle,
-        giftId,
-        giftTitle: resolvedGiftTitle,
-        parentId: String(resolvedParentId),
-        approvedMerchant,
-        approvedPriceEuros,
-        fundedEuros: approvedPriceEuros,
-        productUrl: approvedUrl,
-        notes: "Surcoût marchand réglé via Stripe par le parent.",
-        idempotencyKey: `admin_order_ready:${giftId}`,
-      };
-    }
-  }
-
-  const needsDelayedSettlement = Boolean(
-    !initialSettlement?.hasBalanceTransaction &&
-      (initialSettlement?.stripePaymentIntentId || session.payment_intent)
-  );
-  const needsAgentRun =
-    !isOfferSurcharge && !rpcData.duplicate && fundedAllocations.length > 0;
-
-  if (needsDelayedSettlement || needsAgentRun || surchargeNotifyPayload) {
-    after(async () => {
-      if (needsDelayedSettlement) {
-        try {
-          await new Promise((resolve) => setTimeout(resolve, 2500));
-          const retrySettlement = await extractSettlementFromSession(
-            stripe,
-            session
-          );
-          if (retrySettlement.hasBalanceTransaction) {
-            await supabaseAdmin.rpc("attach_stripe_settlement_details", {
-              p_stripe_session_id: session.id,
-              p_stripe_payment_intent_id:
-                retrySettlement.stripePaymentIntentId,
-              p_stripe_charge_id: retrySettlement.stripeChargeId,
-              p_stripe_balance_transaction_id:
-                retrySettlement.stripeBalanceTransactionId,
-              p_stripe_fee_cents: retrySettlement.stripeFeeCents,
-              p_net_cents: retrySettlement.netCents,
-              p_currency: retrySettlement.currency,
-            });
-          }
-        } catch {
-          // Sera rattrapé par charge.updated / charge.succeeded
-        }
-      }
-
-      if (needsAgentRun) {
-        await triggerFundedGiftsAgent(
-          supabaseAdmin,
-          listId,
-          listTitle,
-          rpcData.parent_id ?? meta.parent_id ?? null,
-          fundedAllocations
-        );
-      }
-
-      if (surchargeNotifyPayload) {
-        await notifyAdminsOrderApproved(supabaseAdmin, surchargeNotifyPayload);
-      }
-    });
-  }
-
-  if (rpcData.duplicate) {
-    return Response.json({ received: true, duplicate: true });
-  }
-
   return Response.json({
     received: true,
-    processed: true,
-    fundedQueued: fundedAllocations.length,
+    checkoutType: "guest_tip",
+    listId,
+    giftId,
   });
 }

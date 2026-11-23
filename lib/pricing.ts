@@ -1,57 +1,43 @@
-export const CONCIERGE_FEE_RATE = 0.05;
-export const CONCIERGE_FEE_FIXED_CENTS = 50;
-export const CONCIERGE_FEE_MAX_CENTS = 900;
+export const LIST_PASS_PRICE_CENTS = 690;
+export const LIST_PASS_PRICE_EUROS = 6.9;
 
-export const FREE_SHIPPING_THRESHOLD_CENTS = 6000;
-export const DEFAULT_ESTIMATED_SHIPPING_CENTS = 490;
+export const GUEST_TIP_PRESETS_CENTS = [200, 400, 600] as const;
+export const GUEST_TIP_MIN_CENTS = 100;
+export const GUEST_TIP_MAX_CENTS = 5000;
 
 /**
- * Calcule les frais de conciergerie CadeauBot en centimes : 5 % + 0,50 €, plafonnés à 9,00 €.
+ * Vérifie qu'un montant de pourboire facultatif invité (en centimes) est compris entre 1 € et 50 €.
  */
-export function calculateConciergeFeeCents(amountCents: number): number {
-  if (!Number.isFinite(amountCents) || amountCents <= 0) {
-    return 0;
-  }
-  const computed = Math.round(amountCents * CONCIERGE_FEE_RATE) + CONCIERGE_FEE_FIXED_CENTS;
-  return Math.min(CONCIERGE_FEE_MAX_CENTS, computed);
+export function isValidGuestTipCents(amountCents: number): boolean {
+  return (
+    Number.isInteger(amountCents) &&
+    amountCents >= GUEST_TIP_MIN_CENTS &&
+    amountCents <= GUEST_TIP_MAX_CENTS
+  );
 }
 
 /**
- * Calcule les frais de conciergerie CadeauBot en euros.
+ * @deprecated Stub temporaire V1 conservé uniquement jusqu'à la refonte UI des Lots 4 et 5.
+ * La V2 ne prélève aucuns frais de conciergerie ni pourcentage sur les cadeaux.
  */
-export function calculateConciergeFeeEuros(amountEuros: number): number {
-  if (!Number.isFinite(amountEuros) || amountEuros <= 0) {
-    return 0;
-  }
-  return calculateConciergeFeeCents(Math.round(amountEuros * 100)) / 100;
+export function calculateConciergeFeeEuros(_amountEuros: number): number {
+  return 0;
 }
 
 /**
- * Estime les frais de livraison marchands en centimes (offerts dès 60 € d'achat).
- */
-export function estimateShippingCents(productPriceCents: number): number {
-  if (!Number.isFinite(productPriceCents) || productPriceCents <= 0) {
-    return 0;
-  }
-  return productPriceCents >= FREE_SHIPPING_THRESHOLD_CENTS
-    ? 0
-    : DEFAULT_ESTIMATED_SHIPPING_CENTS;
-}
-
-/**
- * Calcule le prix cible « livraison incluse » lors de l'ajout d'un cadeau à une liste.
+ * @deprecated Stub temporaire V1 conservé uniquement jusqu'à la refonte UI du Lot 5.
+ * La V2 affiche directement le prix du produit sans majoration de livraison estimée.
  */
 export function computeAllInTargetPrice(
   productPriceEuros: number,
-  includeShipping: boolean
+  _includeShipping: boolean
 ): { targetPriceEuros: number; shippingCents: number } {
   const safeBaseCents =
     Number.isFinite(productPriceEuros) && productPriceEuros > 0
       ? Math.round(productPriceEuros * 100)
       : 0;
-  const shippingCents = includeShipping ? estimateShippingCents(safeBaseCents) : 0;
   return {
-    targetPriceEuros: Math.round(safeBaseCents + shippingCents) / 100,
-    shippingCents,
+    targetPriceEuros: safeBaseCents / 100,
+    shippingCents: 0,
   };
 }

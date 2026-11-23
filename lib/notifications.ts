@@ -199,7 +199,10 @@ async function dispatchAndAuditEmail(
     eventType:
       | "parent_proposal_ready"
       | "admin_order_ready"
-      | "parent_order_placed";
+      | "parent_order_placed"
+      | "parent_gift_reserved"
+      | "parent_pass_activated"
+      | "parent_price_drop_alert";
     recipientRole: "parent" | "admin";
     recipientEmail: string;
     subject: string;
@@ -334,11 +337,255 @@ function wrapEmailLayout(
       ${bodyHtml}
     </div>
     <div style="padding:14px 24px;background:#FAF8F5;border-top:1px solid #EAE4DC;font-size:11px;color:#6E756F;">
-      CadeauBot Conciergerie — Notification transactionnelle automatique.
+      CadeauBot — Notification transactionnelle automatique.
     </div>
   </div>
 </body>
 </html>`;
+}
+
+export async function notifyParentGiftReserved(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    listId: string;
+    listTitle: string;
+    giftId: string;
+    giftTitle: string;
+    parentId: string | null;
+    reservationId: string;
+    guestName: string;
+    guestMessage?: string | null;
+    selectedMerchant?: string | null;
+    idempotencyKey?: string;
+  }
+): Promise<void> {
+  if (!params.parentId) return;
+  const parent = await resolveParentContact(supabaseAdmin, params.parentId);
+  if (!parent.email) return;
+
+  const baseUrl = getAppBaseUrl();
+  const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
+    params.listId
+  )}&gift=${encodeURIComponent(params.giftId)}`;
+
+  const cleanGuest = sanitizePromptText(params.guestName, 60) || "Un proche";
+  const cleanMessage = sanitizePromptText(params.guestMessage, 500);
+  const cleanMerchant = sanitizePromptText(params.selectedMerchant, 120);
+  const subject = `Cadeau réservé : ${params.giftTitle} (par ${cleanGuest})`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+    <p style="margin:0 0 14px 0;">
+      <strong>${escapeHtml(cleanGuest)}</strong> vient de réserver le cadeau
+      <strong>« ${escapeHtml(params.giftTitle)} »</strong> sur votre liste
+      <em>${escapeHtml(params.listTitle)}</em>. Il est désormais bloqué pour éviter tout doublon.
+    </p>
+    <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:12px;color:#1F4D36;font-weight:700;text-transform:uppercase;">Réservation enregistrée</div>
+      <div style="font-size:14px;color:#1C241E;margin-top:6px;">
+        Proche : <strong>${escapeHtml(cleanGuest)}</strong>
+        ${cleanMerchant ? `<br/>Marchand sélectionné : <strong>${escapeHtml(cleanMerchant)}</strong>` : ""}
+      </div>
+      ${
+        cleanMessage
+          ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #CFE3D7;font-size:13px;color:#273129;">« ${escapeHtml(cleanMessage)} »</div>`
+          : ""
+      }
+    </div>
+    <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+      Voir la réservation sur mon Dashboard →
+    </a>
+  `;
+
+  const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+${cleanGuest} vient de réserver "${params.giftTitle}" sur votre liste "${params.listTitle}".${cleanMerchant ? `\nMarchand choisi : ${cleanMerchant}` : ""}${cleanMessage ? `\nMot privé : "${cleanMessage}"` : ""}
+Dashboard : ${dashboardUrl}`;
+
+  await dispatchAndAuditEmail(supabaseAdmin, {
+    idempotencyKey:
+      params.idempotencyKey ?? `parent_gift_reserved:${params.reservationId}`,
+    eventType: "parent_gift_reserved",
+    recipientRole: "parent",
+    recipientEmail: parent.email,
+    subject,
+    html: wrapEmailLayout(
+      "Cadeau réservé sans doublon",
+      "Réservation invité",
+      bodyHtml
+    ),
+    text,
+    listId: params.listId,
+    giftId: params.giftId,
+    metadata: {
+      reservation_id: params.reservationId,
+      guest_name: cleanGuest,
+      merchant: cleanMerchant || null,
+    },
+  });
+}
+
+export async function notifyParentPassActivated(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    listId: string;
+    listTitle: string;
+    parentId: string | null;
+    amountEuros: number;
+    giftsCount?: number;
+    idempotencyKey?: string;
+  }
+): Promise<void> {
+  if (!params.parentId) return;
+  const parent = await resolveParentContact(supabaseAdmin, params.parentId);
+  if (!parent.email) return;
+
+  const baseUrl = getAppBaseUrl();
+  const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
+    params.listId
+  )}`;
+  const subject = `Pass Liste Magique activé : ${params.listTitle} ✓`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+    <p style="margin:0 0 14px 0;">
+      Votre <strong>Pass Liste Magique</strong> (${escapeHtml(formatEur(params.amountEuros))} TTC, paiement unique) est désormais actif sur la liste
+      <em>${escapeHtml(params.listTitle)}</em>.
+    </p>
+    <div style="background:#FAF8F5;border:1px solid #EAE4DC;border-radius:12px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:13px;font-weight:700;color:#1F4D36;">Fonctionnalités débloquées</div>
+      <ul style="margin:8px 0 0 18px;padding:0;font-size:13px;color:#273129;">
+        <li>Générations d'idées IA étendues avec recherche sur-mesure</li>
+        <li>Comparateur multi-marchands lancé sur vos cadeaux disponibles${typeof params.giftsCount === "number" ? ` (${params.giftsCount} article(s))` : ""}</li>
+        <li>Veille prix quotidienne à 06h00 avec alertes baisse de prix (&ge; 10 %) et rupture</li>
+        <li>Lien cagnotte externe personnel configurable sur votre liste</li>
+      </ul>
+    </div>
+    <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#C65D3B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+      Ouvrir ma liste Premium →
+    </a>
+  `;
+
+  const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+Votre Pass Liste Magique (${formatEur(params.amountEuros)} TTC) est actif pour la liste "${params.listTitle}".
+Le comparateur multi-marchands et la veille prix quotidienne 06h sont activés.
+Dashboard : ${dashboardUrl}`;
+
+  await dispatchAndAuditEmail(supabaseAdmin, {
+    idempotencyKey:
+      params.idempotencyKey ?? `parent_pass_activated:${params.listId}`,
+    eventType: "parent_pass_activated",
+    recipientRole: "parent",
+    recipientEmail: parent.email,
+    subject,
+    html: wrapEmailLayout(
+      "Pass Liste Magique activé",
+      "Confirmation de service",
+      bodyHtml
+    ),
+    text,
+    listId: params.listId,
+    giftId: null,
+    metadata: {
+      amount_euros: params.amountEuros,
+      gifts_count: params.giftsCount ?? null,
+    },
+  });
+}
+
+export async function notifyParentPriceDropAlert(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    listId: string;
+    listTitle: string;
+    giftId: string;
+    giftTitle: string;
+    parentId: string | null;
+    alertKind: "price_drop" | "out_of_stock";
+    merchant: string;
+    previousPriceEuros: number;
+    newPriceEuros?: number | null;
+    idempotencyKey?: string;
+  }
+): Promise<void> {
+  if (!params.parentId) return;
+  const parent = await resolveParentContact(supabaseAdmin, params.parentId);
+  if (!parent.email) return;
+
+  const baseUrl = getAppBaseUrl();
+  const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
+    params.listId
+  )}&gift=${encodeURIComponent(params.giftId)}`;
+  const isDrop = params.alertKind === "price_drop";
+  const cleanMerchant = sanitizePromptText(params.merchant, 80) || "Marchand";
+
+  const subject = isDrop
+    ? `Baisse de prix détectée : ${params.giftTitle} (${cleanMerchant})`
+    : `Alerte rupture de stock : ${params.giftTitle} (${cleanMerchant})`;
+
+  const bodyHtml = isDrop
+    ? `
+      <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+      <p style="margin:0 0 14px 0;">
+        La veille quotidienne CadeauBot a repéré une baisse de prix sur <strong>« ${escapeHtml(params.giftTitle)} »</strong>
+        (liste <em>${escapeHtml(params.listTitle)}</em>).
+      </p>
+      <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
+        <div style="font-size:14px;font-weight:700;color:#1F4D36;">
+          ${escapeHtml(cleanMerchant)} — ${escapeHtml(formatEur(params.newPriceEuros ?? params.previousPriceEuros))}
+        </div>
+        <div style="font-size:12px;color:#47524A;margin-top:4px;">
+          Prix précédent : ${escapeHtml(formatEur(params.previousPriceEuros))}
+        </div>
+      </div>
+      <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+        Voir les offres comparées →
+      </a>
+    `
+    : `
+      <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+      <p style="margin:0 0 14px 0;">
+        Notre veille quotidienne signale une rupture de stock chez <strong>${escapeHtml(cleanMerchant)}</strong>
+        pour <strong>« ${escapeHtml(params.giftTitle)} »</strong> (liste <em>${escapeHtml(params.listTitle)}</em>).
+      </p>
+      <p style="margin:0 0 16px 0;">
+        Consultez votre tableau de bord pour vérifier les marchands alternatifs disponibles avant que vos proches ne commandent.
+      </p>
+      <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#C65D3B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+        Vérifier les marchands alternatifs →
+      </a>
+    `;
+
+  const text = isDrop
+    ? `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+Baisse de prix pour "${params.giftTitle}" (${params.listTitle}) : ${formatEur(params.newPriceEuros ?? params.previousPriceEuros)} chez ${cleanMerchant} (au lieu de ${formatEur(params.previousPriceEuros)}).
+Voir : ${dashboardUrl}`
+    : `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+Alerte rupture chez ${cleanMerchant} pour "${params.giftTitle}" (${params.listTitle}).
+Vérifier les alternatives : ${dashboardUrl}`;
+
+  await dispatchAndAuditEmail(supabaseAdmin, {
+    idempotencyKey:
+      params.idempotencyKey ??
+      `parent_price_drop_alert:${params.giftId}:${new Date().toISOString().slice(0, 10)}`,
+    eventType: "parent_price_drop_alert",
+    recipientRole: "parent",
+    recipientEmail: parent.email,
+    subject,
+    html: wrapEmailLayout(
+      isDrop ? "Baisse de prix repérée" : "Alerte disponibilité",
+      "Veille prix Pass Liste Magique",
+      bodyHtml
+    ),
+    text,
+    listId: params.listId,
+    giftId: params.giftId,
+    metadata: {
+      alert_kind: params.alertKind,
+      merchant: cleanMerchant,
+      previous_price_euros: params.previousPriceEuros,
+      new_price_euros: params.newPriceEuros ?? null,
+    },
+  });
 }
 
 export async function notifyParentProposalReady(

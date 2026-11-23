@@ -1,8 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { calculateConciergeFeeCents } from "@/lib/pricing";
+import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
+import {
+  isValidGuestTipCents,
+  LIST_PASS_PRICE_CENTS,
+} from "@/lib/pricing";
 import {
   checkRateLimit,
   getClientIp,
+  isUuid,
   sanitizePromptText,
 } from "@/lib/security";
 import {
@@ -13,18 +18,23 @@ import {
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
 interface CheckoutRequestBody {
+  checkoutType?: "list_pass" | "guest_tip" | string;
+  listId?: string;
   listSlug?: string;
   giftId?: string | null;
-  guestName?: string;
-  guestMessage?: string;
+  amountCents?: number;
   amountEuros?: number;
+  waivedWithdrawalRight?: boolean;
 }
 
-const CHECKOUT_RATE_LIMIT = 20;
+const CHECKOUT_RATE_LIMIT = 15;
 const CHECKOUT_WINDOW_MS = 5 * 60_000;
 
 /**
- * Crée une session Stripe Checkout sécurisée pour une participation invité (cagnotte + frais de conciergerie).
+ * POST /api/stripe/checkout (V2)
+ * Uniquement dédié aux services numériques propres CadeauBot :
+ * 1. `list_pass` (6,90 € TTC paiement unique par liste, JWT Parent + renoncement rétractation)
+ * 2. `guest_tip` (pourboire facultatif invité 1 € à 50 €)
  */
 export async function POST(request: Request) {
   try {
@@ -44,26 +54,18 @@ export async function POST(request: Request) {
     }
 
     const body = await readJsonUtf8<CheckoutRequestBody>(request);
-    const listSlug = (body.listSlug ?? "").trim().slice(0, 100);
-    const giftId = body.giftId?.trim() || null;
-    const amountEuros = Number(body.amountEuros ?? 0);
+    const checkoutType = (body.checkoutType ?? "").trim();
 
-    if (!listSlug) {
-      return jsonUtf8({ ok: false, error: "Identifiant de liste manquant." }, 400);
-    }
-    if (!Number.isFinite(amountEuros) || amountEuros < 1 || amountEuros > 5000) {
+    if (checkoutType !== "list_pass" && checkoutType !== "guest_tip") {
       return jsonUtf8(
-        { ok: false, error: "Montant invalide (entre 1 € et 5 000 €)." },
+        {
+          ok: false,
+          error:
+            "Type de paiement invalide (list_pass ou guest_tip attendu).",
+        },
         400
       );
     }
-
-    const amountCents = Math.round(amountEuros * 100);
-    // Calcul autoritaire côté serveur : 5 % + 0,50 €, plafonné à 9,00 €
-    const conciergeFeeCents = calculateConciergeFeeCents(amountCents);
-    const guestName =
-      sanitizePromptText(body.guestName, 80) || "Un proche attentionné";
-    const guestMessage = sanitizePromptText(body.guestMessage, 300);
 
     const stripe = getStripeClient();
     if (!stripe) {
@@ -78,138 +80,250 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const origin = resolvePublicOrigin(request);
+
+    // ------------------------------------------------------------------------
+    // Mode 1 : Pass Liste Magique (6,90 € TTC) — Parent authentifié requis
+    // ------------------------------------------------------------------------
+    if (checkoutType === "list_pass") {
+      const auth = await requireAuthenticatedParent(request);
+      if (!auth.ok) return auth.response;
+
+      const listId = (body.listId ?? "").trim();
+      if (!isUuid(listId)) {
+        return jsonUtf8(
+          { ok: false, error: "Identifiant de liste invalide." },
+          400
+        );
+      }
+
+      if (body.waivedWithdrawalRight !== true) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "WITHDRAWAL_WAIVER_REQUIRED",
+            error:
+              "Vous devez accepter l'activation immédiate et le renoncement au droit de rétractation (Art. L221-28 13°) avant de régler le Pass.",
+          },
+          400
+        );
+      }
+
+      const { data: listRow, error: listErr } = await auth.supabaseAdmin
+        .from("lists")
+        .select("id, parent_id, title, slug, is_premium")
+        .eq("id", listId)
+        .eq("parent_id", auth.userId)
+        .maybeSingle();
+
+      if (listErr || !listRow) {
+        return jsonUtf8(
+          { ok: false, error: "Liste introuvable ou accès refusé." },
+          404
+        );
+      }
+
+      if (listRow.is_premium) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "ALREADY_PREMIUM",
+            error: "Le Pass Liste Magique est déjà actif sur cette liste.",
+          },
+          409
+        );
+      }
+
+      const listTitle =
+        sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+      const metadata: Record<string, string> = {
+        checkoutType: "list_pass",
+        listId: String(listRow.id),
+        parentId: auth.userId,
+        waivedWithdrawalRight: "true",
+        source: "cadeaubot_v2",
+      };
+
+      const session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        client_reference_id: String(listRow.id),
+        ...(auth.userEmail ? { customer_email: auth.userEmail } : {}),
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "eur",
+              unit_amount: LIST_PASS_PRICE_CENTS,
+              product_data: {
+                name: "Pass Liste Magique — CadeauBot",
+                description:
+                  `Liste « ${listTitle} » : IA illimitée, comparateur multi-marchands complet, veille prix 06h et cagnotte externe.`.slice(
+                    0,
+                    220
+                  ),
+              },
+            },
+          },
+        ],
+        metadata,
+        payment_intent_data: {
+          description: `CadeauBot Pass Liste Magique | ${listTitle}`.slice(
+            0,
+            300
+          ),
+          metadata,
+        },
+        success_url: `${origin}/dashboard?pass=success&list=${encodeURIComponent(
+          String(listRow.id)
+        )}&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/dashboard?pass=cancelled&list=${encodeURIComponent(
+          String(listRow.id)
+        )}`,
+      });
+
+      if (!session.url) {
+        return jsonUtf8(
+          { ok: false, error: "URL de paiement Stripe indisponible." },
+          502
+        );
+      }
+
+      return jsonUtf8({
+        ok: true,
+        checkoutType: "list_pass",
+        sessionId: session.id,
+        checkoutUrl: session.url,
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // Mode 2 : Pourboire facultatif Invité (1 € à 50 €)
+    // ------------------------------------------------------------------------
+    const rawAmountCents =
+      typeof body.amountCents === "number" && Number.isFinite(body.amountCents)
+        ? Math.round(body.amountCents)
+        : Math.round(Number(body.amountEuros ?? 0) * 100);
+
+    if (!isValidGuestTipCents(rawAmountCents)) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error: "Montant de soutien invalide (entre 1,00 € et 50,00 €).",
+        },
+        400
+      );
+    }
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
     if (
       !supabaseUrl ||
       !supabaseAnonKey ||
       supabaseUrl.includes("votre-projet") ||
       supabaseAnonKey.includes("votre-cle")
     ) {
-      return jsonUtf8({ ok: false, error: "Supabase n'est pas configuré." }, 503);
+      return jsonUtf8(
+        { ok: false, error: "Supabase n'est pas configuré." },
+        503
+      );
     }
 
     const supabaseAdmin = getSupabaseAdminClient();
     const supabase = supabaseAdmin ?? createClient(supabaseUrl, supabaseAnonKey);
 
-    const { data: listRow, error: listErr } = await supabase
+    const listIdInput = (body.listId ?? "").trim();
+    const listSlugInput = (body.listSlug ?? "").trim().slice(0, 100);
+
+    if (!isUuid(listIdInput) && !listSlugInput) {
+      return jsonUtf8(
+        { ok: false, error: "Identifiant ou slug de liste requis." },
+        400
+      );
+    }
+
+    let listQuery = supabase
       .from("lists")
-      .select("id, parent_id, slug, title, status")
-      .eq("slug", listSlug)
-      .eq("status", "active")
-      .maybeSingle();
+      .select("id, slug, title, status")
+      .eq("status", "active");
+
+    listQuery = isUuid(listIdInput)
+      ? listQuery.eq("id", listIdInput)
+      : listQuery.eq("slug", listSlugInput);
+
+    const { data: listRow, error: listErr } = await listQuery.maybeSingle();
 
     if (listErr || !listRow) {
-      return jsonUtf8({ ok: false, error: "Liste introuvable ou inactive." }, 404);
-    }
-
-    let parentEmail = "";
-    if (supabaseAdmin && listRow.parent_id) {
-      const { data: profileRow } = await supabaseAdmin
-        .from("profiles")
-        .select("email, full_name")
-        .eq("id", listRow.parent_id)
-        .maybeSingle();
-      parentEmail = sanitizePromptText(profileRow?.email, 120);
-    }
-
-    const { data: giftRows, error: giftErr } = await supabase
-      .from("gifts")
-      .select("id, list_id, title, merchant, price_cents, funded_cents")
-      .eq("list_id", listRow.id)
-      .order("position", { ascending: true })
-      .order("created_at", { ascending: true });
-
-    if (giftErr || !Array.isArray(giftRows) || giftRows.length === 0) {
       return jsonUtf8(
-        { ok: false, error: "Aucun cadeau disponible dans cette liste." },
+        { ok: false, error: "Liste introuvable ou inactive." },
         404
       );
     }
 
-    const targetGift =
-      (giftId ? giftRows.find((g) => g.id === giftId) : undefined) ??
-      giftRows[0];
-
-    const listTitle = sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
-    const giftTitle = sanitizePromptText(targetGift.title, 140) || "Cadeau";
-    const merchantName =
-      sanitizePromptText(targetGift.merchant, 80) || "CadeauBot";
-
-    const lineItems: {
-      quantity: number;
-      price_data: {
-        currency: string;
-        unit_amount: number;
-        product_data: { name: string; description: string };
-      };
-    }[] = [
-      {
-        quantity: 1,
-        price_data: {
-          currency: "eur",
-          unit_amount: amountCents,
-          product_data: {
-            name: `Participation cadeau — ${giftTitle}`.slice(0, 120),
-            description: `${listTitle} (${merchantName})`.slice(0, 200),
-          },
-        },
-      },
-    ];
-
-    if (conciergeFeeCents > 0) {
-      lineItems.push({
-        quantity: 1,
-        price_data: {
-          currency: "eur",
-          unit_amount: conciergeFeeCents,
-          product_data: {
-            name: "Frais de conciergerie CadeauBot",
-            description:
-              "Paiement sécurisé, recherche du meilleur prix et livraison gérée pour les parents",
-          },
-        },
-      });
+    const giftIdInput = body.giftId?.trim() || "";
+    let validGiftId: string | null = null;
+    if (giftIdInput) {
+      if (!isUuid(giftIdInput)) {
+        return jsonUtf8(
+          { ok: false, error: "Identifiant de cadeau invalide." },
+          400
+        );
+      }
+      const { data: giftRow } = await supabase
+        .from("gifts")
+        .select("id")
+        .eq("id", giftIdInput)
+        .eq("list_id", listRow.id)
+        .maybeSingle();
+      if (!giftRow) {
+        return jsonUtf8(
+          { ok: false, error: "Cadeau introuvable sur cette liste." },
+          404
+        );
+      }
+      validGiftId = String(giftRow.id);
     }
 
-    const origin = resolvePublicOrigin(request);
-    const encodedSlug = encodeURIComponent(String(listRow.slug));
-    const sharedMetadata: Record<string, string> = {
-      parent_id: String(listRow.parent_id ?? "").slice(0, 64),
-      ...(parentEmail ? { parent_email: parentEmail.slice(0, 120) } : {}),
-      list_id: String(listRow.id),
-      list_slug: String(listRow.slug).slice(0, 100),
-      list_title: listTitle.slice(0, 120),
-      gift_id: String(targetGift.id),
-      gift_title: giftTitle.slice(0, 140),
-      guest_name: guestName.slice(0, 80),
-      amount_cents: String(amountCents),
-      concierge_fee_cents: String(conciergeFeeCents),
-      tip_cents: String(conciergeFeeCents),
-      source: "cadeaubot_checkout",
+    const listTitle =
+      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+    const metadata: Record<string, string> = {
+      checkoutType: "guest_tip",
+      listId: String(listRow.id),
+      ...(validGiftId ? { giftId: validGiftId } : {}),
+      source: "cadeaubot_v2",
     };
 
-    const paymentDescription = `CadeauBot | ${listTitle} | ${giftTitle} (Cagnotte ${(
-      amountCents / 100
-    ).toFixed(2)} € + Conciergerie ${(conciergeFeeCents / 100).toFixed(
-      2
-    )} €)`.slice(0, 350);
+    const encodedSlug = encodeURIComponent(String(listRow.slug));
+    const giftParam = validGiftId
+      ? `&gift=${encodeURIComponent(validGiftId)}`
+      : "";
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       client_reference_id: String(listRow.id),
-      line_items: lineItems,
-      metadata: {
-        ...sharedMetadata,
-        guest_message: guestMessage.slice(0, 300),
-      },
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: "eur",
+            unit_amount: rawAmountCents,
+            product_data: {
+              name: "Soutien CadeauBot",
+              description:
+                `Contribution facultative de soutien au comparateur CadeauBot (${listTitle})`.slice(
+                  0,
+                  200
+                ),
+            },
+          },
+        },
+      ],
+      metadata,
       payment_intent_data: {
-        description: paymentDescription,
-        transfer_group: `list_${listRow.id}`,
-        metadata: sharedMetadata,
+        description: `Soutien CadeauBot | ${listTitle}`.slice(0, 300),
+        metadata,
       },
-      success_url: `${origin}/liste/${encodedSlug}?checkout=success&gift=${encodeURIComponent(String(targetGift.id))}&amount=${encodeURIComponent(String(amountCents))}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/liste/${encodedSlug}?checkout=cancelled&gift=${encodeURIComponent(String(targetGift.id))}`,
+      success_url: `${origin}/liste/${encodedSlug}?tip=success${giftParam}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/liste/${encodedSlug}?tip=cancelled${giftParam}`,
     });
 
     if (!session.url) {
@@ -221,6 +335,7 @@ export async function POST(request: Request) {
 
     return jsonUtf8({
       ok: true,
+      checkoutType: "guest_tip",
       sessionId: session.id,
       checkoutUrl: session.url,
     });
