@@ -17,7 +17,10 @@ function sanitizeCsvCell(value: unknown): string {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
-function toFrenchCsv(headers: string[], rows: Record<string, unknown>[]): string {
+function toFrenchCsv(
+  headers: string[],
+  rows: Record<string, unknown>[]
+): string {
   const headerLine = headers.map((h) => sanitizeCsvCell(h)).join(";");
   const bodyLines = rows.map((row) =>
     headers.map((h) => sanitizeCsvCell(row[h])).join(";")
@@ -26,7 +29,8 @@ function toFrenchCsv(headers: string[], rows: Record<string, unknown>[]): string
 }
 
 /**
- * Exporte le Grand Livre (`ledger`) ou la Réconciliation (`reconciliation`) au format CSV Excel FR.
+ * Exporte les ventes numériques (`sales` -> `digital_sales`) ou les clics affiliés
+ * (`clicks` -> `outbound_clicks`) au format CSV Excel FR sécurisé.
  */
 export async function GET(request: Request) {
   const admin = await requireAdminFromRequest(request);
@@ -38,46 +42,30 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const type = url.searchParams.get("type") === "reconciliation"
-    ? "reconciliation"
-    : "ledger";
+  const type = url.searchParams.get("type") === "clicks" ? "clicks" : "sales";
   const dateTag = new Date().toISOString().slice(0, 10);
 
-  if (type === "reconciliation") {
+  if (type === "clicks") {
     const { data, error } = await admin.supabaseAdmin
-      .from("v_accounting_reconciliation")
-      .select("*")
-      .order("list_title", { ascending: true });
+      .from("outbound_clicks")
+      .select(
+        "id, created_at, merchant, affiliate_network, list_id, gift_id, target_url"
+      )
+      .order("created_at", { ascending: false })
+      .limit(5000);
 
     if (error) {
       return jsonUtf8({ ok: false, error: error.message }, 500);
     }
 
     const headers = [
-      "parent_email",
-      "parent_name",
-      "list_slug",
-      "list_title",
-      "list_status",
-      "paid_contributions_count",
-      "refunded_contributions_count",
-      "active_disputes_count",
-      "charge_currency",
-      "gross_paid_cents",
-      "gift_funds_in_cents",
-      "gift_purchases_cents",
-      "gift_funds_refunded_cents",
-      "gift_funds_balance_cents",
-      "platform_revenue_net_cents",
-      "settlement_currency",
-      "settlement_gross_cents",
-      "stripe_fees_net_cents",
-      "stripe_fee_eur_equiv_cents",
-      "stripe_net_settled_cents",
-      "expected_stripe_net_balance_cents",
-      "eur_reconciliation_diff_cents",
-      "settlement_reconciliation_diff_cents",
-      "reconciliation_diff_cents",
+      "id",
+      "created_at",
+      "merchant",
+      "affiliate_network",
+      "list_id",
+      "gift_id",
+      "target_url",
     ];
 
     const csv = toFrenchCsv(headers, (data ?? []) as Record<string, unknown>[]);
@@ -85,15 +73,17 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="cadeaubot-reconciliation-${dateTag}.csv"`,
+        "Content-Disposition": `attachment; filename="cadeaubot-affiliation-clicks-${dateTag}.csv"`,
         "Cache-Control": "no-store",
       },
     });
   }
 
   const { data, error } = await admin.supabaseAdmin
-    .from("v_accounting_ledger")
-    .select("*")
+    .from("digital_sales")
+    .select(
+      "id, created_at, sale_type, status, amount_cents, stripe_fee_cents, net_cents, currency, waived_withdrawal_right, parent_id, list_id, gift_id, stripe_payment_intent_id, stripe_session_id, refunded_at"
+    )
     .order("created_at", { ascending: false })
     .limit(5000);
 
@@ -102,25 +92,21 @@ export async function GET(request: Request) {
   }
 
   const headers = [
+    "id",
     "created_at",
-    "entry_type",
-    "account_bucket",
+    "sale_type",
+    "status",
     "amount_cents",
-    "amount_euros",
+    "stripe_fee_cents",
+    "net_cents",
     "currency",
-    "parent_email",
-    "parent_name",
-    "list_slug",
-    "list_title",
-    "gift_title",
-    "guest_name",
-    "payment_status",
+    "waived_withdrawal_right",
+    "parent_id",
+    "list_id",
+    "gift_id",
     "stripe_payment_intent_id",
-    "stripe_charge_id",
-    "stripe_balance_transaction_id",
     "stripe_session_id",
-    "stripe_event_ref",
-    "description",
+    "refunded_at",
   ];
 
   const csv = toFrenchCsv(headers, (data ?? []) as Record<string, unknown>[]);
@@ -128,7 +114,7 @@ export async function GET(request: Request) {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="cadeaubot-ledger-${dateTag}.csv"`,
+      "Content-Disposition": `attachment; filename="cadeaubot-digital-sales-${dateTag}.csv"`,
       "Cache-Control": "no-store",
     },
   });

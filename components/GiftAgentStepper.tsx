@@ -3,7 +3,7 @@
 import { Bot, Check, ChevronRight } from "lucide-react";
 import type { AgentLog } from "@/lib/mock-data";
 import type { SupabaseGiftItem } from "@/lib/supabase";
-import { cn } from "@/lib/utils";
+import { cn, formatEuro } from "@/lib/utils";
 
 interface GiftAgentStepperProps {
   gift: SupabaseGiftItem;
@@ -20,74 +20,57 @@ interface StepItem {
 }
 
 /**
- * Affiche un stepper horizontal compact à 4 étapes sur la carte cadeau
- * et ouvre le panneau latéral détaillé (Journal IA EU AI Act) sans déformer la grille.
+ * Stepper horizontal compact à 3 étapes V2 (Disponible -> Comparé IA -> Réservé / Offert)
+ * ouvrant le panneau latéral détaillé (Journal IA EU AI Act).
  */
 export function GiftAgentStepper({
   gift,
   logs,
   onOpenDetails,
 }: GiftAgentStepperProps) {
-  const isFunded = gift.price - gift.fundedAmount <= 0.01;
-  const rawOrder = gift.conciergeOrder ?? null;
-  const order =
-    rawOrder && rawOrder.workflowStatus !== "cancelled" ? rawOrder : null;
-  const wf = order?.workflowStatus ?? null;
-  const isOrdered = gift.status === "purchased" || wf === "ordered";
-  const isApproved = isOrdered || wf === "parent_approved";
-  const isProposalReady = isApproved || wf === "proposal_ready";
+  const isCompared =
+    Boolean(gift.offersUpdatedAt) || gift.comparedOffers.length > 0;
+  const isTaken = gift.status === "reserved" || gift.status === "purchased";
 
   const steps: StepItem[] = [
     {
-      id: "cagnotte",
-      label: "Cagnotte",
-      state: isFunded ? "done" : "current",
+      id: "available",
+      label: "En liste",
+      state: "done",
     },
     {
-      id: "comparatif",
-      label: "Comparatif",
-      state: isProposalReady
-        ? "done"
-        : isFunded
-          ? "current"
-          : "upcoming",
+      id: "compared",
+      label: "Comparé IA",
+      state: isCompared ? "done" : isTaken ? "done" : "current",
     },
     {
-      id: "validation",
-      label: "Validation",
-      state: isApproved
-        ? "done"
-        : wf === "proposal_ready"
-          ? "current"
-          : "upcoming",
-    },
-    {
-      id: "commande",
-      label: "Commande",
-      state: isOrdered
-        ? "done"
-        : wf === "parent_approved"
-          ? "current"
-          : "upcoming",
+      id: "reserved",
+      label: gift.status === "purchased" ? "Offert" : "Réservé",
+      state: isTaken ? "done" : isCompared ? "current" : "upcoming",
     },
   ];
 
-  const defaultSummary = isOrdered
-    ? `Commandé chez ${order?.orderMerchant || gift.merchant}`
-    : wf === "parent_approved"
-      ? `Validé (${order?.approvedMerchant || gift.merchant}) • En cours`
-      : wf === "proposal_ready"
-        ? "Comparatif prêt • À valider"
-        : isFunded
-          ? "100 % financé • Prêt à comparer"
-          : "Veille prix active";
+  const hasSavings =
+    typeof gift.bestPriceEuros === "number" &&
+    gift.bestPriceEuros > 0 &&
+    gift.bestPriceEuros < gift.price - 0.01;
+
+  const defaultSummary =
+    gift.status === "purchased"
+      ? `Offert par ${gift.reservation?.guestName || "un proche"} ✓`
+      : gift.status === "reserved"
+        ? `Réservé par ${gift.reservation?.guestName || "un proche"}`
+        : hasSavings
+          ? `Meilleur prix IA : ${formatEuro(gift.bestPriceEuros!)}`
+          : isCompared
+            ? `${gift.comparedOffers.length} offre(s) comparée(s)`
+            : "Prêt à comparer les prix";
 
   const summaryText = logs[0]?.title || defaultSummary;
 
   return (
     <div className="border-t border-cream-dark bg-cream/35 px-4 py-2.5 text-xs">
-      {/* Rail horizontal 4 étapes */}
-      <ol className="grid grid-cols-4 pt-0.5" aria-label="Suivi du cadeau">
+      <ol className="grid grid-cols-3 pt-0.5" aria-label="Suivi du cadeau">
         {steps.map((step, index) => (
           <li
             key={step.id}
@@ -104,13 +87,6 @@ export function GiftAgentStepper({
               />
             )}
             <span
-              aria-label={`${step.label} : ${
-                step.state === "done"
-                  ? "terminé"
-                  : step.state === "current"
-                    ? "en cours"
-                    : "à venir"
-              }`}
               className={cn(
                 "relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition-colors",
                 step.state === "done"
@@ -142,7 +118,6 @@ export function GiftAgentStepper({
         ))}
       </ol>
 
-      {/* Synthèse cliquable -> Ouvre le panneau latéral détaillé */}
       {onOpenDetails ? (
         <button
           type="button"
@@ -156,7 +131,7 @@ export function GiftAgentStepper({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-semibold text-forest-ink">
-            Journal IA ({logs.length})
+            Détails &amp; IA ({logs.length})
             <ChevronRight className="h-3 w-3" />
           </span>
         </button>

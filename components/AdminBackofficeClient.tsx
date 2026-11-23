@@ -5,188 +5,129 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowUpRight,
-  Calculator,
+  BarChart3,
   Check,
   CheckCircle2,
-  Clock,
-  Copy,
+  Crown,
   Download,
   ExternalLink,
   FileQuestion,
   Filter,
+  HeartHandshake,
   KeyRound,
   Lock,
   Mail,
-  PackageCheck,
+  MousePointerClick,
   RefreshCw,
   Search,
-  ShoppingBag,
   Sparkles,
-  Truck,
+  Store,
   X,
 } from "lucide-react";
-import { SafeGiftImage } from "@/components/SafeGiftImage";
-import {
-  isDigitalGiftCardOrder,
-  type PurchaseProposal,
-} from "@/lib/concierge";
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
-interface ShippingAddressJson {
-  fullName?: string;
-  street?: string;
-  postalCode?: string;
-  city?: string;
-  country?: string;
-  phone?: string;
+interface AdminRevenueSummary {
+  passSalesCount: number;
+  passRevenueCents: number;
+  tipSalesCount: number;
+  tipRevenueCents: number;
+  grossRevenueCents: number;
+  stripeFeesCents: number;
+  netSettledCents: number;
+  settledSalesCount: number;
+  refundedCount: number;
+  disputedCount: number;
+  totalListsCount: number;
+  premiumListsCount: number;
+  conversionRatePct: number;
 }
 
-interface AdminQueueRow {
-  order_id: string;
-  gift_id: string;
-  list_id: string;
-  parent_id: string;
-  workflow_status: "proposal_ready" | "parent_approved" | "ordered" | "cancelled";
-  gift_title: string;
-  gift_image_url: string | null;
-  gift_merchant: string;
-  gift_external_url: string | null;
-  gift_price_cents: number;
-  gift_funded_cents: number;
-  gift_shipping_included_cents: number;
-  gift_status: string;
-  list_slug: string;
-  list_title: string;
-  event_date: string | null;
-  shipping_address_json: ShippingAddressJson | null;
-  parent_email: string | null;
-  parent_name: string | null;
-  parent_phone: string | null;
-  parent_street: string | null;
-  parent_postal_code: string | null;
-  parent_city: string | null;
-  parent_country: string | null;
-  proposal_json: PurchaseProposal | null;
-  approved_merchant: string | null;
-  approved_price_cents: number | null;
-  approved_url: string | null;
-  approved_at: string | null;
-  order_merchant: string | null;
-  order_actual_cost_cents: number | null;
-  order_reference: string | null;
-  order_tracking_url: string | null;
-  ordered_at: string | null;
-  ordered_by_email: string | null;
-  savings_transferred_cents: number;
-  notes: string | null;
-  updated_at: string;
-}
-
-interface FundedListMeta {
+interface AdminDigitalSaleRow {
   id: string;
-  slug: string;
-  title: string;
-  parent_id: string;
-  shipping_address_json: Record<string, unknown> | null;
-}
-
-interface FundedWithoutOrderRow {
-  id: string;
-  list_id: string;
-  title: string;
-  merchant: string;
-  price_cents: number;
-  funded_cents: number;
-  shipping_included_cents: number;
-  external_url: string | null;
-  image_url: string | null;
-  status: string;
-  updated_at: string;
-  lists: FundedListMeta | FundedListMeta[] | null;
-}
-
-interface GlobalSummaryRow {
-  lists_with_activity_count: number;
-  total_paid_contributions: number;
-  total_refunded_contributions: number;
-  total_active_disputes: number;
-  total_gross_paid_cents: number;
-  total_gift_funds_in_cents: number;
-  total_gift_funds_balance_cents: number;
-  total_platform_revenue_net_cents: number;
-  total_stripe_fees_net_cents: number;
-  total_disputes_net_cents: number;
-  total_expected_stripe_net_balance_cents: number;
-  total_reconciliation_diff_cents: number;
-  settlement_currencies: string;
-  total_settlement_gross_cents: number;
-  total_stripe_fee_eur_equiv_cents: number;
-  total_eur_reconciliation_diff_cents: number;
-  total_settlement_reconciliation_diff_cents: number;
-}
-
-interface ReconciliationRow {
-  parent_id: string;
-  parent_email: string | null;
-  parent_name: string | null;
-  list_id: string;
-  list_slug: string;
-  list_title: string;
-  list_status: string;
-  paid_contributions_count: number;
-  refunded_contributions_count: number;
-  active_disputes_count: number;
-  gift_funds_in_cents: number;
-  gift_purchases_cents: number;
-  gift_funds_balance_cents: number;
-  platform_revenue_net_cents: number;
-  stripe_fees_net_cents: number;
-  expected_stripe_net_balance_cents: number;
-  gross_paid_cents: number;
-  stripe_net_settled_cents: number;
-  reconciliation_diff_cents: number;
-  charge_currency: string;
-  settlement_currency: string;
-  settlement_gross_cents: number;
-  eur_reconciliation_diff_cents: number;
-  settlement_reconciliation_diff_cents: number;
-  stripe_fee_eur_equiv_cents: number;
-}
-
-interface LedgerRow {
-  id: string;
-  created_at: string;
-  entry_type: string;
-  account_bucket: "gift_funds" | "platform_revenue" | "payment_fees" | "disputes";
-  amount_cents: number;
-  amount_euros: string | number;
-  currency: string;
+  sale_type: "list_pass" | "guest_tip";
   parent_id: string | null;
+  list_id: string | null;
+  gift_id: string | null;
+  amount_cents: number;
+  currency: string;
+  stripe_session_id: string;
+  stripe_payment_intent_id: string | null;
+  stripe_fee_cents: number | null;
+  net_cents: number | null;
+  status: "paid" | "refunded" | "disputed";
+  waived_withdrawal_right: boolean;
+  created_at: string;
+  refunded_at: string | null;
   parent_email: string | null;
   parent_name: string | null;
-  list_id: string | null;
   list_slug: string | null;
   list_title: string | null;
   gift_title: string | null;
-  guest_name: string | null;
-  payment_status: string | null;
-  stripe_payment_intent_id: string | null;
-  stripe_charge_id: string | null;
-  stripe_balance_transaction_id: string | null;
-  description: string;
+}
+
+interface AdminAffiliationSummary {
+  totalClicks: number;
+  clicks7d: number;
+  clicks30d: number;
+  totalGiftsCount: number;
+  takenGiftsCount: number;
+  activeReservationsCount: number;
+  reservationRatePct: number;
+}
+
+interface AdminMerchantBreakdownRow {
+  merchant: string;
+  total: number;
+  clicks7d: number;
+  clicks30d: number;
+}
+
+interface AdminNetworkBreakdownRow {
+  network: string;
+  total: number;
+  clicks7d: number;
+  clicks30d: number;
+}
+
+interface AdminOutboundClickRow {
+  id: string;
+  list_id: string | null;
+  gift_id: string | null;
+  merchant: string;
+  target_url: string;
+  affiliate_network: string;
+  created_at: string;
+  list_slug: string | null;
+  list_title: string | null;
+  gift_title: string | null;
+}
+
+interface AdminClientRow {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+}
+
+interface AdminListRow {
+  id: string;
+  slug: string;
+  title: string;
+  parent_id: string | null;
+  status: string;
+  is_premium: boolean;
 }
 
 interface NotificationEventRow {
   id: string;
   created_at: string;
   event_type: string;
-  recipient_role: "parent" | "admin";
+  recipient_role: "admin" | "parent";
   recipient_email: string;
   subject: string;
   list_id: string | null;
   gift_id: string | null;
-  provider: "resend" | "n8n_gmail" | "none";
+  provider: string;
   status: "sent" | "failed" | "skipped";
   error_message: string | null;
   acknowledged_at: string | null;
@@ -196,36 +137,36 @@ interface AdminOverviewResponse {
   ok: true;
   adminEmail: string;
   stripeDashboardBaseUrl: string;
-  queue: AdminQueueRow[];
-  fundedWithoutOrder: FundedWithoutOrderRow[];
-  summary: GlobalSummaryRow | null;
-  reconciliation: ReconciliationRow[];
-  ledger: LedgerRow[];
+  revenueSummary: AdminRevenueSummary;
+  sales: AdminDigitalSaleRow[];
+  affiliationSummary: AdminAffiliationSummary;
+  merchantBreakdown: AdminMerchantBreakdownRow[];
+  networkBreakdown: AdminNetworkBreakdownRow[];
+  clicks: AdminOutboundClickRow[];
+  clients: AdminClientRow[];
+  lists: AdminListRow[];
   notifications: NotificationEventRow[];
 }
 
-interface MarkOrderFormState {
-  merchant: string;
-  costEuros: string;
-  reference: string;
-  trackingUrl: string;
-  notes: string;
-  submitting: boolean;
-  error: string | null;
-}
+type AuthState =
+  | "loading"
+  | "unauthenticated"
+  | "forbidden"
+  | "passcode_required"
+  | "ready"
+  | "error";
 
-type QueueFilter =
-  | "parent_approved"
-  | "proposal_ready"
-  | "ordered"
-  | "funded_uncompared"
-  | "all";
-type BucketFilter =
+type TabId = "sales" | "affiliation" | "notifications";
+type SaleTypeFilter = "all" | "list_pass" | "guest_tip";
+type SaleStatusFilter = "all" | "paid" | "refunded" | "disputed";
+type NotifEventFilter =
   | "all"
-  | "gift_funds"
-  | "platform_revenue"
-  | "payment_fees"
-  | "disputes";
+  | "parent_gift_reserved"
+  | "parent_pass_activated"
+  | "parent_price_drop_alert"
+  | "parent_proposal_ready"
+  | "admin_order_ready"
+  | "parent_order_placed";
 
 const ADMIN_PASSCODE_STORAGE_KEY = "cadeaubot_admin_passcode";
 
@@ -241,8 +182,8 @@ function readStoredPasscode(): string {
 function writeStoredPasscode(passcode: string): void {
   if (typeof window === "undefined") return;
   try {
-    if (passcode) {
-      window.sessionStorage.setItem(ADMIN_PASSCODE_STORAGE_KEY, passcode);
+    if (passcode.trim()) {
+      window.sessionStorage.setItem(ADMIN_PASSCODE_STORAGE_KEY, passcode.trim());
     } else {
       window.sessionStorage.removeItem(ADMIN_PASSCODE_STORAGE_KEY);
     }
@@ -293,158 +234,58 @@ function formatDateTimeFr(iso: string | null | undefined): string {
   });
 }
 
-function formatDateFr(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  return parsed.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-function buildResolvedAddress(row: AdminQueueRow): {
-  fullName: string;
-  street: string;
-  postalCode: string;
-  city: string;
-  country: string;
-  phone: string;
-  hasAddress: boolean;
-  clipboardText: string;
-} {
-  const addr = row.shipping_address_json ?? {};
-  const fullName = (addr.fullName || row.parent_name || "").trim();
-  const street = (addr.street || row.parent_street || "").trim();
-  const postalCode = (addr.postalCode || row.parent_postal_code || "").trim();
-  const city = (addr.city || row.parent_city || "").trim();
-  const country = (addr.country || row.parent_country || "France").trim();
-  const phone = (addr.phone || row.parent_phone || "").trim();
-  const hasAddress = Boolean(street && (postalCode || city));
-
-  const lines = [
-    fullName,
-    street,
-    [postalCode, city].filter(Boolean).join(" "),
-    country,
-    phone ? `Tél : ${phone}` : "",
-  ].filter(Boolean);
-
-  return {
-    fullName,
-    street,
-    postalCode,
-    city,
-    country,
-    phone,
-    hasAddress,
-    clipboardText: lines.join("\n"),
-  };
-}
-
-function unwrapListMeta(
-  lists: FundedWithoutOrderRow["lists"]
-): FundedListMeta | null {
-  if (!lists) return null;
-  if (Array.isArray(lists)) return lists[0] ?? null;
-  return lists;
-}
-
-const BUCKET_LABELS: Record<
-  LedgerRow["account_bucket"],
+const SALE_STATUS_BADGES: Record<
+  AdminDigitalSaleRow["status"],
   { label: string; className: string }
 > = {
-  gift_funds: {
-    label: "Fonds cadeaux",
-    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  paid: {
+    label: "Payé ✓",
+    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
   },
-  platform_revenue: {
-    label: "Conciergerie",
-    className: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  refunded: {
+    label: "Remboursé",
+    className: "bg-stone-100 text-stone-700 border-stone-200",
   },
-  payment_fees: {
-    label: "Frais Stripe",
-    className: "bg-amber-50 text-amber-800 border-amber-200",
-  },
-  disputes: {
-    label: "Litiges",
-    className: "bg-rose-50 text-rose-700 border-rose-200",
-  },
-};
-
-const WORKFLOW_BADGES: Record<
-  AdminQueueRow["workflow_status"],
-  { label: string; className: string }
-> = {
-  parent_approved: {
-    label: "Validé parent • À commander",
-    className: "bg-amber-100 text-amber-900 border-amber-300",
-  },
-  proposal_ready: {
-    label: "Attente validation parent",
-    className: "bg-sky-50 text-sky-800 border-sky-200",
-  },
-  ordered: {
-    label: "Commandé ✓",
-    className: "bg-emerald-100 text-emerald-800 border-emerald-300",
-  },
-  cancelled: {
-    label: "Annulé",
-    className: "bg-stone-100 text-stone-600 border-stone-200",
+  disputed: {
+    label: "Litige",
+    className: "bg-rose-100 text-rose-800 border-rose-200",
   },
 };
 
 export function AdminBackofficeClient() {
-  const [authState, setAuthState] = useState<
-    | "loading"
-    | "unauthenticated"
-    | "forbidden"
-    | "passcode_required"
-    | "ready"
-    | "error"
-  >("loading");
+  const [authState, setAuthState] = useState<AuthState>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [data, setData] = useState<AdminOverviewResponse | null>(null);
-
   const [passcodeInput, setPasscodeInput] = useState("");
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
   const [passcodeSubmitting, setPasscodeSubmitting] = useState(false);
   const [hasPasscodeUnlocked, setHasPasscodeUnlocked] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<
-    "queue" | "accounting" | "notifications"
-  >("queue");
-  const [queueFilter, setQueueFilter] = useState<QueueFilter>("parent_approved");
-  const [bucketFilter, setBucketFilter] = useState<BucketFilter>("all");
+  const [data, setData] = useState<AdminOverviewResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId>("sales");
+
   const [selectedClientId, setSelectedClientId] = useState<string>("all");
   const [selectedListId, setSelectedListId] = useState<string>("all");
   const [adminSearch, setAdminSearch] = useState("");
+
+  const [saleTypeFilter, setSaleTypeFilter] = useState<SaleTypeFilter>("all");
+  const [saleStatusFilter, setSaleStatusFilter] =
+    useState<SaleStatusFilter>("all");
+
   const [notifRoleFilter, setNotifRoleFilter] = useState<
     "all" | "admin" | "parent"
   >("all");
   const [notifStatusFilter, setNotifStatusFilter] = useState<
     "all" | "unread" | "sent" | "failed"
   >("all");
-  const [notifEventFilter, setNotifEventFilter] = useState<
-    | "all"
-    | "parent_proposal_ready"
-    | "admin_order_ready"
-    | "parent_order_placed"
-  >("all");
+  const [notifEventFilter, setNotifEventFilter] =
+    useState<NotifEventFilter>("all");
   const [notifBusyId, setNotifBusyId] = useState<string | null>(null);
+
   const [refreshing, setRefreshing] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [openMarkFormGiftId, setOpenMarkFormGiftId] = useState<string | null>(
+  const [exportingType, setExportingType] = useState<"sales" | "clicks" | null>(
     null
   );
-  const [markForms, setMarkForms] = useState<Record<string, MarkOrderFormState>>(
-    {}
-  );
-  const [exportingType, setExportingType] = useState<
-    "ledger" | "reconciliation" | null
-  >(null);
   const [actionBanner, setActionBanner] = useState<{
     type: "success" | "error";
     text: string;
@@ -597,6 +438,7 @@ export function AdminBackofficeClient() {
           setAuthState("error");
           return;
         }
+
         const listParam = new URLSearchParams(window.location.search)
           .get("list")
           ?.trim();
@@ -620,69 +462,26 @@ export function AdminBackofficeClient() {
     };
   }, []);
 
-  // Options dynamiques de filtres Client & Liste
   const { clientOptions, listOptions } = useMemo(() => {
-    const clientsMap = new Map<string, string>();
-    const listsMap = new Map<
-      string,
-      { id: string; parentId: string; title: string; slug: string }
-    >();
-
-    for (const row of data?.queue ?? []) {
-      if (row.parent_id) {
+    const clients = (data?.clients ?? [])
+      .map((c) => {
         const label =
-          row.parent_name && row.parent_email
-            ? `${row.parent_name} (${row.parent_email})`
-            : row.parent_name || row.parent_email || row.parent_id.slice(0, 8);
-        clientsMap.set(row.parent_id, label);
-      }
-      if (row.list_id) {
-        listsMap.set(row.list_id, {
-          id: row.list_id,
-          parentId: row.parent_id,
-          title: row.list_title,
-          slug: row.list_slug,
-        });
-      }
-    }
-
-    for (const rec of data?.reconciliation ?? []) {
-      if (rec.parent_id && !clientsMap.has(rec.parent_id)) {
-        const label =
-          rec.parent_name && rec.parent_email
-            ? `${rec.parent_name} (${rec.parent_email})`
-            : rec.parent_name || rec.parent_email || rec.parent_id.slice(0, 8);
-        clientsMap.set(rec.parent_id, label);
-      }
-      if (rec.list_id && !listsMap.has(rec.list_id)) {
-        listsMap.set(rec.list_id, {
-          id: rec.list_id,
-          parentId: rec.parent_id,
-          title: rec.list_title,
-          slug: rec.list_slug,
-        });
-      }
-    }
-
-    for (const gift of data?.fundedWithoutOrder ?? []) {
-      const listMeta = unwrapListMeta(gift.lists);
-      if (listMeta && !listsMap.has(listMeta.id)) {
-        listsMap.set(listMeta.id, {
-          id: listMeta.id,
-          parentId: listMeta.parent_id,
-          title: listMeta.title,
-          slug: listMeta.slug,
-        });
-      }
-    }
-
-    const clients = Array.from(clientsMap.entries())
-      .map(([id, label]) => ({ id, label }))
+          c.full_name && c.email
+            ? `${c.full_name} (${c.email})`
+            : c.full_name || c.email || c.id.slice(0, 8);
+        return { id: c.id, label };
+      })
       .sort((a, b) => a.label.localeCompare(b.label, "fr"));
 
-    const lists = Array.from(listsMap.values()).sort((a, b) =>
-      a.title.localeCompare(b.title, "fr")
-    );
+    const lists = (data?.lists ?? [])
+      .map((l) => ({
+        id: l.id,
+        parentId: l.parent_id ?? "",
+        title: l.title,
+        slug: l.slug,
+        isPremium: l.is_premium,
+      }))
+      .sort((a, b) => a.title.localeCompare(b.title, "fr"));
 
     return { clientOptions: clients, listOptions: lists };
   }, [data]);
@@ -700,134 +499,88 @@ export function AdminBackofficeClient() {
     return "all";
   }, [visibleListOptions, selectedListId]);
 
+  const listParentById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const list of listOptions) {
+      if (list.parentId) {
+        map.set(list.id, list.parentId);
+      }
+    }
+    return map;
+  }, [listOptions]);
+
   const normalizedSearch = adminSearch.trim().toLowerCase();
 
-  // Filtrage commun par client, liste et recherche textuelle
-  const baseFilteredQueue = useMemo(() => {
-    return (data?.queue ?? []).filter((row) => {
-      if (selectedClientId !== "all" && row.parent_id !== selectedClientId) {
+  const filteredSales = useMemo(() => {
+    return (data?.sales ?? []).filter((sale) => {
+      const resolvedParentId =
+        sale.parent_id ||
+        (sale.list_id ? listParentById.get(sale.list_id) ?? null : null);
+
+      if (selectedClientId !== "all" && resolvedParentId !== selectedClientId) {
         return false;
       }
-      if (effectiveListId !== "all" && row.list_id !== effectiveListId) {
+      if (effectiveListId !== "all" && sale.list_id !== effectiveListId) {
+        return false;
+      }
+      if (saleTypeFilter !== "all" && sale.sale_type !== saleTypeFilter) {
+        return false;
+      }
+      if (saleStatusFilter !== "all" && sale.status !== saleStatusFilter) {
         return false;
       }
       if (!normalizedSearch) return true;
       const haystack = [
-        row.gift_title,
-        row.gift_merchant,
-        row.approved_merchant,
-        row.order_merchant,
-        row.order_reference,
-        row.list_title,
-        row.list_slug,
-        row.parent_name,
-        row.parent_email,
+        sale.list_title,
+        sale.list_slug,
+        sale.gift_title,
+        sale.parent_name,
+        sale.parent_email,
+        sale.stripe_session_id,
+        sale.stripe_payment_intent_id,
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return haystack.includes(normalizedSearch);
     });
-  }, [data, selectedClientId, effectiveListId, normalizedSearch]);
+  }, [
+    data,
+    listParentById,
+    selectedClientId,
+    effectiveListId,
+    saleTypeFilter,
+    saleStatusFilter,
+    normalizedSearch,
+  ]);
 
-  const baseFilteredFundedWithoutOrder = useMemo(() => {
-    return (data?.fundedWithoutOrder ?? []).filter((gift) => {
-      const listMeta = unwrapListMeta(gift.lists);
-      if (
-        selectedClientId !== "all" &&
-        listMeta?.parent_id !== selectedClientId
-      ) {
+  const filteredClicks = useMemo(() => {
+    return (data?.clicks ?? []).filter((click) => {
+      const resolvedParentId = click.list_id
+        ? listParentById.get(click.list_id) ?? null
+        : null;
+
+      if (selectedClientId !== "all" && resolvedParentId !== selectedClientId) {
         return false;
       }
-      if (effectiveListId !== "all" && gift.list_id !== effectiveListId) {
+      if (effectiveListId !== "all" && click.list_id !== effectiveListId) {
         return false;
       }
       if (!normalizedSearch) return true;
       const haystack = [
-        gift.title,
-        gift.merchant,
-        listMeta?.title,
-        listMeta?.slug,
+        click.merchant,
+        click.affiliate_network,
+        click.list_title,
+        click.list_slug,
+        click.gift_title,
+        click.target_url,
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return haystack.includes(normalizedSearch);
     });
-  }, [data, selectedClientId, effectiveListId, normalizedSearch]);
-
-  const queueCounts = useMemo(() => {
-    return {
-      parent_approved: baseFilteredQueue.filter(
-        (q) => q.workflow_status === "parent_approved"
-      ).length,
-      proposal_ready: baseFilteredQueue.filter(
-        (q) => q.workflow_status === "proposal_ready"
-      ).length,
-      ordered: baseFilteredQueue.filter((q) => q.workflow_status === "ordered")
-        .length,
-      funded_uncompared: baseFilteredFundedWithoutOrder.length,
-      all: baseFilteredQueue.length,
-    };
-  }, [baseFilteredQueue, baseFilteredFundedWithoutOrder]);
-
-  const filteredQueue = useMemo(() => {
-    if (queueFilter === "all") return baseFilteredQueue;
-    if (queueFilter === "funded_uncompared") return [];
-    return baseFilteredQueue.filter((row) => row.workflow_status === queueFilter);
-  }, [baseFilteredQueue, queueFilter]);
-
-  const filteredReconciliation = useMemo(() => {
-    return (data?.reconciliation ?? []).filter((rec) => {
-      if (selectedClientId !== "all" && rec.parent_id !== selectedClientId) {
-        return false;
-      }
-      if (effectiveListId !== "all" && rec.list_id !== effectiveListId) {
-        return false;
-      }
-      if (!normalizedSearch) return true;
-      const haystack = [
-        rec.list_title,
-        rec.list_slug,
-        rec.parent_email,
-        rec.parent_name,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(normalizedSearch);
-    });
-  }, [data, selectedClientId, effectiveListId, normalizedSearch]);
-
-  const filteredLedger = useMemo(() => {
-    return (data?.ledger ?? []).filter((row) => {
-      if (selectedClientId !== "all" && row.parent_id !== selectedClientId) {
-        return false;
-      }
-      if (effectiveListId !== "all" && row.list_id !== effectiveListId) {
-        return false;
-      }
-      if (bucketFilter !== "all" && row.account_bucket !== bucketFilter) {
-        return false;
-      }
-      if (!normalizedSearch) return true;
-      const haystack = [
-        row.parent_email,
-        row.parent_name,
-        row.list_slug,
-        row.list_title,
-        row.gift_title,
-        row.guest_name,
-        row.stripe_payment_intent_id,
-        row.stripe_charge_id,
-        row.description,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(normalizedSearch);
-    });
-  }, [data, selectedClientId, effectiveListId, bucketFilter, normalizedSearch]);
+  }, [data, listParentById, selectedClientId, effectiveListId, normalizedSearch]);
 
   const unreadNotificationsCount = useMemo(
     () => (data?.notifications ?? []).filter((n) => !n.acknowledged_at).length,
@@ -902,7 +655,8 @@ export function AdminBackofficeClient() {
     selectedClientId !== "all" ||
     effectiveListId !== "all" ||
     adminSearch.trim().length > 0 ||
-    bucketFilter !== "all" ||
+    saleTypeFilter !== "all" ||
+    saleStatusFilter !== "all" ||
     notifRoleFilter !== "all" ||
     notifStatusFilter !== "all" ||
     notifEventFilter !== "all";
@@ -911,7 +665,8 @@ export function AdminBackofficeClient() {
     setSelectedClientId("all");
     setSelectedListId("all");
     setAdminSearch("");
-    setBucketFilter("all");
+    setSaleTypeFilter("all");
+    setSaleStatusFilter("all");
     setNotifRoleFilter("all");
     setNotifStatusFilter("all");
     setNotifEventFilter("all");
@@ -922,8 +677,10 @@ export function AdminBackofficeClient() {
     acknowledgeAll?: boolean;
   }) => {
     if (!accessToken) return;
-    const key = opts.acknowledgeAll ? "__all__" : opts.notificationId || "";
-    setNotifBusyId(key);
+    setNotifBusyId(
+      opts.acknowledgeAll ? "__all__" : opts.notificationId ?? null
+    );
+    setActionBanner(null);
     try {
       const res = await fetch("/api/admin/notifications/acknowledge", {
         method: "POST",
@@ -933,26 +690,25 @@ export function AdminBackofficeClient() {
         },
         body: JSON.stringify(opts),
       });
-      if (res.ok) {
-        const nowIso = new Date().toISOString();
-        setData((prev) =>
-          prev
-            ? {
-                ...prev,
-                notifications: prev.notifications.map((n) =>
-                  opts.acknowledgeAll || n.id === opts.notificationId
-                    ? { ...n, acknowledged_at: n.acknowledged_at ?? nowIso }
-                    : n
-                ),
-              }
-            : prev
-        );
-      } else {
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+      };
+      if (res.status === 403 && json.code === "PASSCODE_REQUIRED") {
+        writeStoredPasscode("");
+        setHasPasscodeUnlocked(false);
+        setAuthState("passcode_required");
+        return;
+      }
+      if (!res.ok || !json.ok) {
         setActionBanner({
           type: "error",
-          text: "Impossible de marquer la notification comme lue.",
+          text: json.error || "Impossible d'acquitter la notification.",
         });
+        return;
       }
+      await loadOverview(false);
     } catch {
       setActionBanner({
         type: "error",
@@ -1022,155 +778,7 @@ export function AdminBackofficeClient() {
     setAuthState("passcode_required");
   };
 
-  const handleCopyText = async (key: string, text: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => {
-        setCopiedKey((curr) => (curr === key ? null : curr));
-      }, 2200);
-    } catch {
-      setActionBanner({
-        type: "error",
-        text: "Copie impossible automatiquement dans ce navigateur.",
-      });
-    }
-  };
-
-  const openMarkOrderedForm = (row: AdminQueueRow) => {
-    const defaultMerchant =
-      row.approved_merchant ||
-      row.proposal_json?.recommendedMerchant ||
-      row.gift_merchant ||
-      "";
-    const defaultPriceCents =
-      row.approved_price_cents ??
-      (row.proposal_json?.recommendedPriceEuros
-        ? Math.round(row.proposal_json.recommendedPriceEuros * 100)
-        : row.gift_price_cents);
-
-    setMarkForms((prev) => ({
-      ...prev,
-      [row.gift_id]: prev[row.gift_id] ?? {
-        merchant: defaultMerchant,
-        costEuros: (defaultPriceCents / 100).toFixed(2),
-        reference: "",
-        trackingUrl: "",
-        notes: "",
-        submitting: false,
-        error: null,
-      },
-    }));
-    setOpenMarkFormGiftId((curr) => (curr === row.gift_id ? null : row.gift_id));
-  };
-
-  const updateMarkForm = (giftId: string, patch: Partial<MarkOrderFormState>) => {
-    setMarkForms((prev) => ({
-      ...prev,
-      [giftId]: {
-        ...(prev[giftId] ?? {
-          merchant: "",
-          costEuros: "",
-          reference: "",
-          trackingUrl: "",
-          notes: "",
-          submitting: false,
-          error: null,
-        }),
-        ...patch,
-      },
-    }));
-  };
-
-  const submitMarkOrdered = async (row: AdminQueueRow) => {
-    if (!accessToken) return;
-    const form = markForms[row.gift_id];
-    if (!form) return;
-
-    const normalizedCost = Number(form.costEuros.replace(",", "."));
-    if (!form.merchant.trim()) {
-      updateMarkForm(row.gift_id, {
-        error: "Veuillez indiquer le marchand utilisé.",
-      });
-      return;
-    }
-    if (!Number.isFinite(normalizedCost) || normalizedCost <= 0) {
-      updateMarkForm(row.gift_id, {
-        error: "Veuillez saisir un coût réel valide (> 0 €).",
-      });
-      return;
-    }
-    if (!form.reference.trim()) {
-      updateMarkForm(row.gift_id, {
-        error: "Veuillez saisir le numéro de commande marchand.",
-      });
-      return;
-    }
-
-    updateMarkForm(row.gift_id, { submitting: true, error: null });
-    setActionBanner(null);
-
-    try {
-      const res = await fetch("/api/admin/orders/mark-ordered", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...buildAdminHeaders(accessToken),
-        },
-        body: JSON.stringify({
-          giftId: row.gift_id,
-          orderMerchant: form.merchant.trim(),
-          actualCostEuros: normalizedCost,
-          orderReference: form.reference.trim(),
-          orderTrackingUrl: form.trackingUrl.trim() || null,
-          notes: form.notes.trim() || null,
-        }),
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        code?: string;
-        error?: string;
-        result?: {
-          duplicate?: boolean;
-          savings_transferred_cents?: number;
-        };
-      };
-
-      if (res.status === 403 && json.code === "PASSCODE_REQUIRED") {
-        writeStoredPasscode("");
-        setHasPasscodeUnlocked(false);
-        setAuthState("passcode_required");
-        return;
-      }
-
-      if (!res.ok || !json.ok) {
-        updateMarkForm(row.gift_id, {
-          submitting: false,
-          error: json.error || "Impossible d'enregistrer la commande.",
-        });
-        return;
-      }
-
-      const savingsCents = Number(json.result?.savings_transferred_cents ?? 0);
-      setOpenMarkFormGiftId(null);
-      setActionBanner({
-        type: "success",
-        text:
-          savingsCents > 0
-            ? `Commande « ${row.gift_title} » enregistrée (${form.reference.trim()}) • +${formatCurrencyCents(savingsCents, "eur")} reversés en cagnotte bonus !`
-            : `Commande « ${row.gift_title} » enregistrée (${form.reference.trim()}).`,
-      });
-      await loadOverview(true);
-    } catch {
-      updateMarkForm(row.gift_id, {
-        submitting: false,
-        error: "Erreur réseau lors de l'enregistrement de la commande.",
-      });
-    }
-  };
-
-  const handleExportCsv = async (type: "ledger" | "reconciliation") => {
+  const handleExportCsv = async (type: "sales" | "clicks") => {
     if (!accessToken) return;
     setExportingType(type);
     setActionBanner(null);
@@ -1199,9 +807,9 @@ export function AdminBackofficeClient() {
       const a = document.createElement("a");
       a.href = url;
       a.download =
-        type === "reconciliation"
-          ? "cadeaubot-reconciliation-stripe.csv"
-          : "cadeaubot-grand-livre.csv";
+        type === "clicks"
+          ? "cadeaubot-affiliation-clicks.csv"
+          : "cadeaubot-digital-sales.csv";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1345,14 +953,7 @@ export function AdminBackofficeClient() {
     );
   }
 
-  const summary = data.summary;
-  const settlementCurrency =
-    summary?.settlement_currencies &&
-    !summary.settlement_currencies.includes(",")
-      ? summary.settlement_currencies
-      : "eur";
-  const diffCents = summary?.total_reconciliation_diff_cents ?? 0;
-  const isReconciled = diffCents === 0;
+  const { revenueSummary, affiliationSummary } = data;
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -1361,14 +962,14 @@ export function AdminBackofficeClient() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 shadow-xs">
             <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-            Back-Office Opérateur • {data.adminEmail}
+            Back-Office V2 • {data.adminEmail}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-            Conciergerie &amp; Comptabilité Stripe
+            Revenus Pass, Pourboires &amp; Affiliation
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Exécutez les achats validés par les parents et vérifiez la
-            réconciliation au centime près.
+            Suivez les ventes numériques Stripe (Pass Liste Magique &amp;
+            pourboires), les clics affiliés et l&apos;historique e-mail.
           </p>
         </div>
 
@@ -1450,113 +1051,75 @@ export function AdminBackofficeClient() {
         </div>
       )}
 
-      {/* 5 KPI Cards (devises EUR vs devise de règlement Stripe CHF/EUR correctement distinctes) */}
+      {/* 5 KPI Cards V2 */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">
-            Fonds cadeaux (solde dû)
+            Revenus Pass (6,90 €)
           </p>
           <p className="mt-1.5 text-2xl font-bold text-stone-900">
-            {formatCurrencyCents(summary?.total_gift_funds_balance_cents, "eur")}
+            {formatCurrencyCents(revenueSummary.passRevenueCents, "eur")}
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            {summary?.total_paid_contributions ?? 0} paiements •{" "}
-            {formatCurrencyCents(summary?.total_gift_funds_in_cents, "eur")}{" "}
-            collectés
+            {revenueSummary.passSalesCount} Pass • Conv.{" "}
+            {revenueSummary.conversionRatePct.toFixed(1)} % (
+            {revenueSummary.premiumListsCount}/{revenueSummary.totalListsCount}{" "}
+            listes)
           </p>
         </div>
 
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">
-            Revenus conciergerie nets
+            Pourboires invités
+          </p>
+          <p className="mt-1.5 text-2xl font-bold text-emerald-700">
+            {formatCurrencyCents(revenueSummary.tipRevenueCents, "eur")}
+          </p>
+          <p className="mt-1 text-xs text-stone-500">
+            {revenueSummary.tipSalesCount} pourboire
+            {revenueSummary.tipSalesCount > 1 ? "s" : ""} facultatif
+            {revenueSummary.tipSalesCount > 1 ? "s" : ""}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-stone-500">
+            Net Stripe encaissé
           </p>
           <p className="mt-1.5 text-2xl font-bold text-indigo-700">
-            {formatCurrencyCents(
-              summary?.total_platform_revenue_net_cents,
-              "eur"
-            )}
+            {formatCurrencyCents(revenueSummary.netSettledCents, "eur")}
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            Frais conciergerie 5 % + 0,50 € (plaf. 9 €)
+            Brut {formatCurrencyCents(revenueSummary.grossRevenueCents, "eur")}{" "}
+            • Frais{" "}
+            {formatCurrencyCents(revenueSummary.stripeFeesCents, "eur")}
           </p>
         </div>
 
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">
-            Frais Stripe cumulés
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-amber-700">
-            {formatCurrencyCents(
-              summary?.total_stripe_fees_net_cents,
-              settlementCurrency
-            )}
-          </p>
-          <p className="mt-1 text-xs text-stone-500">
-            Équiv. EUR réel :{" "}
-            {formatCurrencyCents(summary?.total_stripe_fee_eur_equiv_cents, "eur")}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-medium text-stone-500">
-            Solde net Stripe attendu
+            Clics affiliés (30j)
           </p>
           <p className="mt-1.5 text-2xl font-bold text-stone-900">
-            {formatCurrencyCents(
-              summary?.total_expected_stripe_net_balance_cents,
-              settlementCurrency
-            )}
+            {affiliationSummary.clicks30d}
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            Encaissé EUR :{" "}
-            {formatCurrencyCents(summary?.total_gross_paid_cents, "eur")}
+            {affiliationSummary.clicks7d} sur 7j •{" "}
+            {affiliationSummary.totalClicks} au total
           </p>
         </div>
 
-        <div
-          className={cn(
-            "rounded-2xl border p-4 shadow-xs",
-            isReconciled
-              ? "border-emerald-200 bg-emerald-50/60"
-              : "border-rose-300 bg-rose-50"
-          )}
-        >
-          <p className="text-xs font-medium text-stone-600">
-            Écart de réconciliation
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-stone-500">
+            Taux de réservation
           </p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <p
-              className={cn(
-                "text-2xl font-bold",
-                isReconciled ? "text-emerald-700" : "text-rose-700"
-              )}
-            >
-              {formatCurrencyCents(diffCents, "eur")}
-            </p>
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                isReconciled
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-rose-200 text-rose-900"
-              )}
-            >
-              {isReconciled ? (
-                <>
-                  <CheckCircle2 className="h-3 w-3" />
-                  OK
-                </>
-              ) : (
-                "À vérifier"
-              )}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-stone-600">
-            Règlement {settlementCurrency.toUpperCase()} :{" "}
-            {formatCurrencyCents(
-              summary?.total_settlement_gross_cents,
-              settlementCurrency
-            )}
+          <p className="mt-1.5 text-2xl font-bold text-amber-700">
+            {affiliationSummary.reservationRatePct.toFixed(1)} %
+          </p>
+          <p className="mt-1 text-xs text-stone-500">
+            {affiliationSummary.takenGiftsCount}/
+            {affiliationSummary.totalGiftsCount} cadeaux (
+            {affiliationSummary.activeReservationsCount} en cours)
           </p>
         </div>
       </div>
@@ -1607,7 +1170,7 @@ export function AdminBackofficeClient() {
             </option>
             {visibleListOptions.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.title} (/{l.slug})
+                {l.title} (/{l.slug}){l.isPremium ? " ★" : ""}
               </option>
             ))}
           </select>
@@ -1630,7 +1193,7 @@ export function AdminBackofficeClient() {
             type="text"
             value={adminSearch}
             onChange={(e) => setAdminSearch(e.target.value)}
-            placeholder="Rechercher cadeau, marchand, client, réf., pi_..."
+            placeholder="Rechercher liste, marchand, client, pi_..."
             className="w-full rounded-full border border-stone-300 bg-white py-1.5 pr-3 pl-8 text-xs text-stone-900 focus:border-stone-900 focus:outline-none lg:w-72"
           />
         </div>
@@ -1640,42 +1203,50 @@ export function AdminBackofficeClient() {
       <div className="mt-6 flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
         <button
           type="button"
-          onClick={() => setActiveTab("queue")}
+          onClick={() => setActiveTab("sales")}
           className={cn(
             "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition",
-            activeTab === "queue"
+            activeTab === "sales"
               ? "bg-stone-900 text-white shadow-xs"
               : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
           )}
         >
-          <ShoppingBag className="h-4 w-4" />
-          File « À commander »
-          {queueCounts.parent_approved > 0 && (
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-xs font-bold",
-                activeTab === "queue"
-                  ? "bg-amber-400 text-stone-950"
-                  : "bg-amber-100 text-amber-900"
-              )}
-            >
-              {queueCounts.parent_approved}
-            </span>
-          )}
+          <BarChart3 className="h-4 w-4" />
+          Revenus &amp; Pass
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-xs font-bold",
+              activeTab === "sales"
+                ? "bg-white/20 text-white"
+                : "bg-stone-100 text-stone-700"
+            )}
+          >
+            {filteredSales.length}
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab("accounting")}
+          onClick={() => setActiveTab("affiliation")}
           className={cn(
             "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition",
-            activeTab === "accounting"
+            activeTab === "affiliation"
               ? "bg-stone-900 text-white shadow-xs"
               : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
           )}
         >
-          <Calculator className="h-4 w-4" />
-          Comptabilité &amp; Réconciliation Stripe
+          <MousePointerClick className="h-4 w-4" />
+          Affiliation &amp; Clics
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-xs font-bold",
+              activeTab === "affiliation"
+                ? "bg-white/20 text-white"
+                : "bg-stone-100 text-stone-700"
+            )}
+          >
+            {filteredClicks.length}
+          </span>
         </button>
 
         <button
@@ -1710,795 +1281,198 @@ export function AdminBackofficeClient() {
         </button>
       </div>
 
-      {/* TAB 1: CONCIERGE QUEUE */}
-      {activeTab === "queue" && (
-        <div className="mt-6 space-y-6">
-          {/* Sub-filters */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                {
-                  id: "parent_approved",
-                  label: "À commander (validés)",
-                  count: queueCounts.parent_approved,
-                },
-                {
-                  id: "proposal_ready",
-                  label: "Attente validation parent",
-                  count: queueCounts.proposal_ready,
-                },
-                {
-                  id: "funded_uncompared",
-                  label: "Financés sans comparaison",
-                  count: queueCounts.funded_uncompared,
-                },
-                {
-                  id: "ordered",
-                  label: "Commandés",
-                  count: queueCounts.ordered,
-                },
-                {
-                  id: "all",
-                  label: "Toutes les demandes",
-                  count: queueCounts.all,
-                },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setQueueFilter(pill.id)}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition",
-                  queueFilter === pill.id
-                    ? "border-stone-900 bg-stone-900 text-white"
-                    : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                )}
-              >
-                <span>{pill.label}</span>
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[11px]",
-                    queueFilter === pill.id
-                      ? "bg-white/20 text-white"
-                      : "bg-stone-100 text-stone-700"
-                  )}
-                >
-                  {pill.count}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* Funded gifts without concierge_orders row */}
-          {queueFilter === "funded_uncompared" && (
-            <div className="space-y-4">
-              {baseFilteredFundedWithoutOrder.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-sm text-stone-600">
-                  Aucun cadeau financé n&apos;est en attente de comparaison IA
-                  pour ce filtre.
-                </div>
-              ) : (
-                baseFilteredFundedWithoutOrder.map((gift) => {
-                  const listMeta = unwrapListMeta(gift.lists);
-                  return (
-                    <div
-                      key={gift.id}
-                      className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-100">
-                          <SafeGiftImage
-                            src={gift.image_url || ""}
-                            alt={gift.title}
-                            fill
-                            className="object-cover"
-                          />
-                        </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                              100 % financé • Comparaison IA non lancée
-                            </span>
-                            <span className="text-xs text-stone-500">
-                              Statut : {gift.status}
-                            </span>
-                          </div>
-                          <h3 className="mt-1 text-base font-bold text-stone-900">
-                            {gift.title}
-                          </h3>
-                          <p className="text-xs text-stone-600">
-                            Cagnotte :{" "}
-                            {formatCurrencyCents(gift.funded_cents, "eur")} /{" "}
-                            {formatCurrencyCents(gift.price_cents, "eur")} •
-                            Marchand initial : {gift.merchant}
-                          </p>
-                          {listMeta && (
-                            <Link
-                              href={`/liste/${listMeta.slug}`}
-                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
-                            >
-                              Liste : {listMeta.title} (/{listMeta.slug})
-                              <ArrowUpRight className="h-3 w-3" />
-                            </Link>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {gift.external_url && (
-                          <a
-                            href={gift.external_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                          >
-                            Lien produit
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {/* Concierge orders cards */}
-          {queueFilter !== "funded_uncompared" && (
-            <div className="space-y-4">
-              {filteredQueue.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-10 text-center">
-                  <PackageCheck className="mx-auto h-8 w-8 text-stone-400" />
-                  <p className="mt-3 text-sm font-semibold text-stone-800">
-                    Aucune commande dans cette vue
-                  </p>
-                  <p className="mt-1 text-xs text-stone-500">
-                    {queueFilter === "parent_approved" &&
-                    queueCounts.proposal_ready > 0
-                      ? `${queueCounts.proposal_ready} proposition(s) attendent la validation d'un parent.`
-                      : "Ajustez les filtres client/liste ou changez de statut ci-dessus."}
-                  </p>
-                </div>
-              ) : (
-                filteredQueue.map((row) => {
-                  const badge = WORKFLOW_BADGES[row.workflow_status];
-                  const isCardOrder = isDigitalGiftCardOrder(row.proposal_json);
-                  const address = buildResolvedAddress(row);
-                  const chosenMerchant =
-                    row.order_merchant ||
-                    row.approved_merchant ||
-                    row.proposal_json?.recommendedMerchant ||
-                    row.gift_merchant;
-                  const chosenPriceCents =
-                    row.order_actual_cost_cents ??
-                    row.approved_price_cents ??
-                    (row.proposal_json?.recommendedPriceEuros
-                      ? Math.round(row.proposal_json.recommendedPriceEuros * 100)
-                      : row.gift_price_cents);
-                  const chosenUrl =
-                    row.approved_url ||
-                    row.proposal_json?.recommendedUrl ||
-                    row.gift_external_url;
-                  const isFormOpen = openMarkFormGiftId === row.gift_id;
-                  const form = markForms[row.gift_id];
-                  const parsedFormCost = form
-                    ? Number(form.costEuros.replace(",", "."))
-                    : NaN;
-                  const previewSavingsCents =
-                    Number.isFinite(parsedFormCost) && parsedFormCost > 0
-                      ? Math.max(
-                          0,
-                          row.gift_funded_cents -
-                            Math.round(parsedFormCost * 100)
-                        )
-                      : 0;
-
-                  return (
-                    <div
-                      key={row.order_id}
-                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
-                    >
-                      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-                        {/* Left: Gift + List + Merchant */}
-                        <div className="flex flex-1 items-start gap-4">
-                          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-stone-100">
-                            <SafeGiftImage
-                              src={row.gift_image_url || ""}
-                              alt={row.gift_title}
-                              fill
-                              className="object-cover"
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={cn(
-                                  "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                                  badge.className
-                                )}
-                              >
-                                {badge.label}
-                              </span>
-                              {isCardOrder && (
-                                <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
-                                  Carte-cadeau digitale
-                                </span>
-                              )}
-                              <span className="text-xs text-stone-500">
-                                Client :{" "}
-                                <strong className="text-stone-700">
-                                  {row.parent_name || row.parent_email || "Parent"}
-                                </strong>
-                              </span>
-                              <span className="text-xs text-stone-400">
-                                • {formatDateTimeFr(row.updated_at)}
-                              </span>
-                            </div>
-
-                            <h3 className="mt-1.5 text-lg font-bold text-stone-900">
-                              {row.gift_title}
-                            </h3>
-
-                            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-600">
-                              <span>
-                                Budget cagnotte :{" "}
-                                <strong className="text-stone-900">
-                                  {formatCurrencyCents(
-                                    row.gift_funded_cents,
-                                    "eur"
-                                  )}
-                                </strong>{" "}
-                                /{" "}
-                                {formatCurrencyCents(row.gift_price_cents, "eur")}
-                              </span>
-                              <span>
-                                Marchand sélectionné :{" "}
-                                <strong className="text-stone-900">
-                                  {chosenMerchant}
-                                </strong>{" "}
-                                ({formatCurrencyCents(chosenPriceCents, "eur")})
-                              </span>
-                              {row.gift_shipping_included_cents > 0 && (
-                                <span>
-                                  Marge port incluse :{" "}
-                                  {formatCurrencyCents(
-                                    row.gift_shipping_included_cents,
-                                    "eur"
-                                  )}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                              <Link
-                                href={`/liste/${row.list_slug}`}
-                                className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline"
-                              >
-                                Liste « {row.list_title} »
-                                <ArrowUpRight className="h-3.5 w-3.5" />
-                              </Link>
-                              {row.event_date && (
-                                <span className="text-stone-500">
-                                  Événement : {formatDateFr(row.event_date)}
-                                </span>
-                              )}
-                              {chosenUrl && (
-                                <a
-                                  href={chosenUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 font-semibold text-stone-800 hover:bg-stone-200"
-                                >
-                                  Ouvrir chez {chosenMerchant}
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              )}
-                            </div>
-
-                            {row.approved_at && (
-                              <p className="mt-2 inline-flex items-center gap-1 text-xs text-emerald-700">
-                                <Clock className="h-3.5 w-3.5" />
-                                Validé par le parent le{" "}
-                                {formatDateTimeFr(row.approved_at)}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Right: Shipping address OR digital gift card email + CTA */}
-                        <div className="w-full rounded-xl border border-stone-200 bg-stone-50/70 p-4 lg:w-88">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700">
-                              {isCardOrder ? (
-                                <Mail className="h-3.5 w-3.5 text-indigo-600" />
-                              ) : (
-                                <Truck className="h-3.5 w-3.5 text-stone-500" />
-                              )}
-                              {isCardOrder
-                                ? "Destinataire e-carte cadeau (e-mail parent)"
-                                : "Adresse de livraison"}
-                            </span>
-                            {isCardOrder
-                              ? row.parent_email && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleCopyText(
-                                        row.order_id,
-                                        row.parent_email || ""
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                                  >
-                                    {copiedKey === row.order_id ? (
-                                      <>
-                                        <Check className="h-3 w-3 text-emerald-600" />
-                                        Copié ✓
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="h-3 w-3" />
-                                        Copier l&apos;e-mail
-                                      </>
-                                    )}
-                                  </button>
-                                )
-                              : address.clipboardText && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleCopyText(
-                                        row.order_id,
-                                        address.clipboardText
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                                  >
-                                    {copiedKey === row.order_id ? (
-                                      <>
-                                        <Check className="h-3 w-3 text-emerald-600" />
-                                        Copié ✓
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="h-3 w-3" />
-                                        Copier l&apos;adresse
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-                          </div>
-
-                          {isCardOrder ? (
-                            <div className="mt-2 space-y-0.5 text-xs text-stone-700">
-                              <p className="font-semibold text-stone-900">
-                                {row.parent_email || "E-mail parent inconnu"}
-                              </p>
-                              {row.parent_name && <p>{row.parent_name}</p>}
-                              {row.notes && (
-                                <p className="mt-1 text-[11px] text-stone-500">
-                                  {row.notes}
-                                </p>
-                              )}
-                            </div>
-                          ) : address.hasAddress ? (
-                            <div className="mt-2 space-y-0.5 text-xs text-stone-700">
-                              {address.fullName && (
-                                <p className="font-semibold text-stone-900">
-                                  {address.fullName}
-                                </p>
-                              )}
-                              <p>{address.street}</p>
-                              <p>
-                                {address.postalCode} {address.city}
-                              </p>
-                              <p>{address.country}</p>
-                              {address.phone && <p>Tél : {address.phone}</p>}
-                            </div>
-                          ) : (
-                            <p className="mt-2 text-xs text-amber-800">
-                              Adresse incomplète sur la liste ou le profil
-                              parent ({row.parent_email || "e-mail inconnu"}).
-                            </p>
-                          )}
-
-                          {row.workflow_status === "parent_approved" && (
-                            <button
-                              type="button"
-                              onClick={() => openMarkOrderedForm(row)}
-                              className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800"
-                            >
-                              <PackageCheck className="h-4 w-4" />
-                              {isFormOpen
-                                ? "Masquer le formulaire"
-                                : "Marquer commandé"}
-                            </button>
-                          )}
-
-                          {row.workflow_status === "ordered" && (
-                            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900">
-                              <p className="font-semibold">
-                                Commandé chez {row.order_merchant} • Réf.{" "}
-                                {row.order_reference}
-                              </p>
-                              <p className="mt-0.5">
-                                Payé :{" "}
-                                {formatCurrencyCents(
-                                  row.order_actual_cost_cents,
-                                  "eur"
-                                )}{" "}
-                                • Le {formatDateTimeFr(row.ordered_at)}
-                              </p>
-                              {row.savings_transferred_cents > 0 && (
-                                <p className="mt-0.5 font-semibold text-emerald-700">
-                                  Économie reversée à la cagnotte : +
-                                  {formatCurrencyCents(
-                                    row.savings_transferred_cents,
-                                    "eur"
-                                  )}
-                                </p>
-                              )}
-                              {row.order_tracking_url && (
-                                <a
-                                  href={row.order_tracking_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
-                                >
-                                  Suivi colis
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Inline "Marquer commandé" form */}
-                      {isFormOpen &&
-                        form &&
-                        row.workflow_status === "parent_approved" && (
-                          <div className="mt-5 rounded-xl border border-stone-200 bg-stone-50 p-4">
-                            <h4 className="text-sm font-bold text-stone-900">
-                              Enregistrer l&apos;achat marchand effectué
-                            </h4>
-                            <p className="mt-0.5 text-xs text-stone-600">
-                              Cette action passe le cadeau en statut « Commandé
-                              », reverse le reliquat éventuel dans la cagnotte
-                              bonus du parent et lui envoie l&apos;e-mail de
-                              confirmation (avec référence et notes ci-dessous).
-                            </p>
-
-                            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                              <div>
-                                <label className="block text-xs font-semibold text-stone-700">
-                                  Marchand final *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={form.merchant}
-                                  onChange={(e) =>
-                                    updateMarkForm(row.gift_id, {
-                                      merchant: e.target.value,
-                                    })
-                                  }
-                                  placeholder="Ex: Fnac, Amazon.fr"
-                                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-900 focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-semibold text-stone-700">
-                                  Coût réel payé (€ TTC port inclus) *
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  value={form.costEuros}
-                                  onChange={(e) =>
-                                    updateMarkForm(row.gift_id, {
-                                      costEuros: e.target.value,
-                                    })
-                                  }
-                                  placeholder="44.90"
-                                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-900 focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-semibold text-stone-700">
-                                  N° de commande marchand *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={form.reference}
-                                  onChange={(e) =>
-                                    updateMarkForm(row.gift_id, {
-                                      reference: e.target.value,
-                                    })
-                                  }
-                                  placeholder="Ex: AMZ-408-1234567"
-                                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-900 focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-semibold text-stone-700">
-                                  Lien de suivi (optionnel)
-                                </label>
-                                <input
-                                  type="url"
-                                  value={form.trackingUrl}
-                                  onChange={(e) =>
-                                    updateMarkForm(row.gift_id, {
-                                      trackingUrl: e.target.value,
-                                    })
-                                  }
-                                  placeholder="https://..."
-                                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-900 focus:outline-none"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="mt-3">
-                              <label className="block text-xs font-semibold text-stone-700">
-                                Informations pour le parent / note commande (optionnel)
-                              </label>
-                              <input
-                                type="text"
-                                value={form.notes}
-                                onChange={(e) =>
-                                  updateMarkForm(row.gift_id, {
-                                    notes: e.target.value,
-                                  })
-                                }
-                                placeholder="Ex: Code e-carte XXXX-YYYY ou emballage cadeau offert"
-                                className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-900 focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="text-xs">
-                                {Number.isFinite(parsedFormCost) &&
-                                Math.round(parsedFormCost * 100) >
-                                  row.gift_funded_cents ? (
-                                  <span className="font-semibold text-amber-800">
-                                    Attention : coût saisi supérieur au budget
-                                    cagnotte (
-                                    {formatCurrencyCents(
-                                      row.gift_funded_cents,
-                                      "eur"
-                                    )}
-                                    ).
-                                  </span>
-                                ) : (
-                                  <span className="text-stone-700">
-                                    Reliquat automatiquement transféré en
-                                    cagnotte bonus :{" "}
-                                    <strong className="text-emerald-700">
-                                      +
-                                      {formatCurrencyCents(
-                                        previewSavingsCents,
-                                        "eur"
-                                      )}
-                                    </strong>
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setOpenMarkFormGiftId(null)}
-                                  className="rounded-full border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                                >
-                                  Annuler
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={form.submitting}
-                                  onClick={() => void submitMarkOrdered(row)}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
-                                >
-                                  <CheckCircle2 className="h-4 w-4" />
-                                  {form.submitting
-                                    ? "Enregistrement..."
-                                    : "Confirmer la commande"}
-                                </button>
-                              </div>
-                            </div>
-
-                            {form.error && (
-                              <p className="mt-2 text-xs font-semibold text-rose-700">
-                                {form.error}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: ACCOUNTING & STRIPE RECONCILIATION */}
-      {activeTab === "accounting" && (
-        <div className="mt-6 space-y-8">
-          {/* Export bar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-bold text-stone-900">
-                Exports comptables (CSV Excel FR • séparateur ;)
-              </h2>
-              <p className="text-xs text-stone-500">
-                Encodage UTF-8 BOM compatible directement avec Microsoft Excel.
-              </p>
-            </div>
+      {/* TAB 1: DIGITAL SALES (PASS & TIPS) */}
+      {activeTab === "sales" && (
+        <div className="mt-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={exportingType !== null}
-                onClick={() => void handleExportCsv("reconciliation")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
+              <select
+                aria-label="Filtrer par type de vente"
+                value={saleTypeFilter}
+                onChange={(e) =>
+                  setSaleTypeFilter(e.target.value as SaleTypeFilter)
+                }
+                className="rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-800 focus:border-stone-900 focus:outline-none"
               >
-                <Download className="h-3.5 w-3.5" />
-                {exportingType === "reconciliation"
-                  ? "Export..."
-                  : "Export CSV Réconciliation"}
-              </button>
-              <button
-                type="button"
-                disabled={exportingType !== null}
-                onClick={() => void handleExportCsv("ledger")}
-                className="inline-flex items-center gap-1.5 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-60"
+                <option value="all">Tous les types</option>
+                <option value="list_pass">Pass Liste Magique (6,90 €)</option>
+                <option value="guest_tip">Pourboires invités</option>
+              </select>
+
+              <select
+                aria-label="Filtrer par statut de paiement"
+                value={saleStatusFilter}
+                onChange={(e) =>
+                  setSaleStatusFilter(e.target.value as SaleStatusFilter)
+                }
+                className="rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-800 focus:border-stone-900 focus:outline-none"
               >
-                <Download className="h-3.5 w-3.5" />
-                {exportingType === "ledger"
-                  ? "Export..."
-                  : "Export CSV Grand Livre"}
-              </button>
+                <option value="all">Tous les statuts</option>
+                <option value="paid">Payé</option>
+                <option value="refunded">Remboursé</option>
+                <option value="disputed">Litige</option>
+              </select>
+
+              {(revenueSummary.refundedCount > 0 ||
+                revenueSummary.disputedCount > 0) && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+                  {revenueSummary.refundedCount} remboursement(s) •{" "}
+                  {revenueSummary.disputedCount} litige(s)
+                </span>
+              )}
             </div>
+
+            <button
+              type="button"
+              disabled={exportingType === "sales"}
+              onClick={() => void handleExportCsv("sales")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exportingType === "sales"
+                ? "Export en cours..."
+                : "Exporter CSV (ventes)"}
+            </button>
           </div>
 
-          {/* Reconciliation table per list */}
           <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
-            <div className="border-b border-stone-200 px-5 py-4">
-              <h3 className="text-base font-bold text-stone-900">
-                Réconciliation par liste ({filteredReconciliation.length})
-              </h3>
-              <p className="text-xs text-stone-500">
-                Comparaison entre les écritures du grand livre interne et les
-                règlements Stripe réels.
-              </p>
-            </div>
-
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[880px] border-collapse text-left text-xs">
                 <thead className="bg-stone-50 text-stone-600">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Liste / Parent</th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Paiements
+                    <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 font-semibold">Produit</th>
+                    <th className="px-4 py-3 font-semibold">
+                      Liste / Client / Cadeau
                     </th>
                     <th className="px-4 py-3 text-right font-semibold">
-                      Brut encaissé
-                    </th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Solde cadeaux
-                    </th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Conciergerie
+                      Brut
                     </th>
                     <th className="px-4 py-3 text-right font-semibold">
                       Frais Stripe
                     </th>
                     <th className="px-4 py-3 text-right font-semibold">
-                      Net Stripe
+                      Net
                     </th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Écart EUR
-                    </th>
+                    <th className="px-4 py-3 font-semibold">Statut</th>
+                    <th className="px-4 py-3 font-semibold">Stripe</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 text-stone-800">
-                  {filteredReconciliation.length === 0 ? (
+                  {filteredSales.length === 0 ? (
                     <tr>
                       <td
                         colSpan={8}
                         className="px-4 py-8 text-center text-stone-500"
                       >
-                        Aucune activité Stripe pour ces filtres.
+                        Aucune vente numérique enregistrée pour ces critères.
                       </td>
                     </tr>
                   ) : (
-                    filteredReconciliation.map((rec) => {
-                      const rowDiffOk = rec.eur_reconciliation_diff_cents === 0;
-                      const recSettlementCurr =
-                        rec.settlement_currency || "eur";
+                    filteredSales.map((sale) => {
+                      const statusMeta = SALE_STATUS_BADGES[sale.status];
+                      const computedNet =
+                        sale.net_cents ??
+                        (sale.stripe_fee_cents !== null
+                          ? sale.amount_cents - sale.stripe_fee_cents
+                          : null);
                       return (
-                        <tr key={rec.list_id} className="hover:bg-stone-50/70">
-                          <td className="px-4 py-3">
-                            <Link
-                              href={`/liste/${rec.list_slug}`}
-                              className="font-semibold text-stone-900 hover:text-indigo-700 hover:underline"
-                            >
-                              {rec.list_title}
-                            </Link>
-                            <p className="text-[11px] text-stone-500">
-                              /{rec.list_slug} •{" "}
-                              {rec.parent_email || rec.parent_name || "Parent"}
-                            </p>
+                        <tr key={sale.id} className="hover:bg-stone-50/70">
+                          <td className="whitespace-nowrap px-4 py-3 text-stone-500">
+                            {formatDateTimeFr(sale.created_at)}
                           </td>
-                          <td className="px-4 py-3 text-right">
-                            {rec.paid_contributions_count}
-                            {rec.refunded_contributions_count > 0 && (
-                              <span className="ml-1 text-amber-700">
-                                ({rec.refunded_contributions_count} remb.)
+                          <td className="px-4 py-3">
+                            {sale.sale_type === "list_pass" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                                <Crown className="h-3 w-3" />
+                                Pass Liste Magique
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                                <HeartHandshake className="h-3 w-3" />
+                                Pourboire invité
                               </span>
                             )}
+                            {sale.waived_withdrawal_right && (
+                              <p className="mt-1 text-[10px] text-stone-400">
+                                Renoncement rétractation ✓
+                              </p>
+                            )}
                           </td>
-                          <td className="px-4 py-3 text-right font-medium">
+                          <td className="px-4 py-3">
+                            {sale.list_slug ? (
+                              <Link
+                                href={`/liste/${sale.list_slug}`}
+                                className="font-semibold text-stone-900 hover:text-indigo-700 hover:underline"
+                              >
+                                {sale.list_title || sale.list_slug}
+                              </Link>
+                            ) : (
+                              <span className="text-stone-400">—</span>
+                            )}
+                            {(sale.parent_name || sale.parent_email) && (
+                              <p className="text-[11px] text-stone-500">
+                                {[sale.parent_name, sale.parent_email]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </p>
+                            )}
+                            {sale.gift_title && (
+                              <p className="text-[11px] text-stone-500">
+                                Cadeau : {sale.gift_title}
+                              </p>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold text-stone-900">
                             {formatCurrencyCents(
-                              rec.gross_paid_cents,
-                              rec.charge_currency
+                              sale.amount_cents,
+                              sale.currency
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-emerald-700">
-                            {formatCurrencyCents(
-                              rec.gift_funds_balance_cents,
-                              "eur"
-                            )}
+                          <td className="whitespace-nowrap px-4 py-3 text-right text-stone-500">
+                            {sale.stripe_fee_cents !== null
+                              ? formatCurrencyCents(
+                                  sale.stripe_fee_cents,
+                                  sale.currency
+                                )
+                              : "—"}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-indigo-700">
-                            {formatCurrencyCents(
-                              rec.platform_revenue_net_cents,
-                              "eur"
-                            )}
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold text-emerald-700">
+                            {computedNet !== null
+                              ? formatCurrencyCents(computedNet, sale.currency)
+                              : "—"}
                           </td>
-                          <td className="px-4 py-3 text-right text-amber-800">
-                            {formatCurrencyCents(
-                              rec.stripe_fee_eur_equiv_cents,
-                              "eur"
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div>
-                              {formatCurrencyCents(
-                                rec.stripe_net_settled_cents,
-                                recSettlementCurr
-                              )}
-                            </div>
-                            {recSettlementCurr.toLowerCase() !== "eur" && (
-                              <div className="text-[10px] text-stone-400">
-                                Att.{" "}
-                                {formatCurrencyCents(
-                                  rec.expected_stripe_net_balance_cents,
-                                  recSettlementCurr
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3">
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold",
-                                rowDiffOk
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-rose-100 text-rose-800"
+                                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                                statusMeta.className
                               )}
                             >
-                              {formatCurrencyCents(
-                                rec.eur_reconciliation_diff_cents,
-                                "eur"
-                              )}
-                              {rowDiffOk && " ✓"}
+                              {statusMeta.label}
                             </span>
+                            {sale.refunded_at && (
+                              <p className="mt-0.5 text-[10px] text-stone-400">
+                                {formatDateTimeFr(sale.refunded_at)}
+                              </p>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            {sale.stripe_payment_intent_id ? (
+                              <a
+                                href={`${data.stripeDashboardBaseUrl}/payments/${sale.stripe_payment_intent_id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-[11px] text-indigo-700 hover:underline"
+                              >
+                                {sale.stripe_payment_intent_id.slice(0, 16)}…
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="font-mono text-[10px] text-stone-400">
+                                {sale.stripe_session_id.slice(0, 16)}…
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -2508,160 +1482,213 @@ export function AdminBackofficeClient() {
               </table>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Ledger table */}
-          <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
-            <div className="flex flex-col gap-3 border-b border-stone-200 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h3 className="text-base font-bold text-stone-900">
-                  Grand livre comptable ({filteredLedger.length} écritures
-                  affichées)
-                </h3>
-                <p className="text-xs text-stone-500">
-                  Jusqu&apos;aux 200 dernières écritures avec lien direct vers
-                  chaque paiement Stripe.
-                </p>
+      {/* TAB 2: AFFILIATION & OUTBOUND CLICKS */}
+      {activeTab === "affiliation" && (
+        <div className="mt-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-stone-600">
+              Suivi des clics sortants trackés via{" "}
+              <code className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px]">
+                /api/out
+              </code>{" "}
+              (top marchands &amp; réseaux d&apos;affiliation).
+            </p>
+            <button
+              type="button"
+              disabled={exportingType === "clicks"}
+              onClick={() => void handleExportCsv("clicks")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exportingType === "clicks"
+                ? "Export en cours..."
+                : "Exporter CSV (clics)"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Merchant breakdown */}
+            <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
+              <div className="flex items-center gap-2 border-b border-stone-200 px-5 py-3.5">
+                <Store className="h-4 w-4 text-stone-700" />
+                <h2 className="text-sm font-bold text-stone-900">
+                  Clics par marchand
+                </h2>
               </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                {(
-                  [
-                    { id: "all", label: "Tous" },
-                    { id: "gift_funds", label: "Fonds cadeaux" },
-                    { id: "platform_revenue", label: "Conciergerie" },
-                    { id: "payment_fees", label: "Frais Stripe" },
-                    { id: "disputes", label: "Litiges" },
-                  ] as const
-                ).map((bucket) => (
-                  <button
-                    key={bucket.id}
-                    type="button"
-                    onClick={() => setBucketFilter(bucket.id)}
-                    className={cn(
-                      "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
-                      bucketFilter === bucket.id
-                        ? "border-stone-900 bg-stone-900 text-white"
-                        : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                    )}
-                  >
-                    {bucket.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-stone-50 text-stone-600">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Date</th>
-                    <th className="px-4 py-3 font-semibold">Compartiment</th>
-                    <th className="px-4 py-3 font-semibold">Liste / Cadeau</th>
-                    <th className="px-4 py-3 font-semibold">
-                      Acteur / Description
+                    <th className="px-4 py-2.5 font-semibold">Marchand</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">7j</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      30j
                     </th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Montant
-                    </th>
-                    <th className="px-4 py-3 font-semibold">
-                      Référence Stripe
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      Total
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 text-stone-800">
-                  {filteredLedger.length === 0 ? (
+                <tbody className="divide-y divide-stone-100">
+                  {data.merchantBreakdown.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
-                        className="px-4 py-8 text-center text-stone-500"
+                        colSpan={4}
+                        className="px-4 py-6 text-center text-stone-500"
                       >
-                        Aucune écriture ne correspond aux filtres actuels.
+                        Aucun clic marchand enregistré.
                       </td>
                     </tr>
                   ) : (
-                    filteredLedger.map((entry) => {
-                      const bucketMeta = BUCKET_LABELS[entry.account_bucket];
-                      return (
-                        <tr key={entry.id} className="hover:bg-stone-50/70">
-                          <td className="whitespace-nowrap px-4 py-3 text-stone-500">
-                            {formatDateTimeFr(entry.created_at)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={cn(
-                                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-                                bucketMeta.className
-                              )}
+                    data.merchantBreakdown.map((row) => (
+                      <tr key={row.merchant} className="hover:bg-stone-50/70">
+                        <td className="px-4 py-2.5 font-semibold text-stone-900">
+                          {row.merchant}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-stone-600">
+                          {row.clicks7d}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-stone-600">
+                          {row.clicks30d}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-stone-900">
+                          {row.total}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Network breakdown */}
+            <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
+              <div className="flex items-center gap-2 border-b border-stone-200 px-5 py-3.5">
+                <MousePointerClick className="h-4 w-4 text-stone-700" />
+                <h2 className="text-sm font-bold text-stone-900">
+                  Clics par réseau d&apos;affiliation
+                </h2>
+              </div>
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-stone-50 text-stone-600">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Réseau</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">7j</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      30j
+                    </th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      Total
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {data.networkBreakdown.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-6 text-center text-stone-500"
+                      >
+                        Aucun réseau enregistré.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.networkBreakdown.map((row) => (
+                      <tr key={row.network} className="hover:bg-stone-50/70">
+                        <td className="px-4 py-2.5 font-mono text-xs font-semibold text-stone-900">
+                          {row.network}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-stone-600">
+                          {row.clicks7d}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-stone-600">
+                          {row.clicks30d}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-stone-900">
+                          {row.total}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Recent outbound clicks table */}
+          <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
+            <div className="border-b border-stone-200 px-5 py-3.5">
+              <h2 className="text-sm font-bold text-stone-900">
+                Derniers clics sortants ({filteredClicks.length})
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+                <thead className="bg-stone-50 text-stone-600">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 font-semibold">Marchand</th>
+                    <th className="px-4 py-3 font-semibold">Réseau</th>
+                    <th className="px-4 py-3 font-semibold">Liste / Cadeau</th>
+                    <th className="px-4 py-3 font-semibold">Destination</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-stone-800">
+                  {filteredClicks.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-4 py-8 text-center text-stone-500"
+                      >
+                        Aucun clic sortant ne correspond aux filtres.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredClicks.map((click) => (
+                      <tr key={click.id} className="hover:bg-stone-50/70">
+                        <td className="whitespace-nowrap px-4 py-3 text-stone-500">
+                          {formatDateTimeFr(click.created_at)}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-stone-900">
+                          {click.merchant}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-stone-700">
+                            {click.affiliate_network}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {click.list_slug ? (
+                            <Link
+                              href={`/liste/${click.list_slug}`}
+                              className="font-semibold text-stone-900 hover:text-indigo-700 hover:underline"
                             >
-                              {bucketMeta.label}
-                            </span>
-                            <div className="mt-0.5 text-[10px] text-stone-400">
-                              {entry.entry_type}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            {entry.list_slug ? (
-                              <Link
-                                href={`/liste/${entry.list_slug}`}
-                                className="font-semibold text-stone-900 hover:text-indigo-700 hover:underline"
-                              >
-                                {entry.list_title || entry.list_slug}
-                              </Link>
-                            ) : (
-                              <span className="text-stone-400">—</span>
-                            )}
-                            {entry.gift_title && (
-                              <p className="text-[11px] text-stone-500">
-                                {entry.gift_title}
-                              </p>
-                            )}
-                          </td>
-                          <td className="max-w-xs px-4 py-3">
-                            <p className="truncate font-medium text-stone-800">
-                              {entry.description}
+                              {click.list_title || click.list_slug}
+                            </Link>
+                          ) : (
+                            <span className="text-stone-400">—</span>
+                          )}
+                          {click.gift_title && (
+                            <p className="text-[11px] text-stone-500">
+                              {click.gift_title}
                             </p>
-                            <p className="truncate text-[11px] text-stone-500">
-                              {[
-                                entry.guest_name &&
-                                  `Invité : ${entry.guest_name}`,
-                                entry.parent_email,
-                              ]
-                                .filter(Boolean)
-                                .join(" • ") || "—"}
-                            </p>
-                          </td>
-                          <td
-                            className={cn(
-                              "whitespace-nowrap px-4 py-3 text-right font-bold",
-                              entry.amount_cents < 0
-                                ? "text-rose-700"
-                                : "text-emerald-700"
-                            )}
+                          )}
+                        </td>
+                        <td className="max-w-sm px-4 py-3">
+                          <a
+                            href={click.target_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex max-w-full items-center gap-1 truncate text-indigo-700 hover:underline"
                           >
-                            {entry.amount_cents > 0 ? "+" : ""}
-                            {formatCurrencyCents(
-                              entry.amount_cents,
-                              entry.currency
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            {entry.stripe_payment_intent_id ? (
-                              <a
-                                href={`${data.stripeDashboardBaseUrl}/payments/${entry.stripe_payment_intent_id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-mono text-[11px] text-indigo-700 hover:underline"
-                              >
-                                {entry.stripe_payment_intent_id.slice(0, 18)}…
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : (
-                              <span className="text-stone-400">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
+                            <span className="truncate">{click.target_url}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
@@ -2676,19 +1703,23 @@ export function AdminBackofficeClient() {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-200 px-5 py-4">
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                Historique des notifications e-mail ({filteredNotifications.length}
+                Historique des notifications e-mail (
+                {filteredNotifications.length}
                 {(notifRoleFilter !== "all" ||
                   notifStatusFilter !== "all" ||
                   notifEventFilter !== "all" ||
                   selectedListId !== "all" ||
                   selectedClientId !== "all") &&
-                (data.notifications?.length ?? 0) !== filteredNotifications.length
+                (data.notifications?.length ?? 0) !==
+                  filteredNotifications.length
                   ? ` / ${data.notifications?.length ?? 0}`
                   : ""}
                 )
               </h2>
               <p className="text-xs text-stone-500">
-                100 derniers e-mails transactionnels envoyés aux parents (comparatif prêt, confirmation commande) et aux administrateurs (alerte « À commander »).
+                100 derniers e-mails transactionnels envoyés aux parents
+                (réservation proche, Pass activé, baisse de prix) et archives
+                V1.
               </p>
             </div>
 
@@ -2726,8 +1757,8 @@ export function AdminBackofficeClient() {
               className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 outline-none focus:border-stone-400"
             >
               <option value="all">Tous destinataires</option>
-              <option value="admin">Admin</option>
               <option value="parent">Parent</option>
+              <option value="admin">Admin</option>
             </select>
 
             <select
@@ -2741,8 +1772,12 @@ export function AdminBackofficeClient() {
               className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 outline-none focus:border-stone-400"
             >
               <option value="all">Tous statuts</option>
-              <option value="unread">Non lues ({unreadNotificationsCount})</option>
-              <option value="failed">En échec ({failedNotificationsCount})</option>
+              <option value="unread">
+                Non lues ({unreadNotificationsCount})
+              </option>
+              <option value="failed">
+                En échec ({failedNotificationsCount})
+              </option>
               <option value="sent">Envoyées</option>
             </select>
 
@@ -2750,25 +1785,28 @@ export function AdminBackofficeClient() {
               aria-label="Filtrer par type d'événement"
               value={notifEventFilter}
               onChange={(e) =>
-                setNotifEventFilter(
-                  e.target.value as
-                    | "all"
-                    | "parent_proposal_ready"
-                    | "admin_order_ready"
-                    | "parent_order_placed"
-                )
+                setNotifEventFilter(e.target.value as NotifEventFilter)
               }
               className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 outline-none focus:border-stone-400"
             >
               <option value="all">Tous événements</option>
+              <option value="parent_gift_reserved">
+                Cadeau réservé (V2 parent)
+              </option>
+              <option value="parent_pass_activated">
+                Pass Liste Magique activé (V2 parent)
+              </option>
+              <option value="parent_price_drop_alert">
+                Alerte baisse de prix (V2 parent)
+              </option>
               <option value="parent_proposal_ready">
-                Offre prête à valider (parent)
+                Offre prête à valider (archive V1)
               </option>
               <option value="admin_order_ready">
-                Alerte à commander (admin)
+                Alerte à commander (archive V1)
               </option>
               <option value="parent_order_placed">
-                Commande confirmée (parent)
+                Commande confirmée (archive V1)
               </option>
             </select>
 
@@ -2805,7 +1843,8 @@ export function AdminBackofficeClient() {
                       colSpan={6}
                       className="px-4 py-8 text-center text-stone-500"
                     >
-                      Aucune notification e-mail ne correspond aux filtres sélectionnés.
+                      Aucune notification e-mail ne correspond aux filtres
+                      sélectionnés.
                     </td>
                   </tr>
                 ) : (
@@ -2829,7 +1868,9 @@ export function AdminBackofficeClient() {
                               : "bg-emerald-100 text-emerald-900"
                           )}
                         >
-                          {notif.recipient_role === "admin" ? "Admin" : "Parent"}
+                          {notif.recipient_role === "admin"
+                            ? "Admin"
+                            : "Parent"}
                         </span>
                         <span className="font-medium text-stone-800">
                           {notif.recipient_email}

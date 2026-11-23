@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Bot,
+  Crown,
   Eye,
   Gift as GiftIcon,
   Loader2,
   Plus,
   Sparkles,
+  Tag,
   UserCog,
 } from "lucide-react";
 import { ParentListCard } from "@/components/ParentListCard";
@@ -32,13 +33,33 @@ import { formatEuro } from "@/lib/utils";
 function buildDemoParentList(): SupabaseParentList {
   const demo = DEMO_LISTS.demo;
   const gifts = demo.gifts.map((gift, index) => {
-    const fundedAmount = gift.fundedAmount ?? 0;
-    const isFunded = gift.price - fundedAmount <= 0.01;
-    const status = gift.agentPurchased
-      ? ("purchased" as const)
-      : isFunded
-        ? ("funded" as const)
-        : ("funding" as const);
+    const status: "available" | "reserved" | "purchased" =
+      gift.status === "reserved" || gift.status === "purchased"
+        ? gift.status
+        : "available";
+
+    const reservation =
+      status === "reserved"
+        ? {
+            id: `demo-res-${gift.id}`,
+            giftId: gift.id,
+            guestName: "Tonton Marc",
+            guestMessage: "En avant petit astronaute !",
+            selectedMerchant: gift.comparedOffers?.[0]?.merchant ?? gift.merchant,
+            status: "reserved" as const,
+            createdAtLabel: "Hier",
+          }
+        : status === "purchased"
+          ? {
+              id: `demo-res-${gift.id}`,
+              giftId: gift.id,
+              guestName: "Mamie Françoise",
+              guestMessage: "Joyeux anniversaire Léo ✨",
+              selectedMerchant: gift.comparedOffers?.[0]?.merchant ?? gift.merchant,
+              status: "purchased" as const,
+              createdAtLabel: "Il y a 2 jours",
+            }
+          : null;
 
     return {
       id: gift.id,
@@ -47,17 +68,21 @@ function buildDemoParentList(): SupabaseParentList {
       title: gift.title,
       category: gift.category,
       price: gift.price,
-      fundedAmount,
       merchant: gift.merchant,
       externalUrl: gift.externalUrl ?? null,
       imageUrl: gift.imageUrl,
       whyIdeal: gift.whyIdeal,
       status,
+      comparedOffers: gift.comparedOffers ?? [],
+      offersUpdatedAt: gift.offersUpdatedAt ?? null,
+      bestPriceEuros: gift.bestPriceEuros ?? null,
+      reservation,
     };
   });
 
-  const targetTotal = gifts.reduce((sum, g) => sum + g.price, 0);
-  const collectedTotal = gifts.reduce((sum, g) => sum + g.fundedAmount, 0);
+  const reservations = gifts
+    .map((g) => g.reservation)
+    .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   return {
     id: demo.id,
@@ -66,19 +91,14 @@ function buildDemoParentList(): SupabaseParentList {
     occasion: demo.occasion,
     eventDate: demo.eventDateLabel,
     status: "active",
+    isPremium: Boolean(demo.isPremium),
+    premiumUnlockedAt: null,
+    aiGenerationsUsed: 1,
+    externalPotUrl: demo.externalPotUrl ?? null,
+    shareShippingOnReserve: Boolean(demo.shareShippingOnReserve),
     giftsCount: gifts.length,
-    targetTotal,
-    collectedTotal,
-    bonusSavings: 0,
     gifts,
-    contributions: demo.contributions.map((c) => ({
-      id: c.id,
-      giftId: c.giftId,
-      guestName: c.guestName,
-      message: c.message,
-      amount: c.amount,
-      createdAtLabel: c.createdAtLabel,
-    })),
+    reservations,
     agentLogs: DEMO_AGENT_LOGS,
   };
 }
@@ -136,11 +156,11 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const checkoutStatus = params.get("checkout");
+    const passStatus = params.get("pass");
     const listParam = params.get("list")?.trim() || null;
     const giftParam = params.get("gift")?.trim() || null;
 
-    if (checkoutStatus !== "success" && checkoutStatus !== "cancelled") {
+    if (passStatus !== "success" && passStatus !== "cancelled") {
       if (!listParam && !giftParam) return;
       params.delete("list");
       params.delete("gift");
@@ -155,8 +175,7 @@ export default function DashboardPage() {
       };
     }
 
-    params.delete("checkout");
-    params.delete("scope");
+    params.delete("pass");
     params.delete("list");
     params.delete("gift");
     params.delete("session_id");
@@ -165,17 +184,17 @@ export default function DashboardPage() {
     window.history.replaceState({}, "", nextUrl);
 
     const frameId = window.requestAnimationFrame(() => {
-      if (giftParam) {
+      if (listParam || giftParam) {
         setDeepLink({ listId: listParam, giftId: giftParam });
       }
       setNotice(
-        checkoutStatus === "success"
-          ? "Paiement Stripe confirmé ✓ Mise à jour de la cagnotte et lancement du comparatif IA en cours..."
-          : "Paiement Stripe annulé : aucun montant n'a été débité."
+        passStatus === "success"
+          ? "Pass Liste Magique activé ✓ Le comparateur multi-marchands et la veille quotidienne 06h sont en cours de lancement."
+          : "Paiement du Pass Liste Magique annulé : aucun montant n'a été débité."
       );
     });
 
-    if (checkoutStatus !== "success") {
+    if (passStatus !== "success") {
       return () => {
         window.cancelAnimationFrame(frameId);
       };
@@ -213,7 +232,9 @@ export default function DashboardPage() {
         await refreshSupabaseData();
         setNotice(`Liste « ${draft.title} » publiée dans votre compte ✓`);
       } else {
-        setNotice("Impossible de synchroniser le brouillon avec Supabase pour le moment.");
+        setNotice(
+          "Impossible de synchroniser le brouillon avec Supabase pour le moment."
+        );
       }
     } finally {
       setSyncingDraftSlug(null);
@@ -227,7 +248,7 @@ export default function DashboardPage() {
     ? showDemoLists
     : !hasRealLists || showDemoLists;
 
-  // Agrégation des KPIs sur les listes actives (réelles ou démo)
+  // KPIs V2 : Réservations / Offerts, Économies IA repérées, Listes & Pass actifs
   const kpiMetrics = useMemo(() => {
     const sourceLists = hasRealLists
       ? supabaseLists
@@ -235,46 +256,49 @@ export default function DashboardPage() {
         ? [demoListState]
         : [];
     let totalGiftsCount = 0;
-    let fundedGiftsCount = 0;
+    let takenGiftsCount = 0;
     let purchasedGiftsCount = 0;
-    let readyForBotCount = 0;
-    let totalCollected = 0;
-    let totalTarget = 0;
-    let totalContributions = 0;
+    let comparedGiftsCount = 0;
+    let totalSavingsEuros = 0;
+    let premiumListsCount = 0;
 
     for (const list of sourceLists) {
-      totalCollected += list.collectedTotal;
-      totalTarget += list.targetTotal;
-      totalContributions += list.contributions.length;
+      if (list.isPremium) premiumListsCount += 1;
       for (const gift of list.gifts) {
         totalGiftsCount += 1;
-        const isFunded = gift.price - gift.fundedAmount <= 0.01;
-        const isPurchased = gift.status === "purchased";
-        if (isFunded) fundedGiftsCount += 1;
-        if (isPurchased) purchasedGiftsCount += 1;
-        if (isFunded && !isPurchased) readyForBotCount += 1;
+        if (gift.status === "reserved" || gift.status === "purchased") {
+          takenGiftsCount += 1;
+        }
+        if (gift.status === "purchased") {
+          purchasedGiftsCount += 1;
+        }
+        if (gift.offersUpdatedAt || gift.comparedOffers.length > 0) {
+          comparedGiftsCount += 1;
+        }
+        if (
+          typeof gift.bestPriceEuros === "number" &&
+          gift.bestPriceEuros > 0 &&
+          gift.bestPriceEuros < gift.price - 0.01
+        ) {
+          totalSavingsEuros += gift.price - gift.bestPriceEuros;
+        }
       }
     }
 
-    const giftsCompletionPct =
+    const completionPct =
       totalGiftsCount > 0
-        ? Math.round((fundedGiftsCount / totalGiftsCount) * 100)
-        : 0;
-    const moneyCompletionPct =
-      totalTarget > 0
-        ? Math.min(100, Math.round((totalCollected / totalTarget) * 100))
+        ? Math.round((takenGiftsCount / totalGiftsCount) * 100)
         : 0;
 
     return {
+      listsCount: sourceLists.length,
+      premiumListsCount,
       totalGiftsCount,
-      fundedGiftsCount,
+      takenGiftsCount,
       purchasedGiftsCount,
-      readyForBotCount,
-      totalCollected,
-      totalTarget,
-      totalContributions,
-      giftsCompletionPct,
-      moneyCompletionPct,
+      comparedGiftsCount,
+      totalSavingsEuros: Math.round(totalSavingsEuros * 100) / 100,
+      completionPct,
     };
   }, [hasRealLists, shouldDisplayDemo, supabaseLists, demoListState]);
 
@@ -299,8 +323,8 @@ export default function DashboardPage() {
             Bonjour {displayName}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Pilotez vos listes, suivez le nombre de cadeaux financés et déclenchez
-            les achats de votre Bot.
+            Pilotez vos listes anti-doublon, suivez les réservations de vos
+            proches et comparez les meilleurs prix par IA.
           </p>
         </div>
 
@@ -323,7 +347,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Bandeau KPI (Cadeaux financés en premier, Cagnotte globale, Activité Bot) */}
+      {/* Bandeau KPI V2 */}
       <section
         aria-label="Indicateurs clés du tableau de bord"
         className="grid gap-4 sm:grid-cols-3"
@@ -331,7 +355,7 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-forest/30 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-forest-ink">
-              Cadeaux financés
+              Réservations &amp; Offerts
             </span>
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-forest-soft text-forest">
               <GiftIcon className="h-4 w-4" />
@@ -339,21 +363,24 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="font-serif text-3xl font-bold tabular-nums text-ink">
-              {kpiMetrics.fundedGiftsCount} / {kpiMetrics.totalGiftsCount}
+              {kpiMetrics.takenGiftsCount} / {kpiMetrics.totalGiftsCount}
               <span className="ml-2 text-sm font-semibold text-muted">
-                cadeaux financés
+                cadeaux bloqués
               </span>
             </p>
             <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
               <div
                 className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
-                style={{ width: `${kpiMetrics.giftsCompletionPct}%` }}
+                style={{ width: `${kpiMetrics.completionPct}%` }}
               />
             </div>
             <p className="mt-2 text-xs text-muted">
-              {kpiMetrics.readyForBotCount > 0
-                ? `${kpiMetrics.readyForBotCount} cadeau(x) prêt(s) pour l'achat Bot`
-                : `${kpiMetrics.totalGiftsCount - kpiMetrics.fundedGiftsCount} cadeau(x) encore à financer`}
+              {kpiMetrics.purchasedGiftsCount} confirmé(s) offert(s) •{" "}
+              {Math.max(
+                0,
+                kpiMetrics.totalGiftsCount - kpiMetrics.takenGiftsCount
+              )}{" "}
+              encore disponible(s)
             </p>
           </div>
         </div>
@@ -361,26 +388,23 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-terracotta">
-              Progression globale
+              Économies IA repérées
             </span>
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-terracotta-soft text-terracotta">
-              <Sparkles className="h-4 w-4" />
+              <Tag className="h-4 w-4" />
             </span>
           </div>
           <div>
             <p className="font-serif text-3xl font-bold tabular-nums text-ink">
-              {formatEuro(kpiMetrics.totalCollected)}
-              <span className="ml-1.5 text-base font-medium text-muted">
-                / {formatEuro(kpiMetrics.totalTarget)}
-              </span>
+              {kpiMetrics.totalSavingsEuros > 0
+                ? `-${formatEuro(kpiMetrics.totalSavingsEuros)}`
+                : "0,00 €"}
             </p>
             <p className="mt-2 text-xs text-muted">
               <strong className="font-semibold text-ink">
-                {kpiMetrics.moneyCompletionPct} %
+                {kpiMetrics.comparedGiftsCount} / {kpiMetrics.totalGiftsCount}
               </strong>{" "}
-              du montant total • {kpiMetrics.totalContributions} participation
-              {kpiMetrics.totalContributions > 1 ? "s" : ""} reçue
-              {kpiMetrics.totalContributions > 1 ? "s" : ""}
+              cadeau(x) comparé(s) sur les marchands français
             </p>
           </div>
         </div>
@@ -388,26 +412,27 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">
-              Bot d&apos;achat IA
+              Pass Liste Magique
             </span>
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-cream text-forest">
-              <Bot className="h-4 w-4" />
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+              {kpiMetrics.premiumListsCount > 0 ? (
+                <Crown className="h-4 w-4" />
+              ) : (
+                <Sparkles className="h-4 w-4 text-forest" />
+              )}
             </span>
           </div>
           <div>
             <p className="font-serif text-3xl font-bold tabular-nums text-ink">
-              {kpiMetrics.purchasedGiftsCount}
+              {kpiMetrics.premiumListsCount} / {kpiMetrics.listsCount}
               <span className="ml-2 text-sm font-semibold text-muted">
-                achat{kpiMetrics.purchasedGiftsCount > 1 ? "s" : ""} exécuté
-                {kpiMetrics.purchasedGiftsCount > 1 ? "s" : ""}
+                liste(s) Premium
               </span>
             </p>
             <p className="mt-2 text-xs text-muted">
-              {Math.max(
-                0,
-                kpiMetrics.totalGiftsCount - kpiMetrics.purchasedGiftsCount
-              )}{" "}
-              cadeau(x) sous surveillance de prix &amp; disponibilité
+              {kpiMetrics.premiumListsCount > 0
+                ? "Veille prix 06h & comparateur illimité actifs"
+                : "Plan Gratuit actif (2 générations IA + 1 comparateur offert)"}
             </p>
           </div>
         </div>
@@ -426,7 +451,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Section Principale Pleine Largeur : Mes listes en cours */}
+      {/* Section Principale Pleine Largeur */}
       <section className="flex flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-serif text-2xl font-bold text-ink">
@@ -444,7 +469,6 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        {/* Listes réelles Supabase avec Grille/Carrousel, KPI & Suggestions IA */}
         {supabaseLists.map((sbList) => (
           <ParentListCard
             key={sbList.id}
@@ -479,16 +503,18 @@ export default function DashboardPage() {
                       {created.title}
                     </h3>
                     <p className="text-sm text-muted">
-                      {created.gifts.length} cadeau(x) • Livraison :{" "}
-                      {created.shippingAddress.city}
+                      {created.gifts.length} cadeau(x)
+                      {created.shippingAddress.city
+                        ? ` • Ville : ${created.shippingAddress.city}`
+                        : ""}
                     </p>
                   </div>
                   <div className="text-right">
                     <span className="font-serif text-xl font-bold tabular-nums text-forest">
-                      0 / {created.gifts.length} cadeaux financés
+                      0 / {created.gifts.length} réservés
                     </span>
                     <p className="text-xs tabular-nums text-muted">
-                      Objectif : {formatEuro(totalTarget)}
+                      Indicatif : {formatEuro(totalTarget)}
                     </p>
                   </div>
                 </div>
@@ -517,7 +543,6 @@ export default function DashboardPage() {
             );
           })}
 
-        {/* État vide lorsque le parent connecté n'a pas encore de liste */}
         {!hasRealLists && localLists.length === 0 && !shouldDisplayDemo && (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-cream-dark bg-white px-6 py-12 text-center shadow-2xs">
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-forest-soft text-forest">
@@ -525,7 +550,7 @@ export default function DashboardPage() {
             </span>
             <div className="max-w-md space-y-1.5">
               <h3 className="font-serif text-2xl font-bold text-ink">
-                Vous n&apos;avez pas encore de cagnotte active
+                Vous n&apos;avez pas encore de liste active
               </h3>
               <p className="text-sm text-muted">
                 Laissez notre Personal Shopper IA composer une sélection
@@ -539,7 +564,7 @@ export default function DashboardPage() {
                 className="inline-flex items-center gap-2 rounded-sm bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95"
               >
                 <Plus className="h-4 w-4" />
-                <span>Créer ma première liste par IA</span>
+                <span>Créer ma première liste gratuite</span>
               </Link>
               <button
                 type="button"
@@ -553,7 +578,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Liste de démonstration exploitant le composant Grille/Carrousel et le rappel IA */}
         {shouldDisplayDemo && (
           <ParentListCard
             list={demoListState}

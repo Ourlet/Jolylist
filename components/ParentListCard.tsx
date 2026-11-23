@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Crown,
   ExternalLink,
   Filter,
   LayoutGrid,
@@ -17,22 +18,17 @@ import {
   Plus,
   RefreshCw,
   Rows3,
+  Save,
   Share2,
-  ShieldCheck,
   Sparkles,
+  Tag,
   Trash2,
-  Truck,
+  Wallet,
 } from "lucide-react";
 import { GiftAgentStepper } from "@/components/GiftAgentStepper";
 import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
-import {
-  buildStructuredProposal,
-  CUSTOM_GIFT_CARD_BRAND_OPTION,
-  DIGITAL_GIFT_CARD_BRANDS,
-  isGiftDeletionLocked,
-  type ComparedOffer,
-} from "@/lib/concierge";
+import { UpgradePassModal } from "@/components/UpgradePassModal";
 import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
@@ -40,29 +36,25 @@ import {
   type GiftSuggestion,
   type ListOccasion,
 } from "@/lib/mock-data";
-import {
-  calculateConciergeFeeEuros,
-  computeAllInTargetPrice,
-} from "@/lib/pricing";
-import { cn, formatEuro } from "@/lib/utils";
+import { LIST_PASS_PRICE_EUROS } from "@/lib/pricing";
 import {
   addGiftToSupabaseList,
-  approveGiftPurchaseByParent,
-  convertGiftToDigitalGiftCardInSupabase,
   deleteGiftFromSupabaseList,
   deleteParentListInSupabase,
-  reallocateGiftFundsInSupabase,
+  getSupabaseClient,
   requestPriceComparisonForGift,
-  startParentCompletionCheckout,
   updateGiftImageInSupabase,
-  applyListBonusSavingsInSupabase,
+  updateGiftReservationByParent,
+  updateParentListSettings,
   type SupabaseGiftItem,
   type SupabaseParentList,
+  type SupabaseReservationItem,
 } from "@/lib/supabase";
+import { cn, formatEuro } from "@/lib/utils";
 
 export type { SupabaseGiftItem, SupabaseParentList };
 
-type GiftStatusFilter = "all" | "open" | "funded" | "purchased";
+type GiftStatusFilter = "all" | "available" | "reserved" | "purchased";
 type GiftViewMode = "grid" | "carousel";
 type AddGiftTab = "ai" | "url";
 
@@ -106,17 +98,6 @@ function inferChildDetails(list: SupabaseParentList): {
   };
 }
 
-function recomputeDemoTotals(list: SupabaseParentList): SupabaseParentList {
-  const targetTotal = list.gifts.reduce((sum, g) => sum + g.price, 0);
-  const collectedTotal = list.gifts.reduce((sum, g) => sum + g.fundedAmount, 0);
-  return {
-    ...list,
-    giftsCount: list.gifts.length,
-    targetTotal,
-    collectedTotal,
-  };
-}
-
 function nextTempGiftId(prefix: string): string {
   return `${prefix}-${Date.now()}`;
 }
@@ -144,20 +125,36 @@ export function ParentListCard({
   };
   const isKeyBusy = (key: string) => Boolean(busyIds[key]);
 
-  // Vue Grille / Carrousel + Filtres par statut (réexploités de la vue Invité)
+  // Vue Grille / Carrousel + Filtres V2
   const [statusFilter, setStatusFilter] = useState<GiftStatusFilter>("all");
   const [viewMode, setViewMode] = useState<GiftViewMode>("grid");
   const trackRef = useRef<HTMLDivElement | null>(null);
 
-  // Panneau latéral focalisé par cadeau (Lot 1 & Lot 2) + confirmation liste Stripe + bonus
-  const [activeDrawerGiftId, setActiveDrawerGiftId] = useState<string | null>(null);
-  const [confirmingCompleteList, setConfirmingCompleteList] = useState(false);
-  const [bonusMode, setBonusMode] = useState<"gift" | "card" | null>(null);
-  const [bonusTargetGiftId, setBonusTargetGiftId] = useState("");
-  const [bonusBrand, setBonusBrand] = useState<string>(
-    DIGITAL_GIFT_CARD_BRANDS[0]
+  // Panneau latéral & Modale Pass Liste Magique
+  const [activeDrawerGiftId, setActiveDrawerGiftId] = useState<string | null>(
+    null
   );
-  const [customBonusBrand, setCustomBonusBrand] = useState("");
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+
+  const openUpgradeModal = (reason?: string) => {
+    setUpgradeReason(reason ?? null);
+    setUpgradeModalOpen(true);
+  };
+
+  // Paramètres rapides de la liste (adresse après réservation + cagnotte externe)
+  const [shareShipping, setShareShipping] = useState<boolean>(
+    list.shareShippingOnReserve
+  );
+  const [externalPotInput, setExternalPotInput] = useState<string>(
+    list.externalPotUrl ?? ""
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setShareShipping(list.shareShippingOnReserve);
+    setExternalPotInput(list.externalPotUrl ?? "");
+  }, [list.shareShippingOnReserve, list.externalPotUrl]);
 
   useEffect(() => {
     if (!initialFocusGiftId) return;
@@ -173,11 +170,10 @@ export function ParentListCard({
     return () => window.cancelAnimationFrame(frameId);
   }, [initialFocusGiftId, list.gifts, onConsumedDeepLink]);
 
-  // Panneau d'ajout de cadeau : IA de suggestion OU URL / Manuel
+  // Panneau d'ajout de cadeau : IA OU URL / Manuel
   const [showAddGift, setShowAddGift] = useState(false);
   const [addTab, setAddTab] = useState<AddGiftTab>("ai");
 
-  // Onglet Suggestions IA
   const [aiChildName, setAiChildName] = useState(inferred.name);
   const [aiAge, setAiAge] = useState(inferred.age);
   const [aiPassions, setAiPassions] = useState<string[]>([
@@ -206,43 +202,38 @@ export function ParentListCard({
   const [newImageUrl, setNewImageUrl] = useState<string>(
     EDITORIAL_IMAGES.heroGiftBox
   );
-  const [includeShippingOnAdd, setIncludeShippingOnAdd] = useState(true);
   const [isAddingGift, setIsAddingGift] = useState(false);
 
-  // KPI Cadeaux financés & montants
+  // KPIs V2 de la liste
   const totalGiftsCount = list.gifts.length;
-  const fundedGiftsCount = useMemo(
-    () => list.gifts.filter((g) => g.price - g.fundedAmount <= 0.01).length,
+  const reservedGiftsCount = useMemo(
+    () => list.gifts.filter((g) => g.status === "reserved").length,
     [list.gifts]
   );
   const purchasedGiftsCount = useMemo(
     () => list.gifts.filter((g) => g.status === "purchased").length,
     [list.gifts]
   );
-  const fundedPendingCount = useMemo(
-    () =>
-      list.gifts.filter(
-        (g) => g.price - g.fundedAmount <= 0.01 && g.status !== "purchased"
-      ).length,
-    [list.gifts]
-  );
-  const openGiftsCount = useMemo(
-    () =>
-      list.gifts.filter(
-        (g) => g.price - g.fundedAmount > 0.01 && g.status !== "purchased"
-      ).length,
-    [list.gifts]
-  );
-
+  const takenGiftsCount = reservedGiftsCount + purchasedGiftsCount;
+  const availableGiftsCount = totalGiftsCount - takenGiftsCount;
   const giftCompletionPct =
     totalGiftsCount > 0
-      ? Math.round((fundedGiftsCount / totalGiftsCount) * 100)
+      ? Math.round((takenGiftsCount / totalGiftsCount) * 100)
       : 0;
-  const remainingTotal = Math.max(0, list.targetTotal - list.collectedTotal);
-  const globalPct =
-    list.targetTotal > 0
-      ? Math.min(100, Math.round((list.collectedTotal / list.targetTotal) * 100))
-      : 0;
+
+  const totalSavingsEuros = useMemo(() => {
+    const sum = list.gifts.reduce((acc, g) => {
+      if (
+        typeof g.bestPriceEuros === "number" &&
+        g.bestPriceEuros > 0 &&
+        g.bestPriceEuros < g.price - 0.01
+      ) {
+        return acc + (g.price - g.bestPriceEuros);
+      }
+      return acc;
+    }, 0);
+    return Math.round(sum * 100) / 100;
+  }, [list.gifts]);
 
   const existingGiftTitles = useMemo(
     () => new Set(list.gifts.map((g) => g.title.trim().toLowerCase())),
@@ -251,11 +242,9 @@ export function ParentListCard({
 
   const filteredGifts = useMemo(() => {
     return list.gifts.filter((gift) => {
-      const isFunded = gift.price - gift.fundedAmount <= 0.01;
-      const isPurchased = gift.status === "purchased";
-      if (statusFilter === "open") return !isFunded && !isPurchased;
-      if (statusFilter === "funded") return isFunded && !isPurchased;
-      if (statusFilter === "purchased") return isPurchased;
+      if (statusFilter === "available") return gift.status === "available";
+      if (statusFilter === "reserved") return gift.status === "reserved";
+      if (statusFilter === "purchased") return gift.status === "purchased";
       return true;
     });
   }, [list.gifts, statusFilter]);
@@ -290,10 +279,23 @@ export function ParentListCard({
         ])
       );
 
+      let accessToken: string | undefined;
+      if (!isDemo) {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data: sessionData } = await client.auth.getSession();
+          accessToken = sessionData.session?.access_token;
+        }
+      }
+
       const res = await fetch("/api/mock-n8n", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({
+          ...(isDemo ? {} : { listId: list.id }),
           childName: aiChildName.trim() || inferred.name,
           age: aiAge,
           gender: "Neutre",
@@ -305,17 +307,37 @@ export function ParentListCard({
       });
       const data = (await res.json()) as {
         ok?: boolean;
+        code?: string;
+        error?: string;
         engineLabel?: string;
         reasoningSummary?: string;
         suggestions?: GiftSuggestion[];
       };
+
+      if (res.status === 402 && data.code === "PASS_REQUIRED") {
+        setAiError(
+          data.error ||
+            "Limite de 2 générations gratuites atteinte pour cette liste."
+        );
+        openUpgradeModal(
+          data.error ||
+            "Limite de 2 générations gratuites atteinte : passez au Pass Liste Magique pour des idées IA illimitées."
+        );
+        return;
+      }
+
       if (!res.ok || !data.ok || !Array.isArray(data.suggestions)) {
-        setAiError("Impossible de charger les suggestions IA pour le moment.");
+        setAiError(
+          data.error || "Impossible de charger les suggestions IA pour le moment."
+        );
         return;
       }
       setAiSuggestions(data.suggestions);
       setAiEngineLabel(data.engineLabel ?? null);
       setAiReasoningSummary(data.reasoningSummary ?? null);
+      if (!isDemo) {
+        void onRefresh();
+      }
     } catch {
       setAiError("Erreur réseau lors de l'appel à l'IA de suggestion.");
     } finally {
@@ -349,211 +371,190 @@ export function ParentListCard({
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      // Fallback silencieux si le presse-papier est restreint
+      // Fallback silencieux
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 2600);
   };
 
-  const handleStartListCompletionCheckout = async () => {
-    const chargeEuros = Math.max(1, Math.round(remainingTotal * 100) / 100);
-    const feeEuros = calculateConciergeFeeEuros(chargeEuros);
-    const totalEuros = Math.round((chargeEuros + feeEuros) * 100) / 100;
+  const handleToggleShareShipping = async (nextChecked: boolean) => {
+    setShareShipping(nextChecked);
+    if (isDemo && onDemoChange) {
+      onDemoChange({ ...list, shareShippingOnReserve: nextChecked });
+      onNotice(
+        nextChecked
+          ? "Adresse de livraison partagée après réservation (démo) ✓"
+          : "Partage d'adresse désactivé (démo)."
+      );
+      return;
+    }
+    setSavingSettings(true);
+    const res = await updateParentListSettings(list.id, {
+      shareShippingOnReserve: nextChecked,
+    });
+    setSavingSettings(false);
+    if (!res.ok) {
+      setShareShipping(list.shareShippingOnReserve);
+      onNotice(res.error || "Impossible d'enregistrer ce paramètre.");
+      return;
+    }
+    onNotice(
+      nextChecked
+        ? "Votre adresse postale sera transmise aux proches après leur réservation ✓"
+        : "Votre adresse postale reste masquée après réservation."
+    );
+    await onRefresh();
+  };
+
+  const handleSaveExternalPotUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!list.isPremium) {
+      openUpgradeModal(
+        "Le lien vers une cagnotte externe (Twint, PayPal.me, Wero, Lydia) est inclus avec le Pass Liste Magique."
+      );
+      return;
+    }
+    const clean = externalPotInput.trim() || null;
+    if (clean && !clean.startsWith("https://")) {
+      onNotice("Le lien cagnotte externe doit commencer par https://");
+      return;
+    }
 
     if (isDemo && onDemoChange) {
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-list"),
-        listId: list.id,
-        giftId: null,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Complément parent Stripe (démo) — ${list.title}`,
-        detail: `Complément ${formatEuro(chargeEuros)} + frais de conciergerie ${formatEuro(feeEuros)} (total ${formatEuro(totalEuros)}). Tous les cadeaux sont prêts pour le comparatif.`,
-        badge: "Stripe OK (démo)",
-      };
-      const updated = recomputeDemoTotals({
-        ...list,
-        gifts: list.gifts.map((g) => ({
-          ...g,
-          fundedAmount: g.price,
-          status: g.status === "purchased" ? "purchased" : "funded",
-        })),
-        agentLogs: [demoLog, ...(list.agentLogs ?? [])],
-      });
-      onDemoChange(updated);
-      setConfirmingCompleteList(false);
+      onDemoChange({ ...list, externalPotUrl: clean });
       onNotice(
-        `Liste démo « ${list.title} » complétée (${formatEuro(totalEuros)} dont ${formatEuro(feeEuros)} de conciergerie).`
+        clean
+          ? "Lien cagnotte externe enregistré (démo) ✓"
+          : "Lien cagnotte externe retiré (démo)."
       );
       return;
     }
 
-    setKeyBusy(list.id, true);
-    const res = await startParentCompletionCheckout({
-      scope: "list",
-      listId: list.id,
+    setSavingSettings(true);
+    const res = await updateParentListSettings(list.id, {
+      externalPotUrl: clean,
     });
-    setKeyBusy(list.id, false);
-    if (res.ok && res.checkoutUrl) {
-      window.location.assign(res.checkoutUrl);
+    setSavingSettings(false);
+    if (!res.ok) {
+      if (res.code === "PASS_REQUIRED") {
+        openUpgradeModal(res.error);
+      } else {
+        onNotice(res.error || "Impossible d'enregistrer le lien cagnotte.");
+      }
       return;
     }
-    if (res.error) {
-      onNotice(res.error);
-    }
+    onNotice(
+      clean
+        ? "Lien cagnotte externe affiché sur votre liste invité ✓"
+        : "Lien cagnotte externe retiré."
+    );
+    await onRefresh();
   };
 
   const handleDeleteList = async () => {
+    if (
+      !window.confirm(
+        `Supprimer définitivement la liste « ${list.title} » et tous ses cadeaux ?`
+      )
+    ) {
+      return;
+    }
     if (isDemo) {
-      onNotice("La liste d'exemple reste active en mode démo.");
+      onNotice("La liste de démonstration ne peut pas être supprimée.");
       return;
     }
     setKeyBusy(list.id, true);
     const res = await deleteParentListInSupabase(list.id);
     setKeyBusy(list.id, false);
-    if (res.ok) {
-      onNotice(`Liste « ${list.title} » supprimée.`);
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
+    if (!res.ok) {
+      onNotice(res.error || "Impossible de supprimer cette liste.");
+      return;
     }
-  };
-
-  const handleSaveGiftImage = async (
-    giftId: string,
-    nextUrl: string
-  ): Promise<boolean> => {
-    const cleanUrl = nextUrl.trim();
-    if (!cleanUrl) return false;
-    if (isDemo && onDemoChange) {
-      onDemoChange({
-        ...list,
-        gifts: list.gifts.map((g) =>
-          g.id === giftId ? { ...g, imageUrl: cleanUrl } : g
-        ),
-      });
-      onNotice("Photo du cadeau mise à jour (aperçu démo).");
-      return true;
-    }
-
-    setKeyBusy(giftId, true);
-    const res = await updateGiftImageInSupabase(giftId, cleanUrl);
-    setKeyBusy(giftId, false);
-    if (res.ok) {
-      onNotice("Photo du cadeau mise à jour.");
-      await onRefresh();
-      return true;
-    }
-    if (res.error) {
-      onNotice(res.error);
-    }
-    return false;
+    onNotice(`Liste « ${list.title} » supprimée.`);
+    await onRefresh();
   };
 
   const handleDeleteGift = async (gift: SupabaseGiftItem) => {
-    if (isGiftDeletionLocked(gift)) {
-      onNotice("Impossible de supprimer un cadeau déjà validé ou commandé.");
+    if (gift.status === "purchased") {
+      onNotice("Impossible de supprimer un cadeau déjà confirmé offert.");
       return;
     }
+    if (!window.confirm(`Retirer « ${gift.title} » de cette liste ?`)) return;
+
     if (isDemo && onDemoChange) {
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: list.gifts.filter((g) => g.id !== gift.id),
-        })
-      );
-      if (activeDrawerGiftId === gift.id) {
-        setActiveDrawerGiftId(null);
-      }
-      onNotice(`« ${gift.title} » retiré de la liste (démo).`);
+      const nextGifts = list.gifts.filter((g) => g.id !== gift.id);
+      onDemoChange({
+        ...list,
+        giftsCount: nextGifts.length,
+        gifts: nextGifts,
+      });
+      if (activeDrawerGiftId === gift.id) setActiveDrawerGiftId(null);
+      onNotice(`« ${gift.title} » retiré de la liste démo.`);
       return;
     }
 
     setKeyBusy(gift.id, true);
     const res = await deleteGiftFromSupabaseList(gift.id);
     setKeyBusy(gift.id, false);
-    if (res.ok) {
-      if (activeDrawerGiftId === gift.id) {
-        setActiveDrawerGiftId(null);
-      }
-      onNotice(`« ${gift.title} » retiré de la liste.`);
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleCompareGiftOffers = async (
-    gift: SupabaseGiftItem,
-    options?: { openDrawerIfNone?: boolean }
-  ) => {
-    if (isDemo && onDemoChange) {
-      const demoProposal = buildStructuredProposal({
-        giftTitle: gift.title,
-        targetPriceEuros: gift.price,
-        defaultMerchant: gift.merchant,
-        defaultUrl: gift.externalUrl,
-        source: "demo-concierge",
-        verifiedMerchant: gift.merchant,
-        verifiedPriceEuros: Math.max(1, Math.round((gift.price - 2) * 100) / 100),
-        verifiedUrl: gift.externalUrl,
-        stockConfirmed: true,
-        badge: "Comparatif démo • Offre à valider",
-        agentLogDetail: `Comparaison démo : ${gift.merchant} (${Math.max(1, gift.price - 2).toFixed(2)} € en stock), Fnac (${(gift.price + 2).toFixed(2)} €).`,
-      });
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-cmp"),
-        listId: list.id,
-        giftId: gift.id,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Comparatif prêt à valider : ${gift.title}`,
-        detail: demoProposal.agentLogDetail,
-        badge: "À valider",
-      };
-      onDemoChange({
-        ...list,
-        gifts: list.gifts.map((g) =>
-          g.id === gift.id
-            ? {
-              ...g,
-              status: "agent_checking",
-              conciergeOrder: {
-                id: `demo-order-${gift.id}`,
-                giftId: gift.id,
-                workflowStatus: "proposal_ready",
-                proposal: demoProposal,
-                approvedMerchant: null,
-                approvedPriceEuros: null,
-                approvedUrl: null,
-                approvedAt: null,
-                orderMerchant: null,
-                orderActualCostEuros: null,
-                orderReference: null,
-                orderTrackingUrl: null,
-                orderedAt: null,
-                savingsTransferredEuros: 0,
-              },
-            }
-            : g
-        ),
-        agentLogs: [demoLog, ...(list.agentLogs ?? [])],
-      });
-      if (options?.openDrawerIfNone) {
-        setActiveDrawerGiftId((curr) => curr ?? gift.id);
-      }
-      onNotice(
-        `Comparatif prêt pour « ${gift.title} » (démo) — sélectionnez et validez votre offre ✓`
-      );
+    if (!res.ok) {
+      onNotice(res.error || "Impossible de retirer ce cadeau.");
       return;
     }
+    if (activeDrawerGiftId === gift.id) setActiveDrawerGiftId(null);
+    onNotice(`« ${gift.title} » retiré de la liste.`);
+    await onRefresh();
+  };
 
+  const handleComparePrices = async (gift: SupabaseGiftItem) => {
     setKeyBusy(gift.id, true);
-    let res: Awaited<ReturnType<typeof requestPriceComparisonForGift>>;
     try {
-      res = await requestPriceComparisonForGift(
+      if (isDemo && onDemoChange) {
+        const discounted = Math.max(10, Math.round(gift.price * 0.88 * 100) / 100);
+        const offers = [
+          {
+            merchant: "Fnac",
+            priceEuros: discounted,
+            url: gift.externalUrl || "https://www.fnac.com/",
+            inStock: true,
+            isRecommended: true,
+          },
+          {
+            merchant: gift.merchant,
+            priceEuros: gift.price,
+            url: gift.externalUrl,
+            inStock: true,
+          },
+        ];
+        const demoLog: AgentLog = {
+          id: nextTempGiftId("demo-log"),
+          listId: list.id,
+          giftId: gift.id,
+          timestamp: "À l'instant",
+          listTitle: list.title,
+          status: "done",
+          title: `Comparatif IA prêt : ${gift.title}`,
+          detail: `Meilleur prix trouvé chez Fnac à ${formatEuro(discounted)} (-${formatEuro(gift.price - discounted)}).`,
+          badge: "Comparatif IA",
+        };
+        onDemoChange({
+          ...list,
+          gifts: list.gifts.map((g) =>
+            g.id === gift.id
+              ? {
+                  ...g,
+                  comparedOffers: offers,
+                  bestPriceEuros: discounted,
+                  offersUpdatedAt: new Date().toISOString(),
+                }
+              : g
+          ),
+          agentLogs: [demoLog, ...(list.agentLogs ?? [])],
+        });
+        onNotice(`Comparatif IA mis à jour pour « ${gift.title} » ✓`);
+        return;
+      }
+
+      const res = await requestPriceComparisonForGift(
         list.id,
         list.title,
         gift.id,
@@ -562,530 +563,132 @@ export function ParentListCard({
         gift.price,
         gift.externalUrl
       );
+
+      if (!res.ok) {
+        if (res.code === "PASS_REQUIRED") {
+          openUpgradeModal(res.error);
+          return;
+        }
+        onNotice(res.error || "Erreur lors du comparatif multi-marchands.");
+        return;
+      }
+
+      const savingsMsg =
+        typeof res.savingsEuros === "number" && res.savingsEuros > 0.01
+          ? ` (-${formatEuro(res.savingsEuros)} détectés !)`
+          : "";
+      onNotice(
+        res.fromCache
+          ? `Offres instantanées (cache 24h) chargées pour « ${gift.title} »${savingsMsg} ✓`
+          : `Comparatif multi-marchands actualisé pour « ${gift.title} »${savingsMsg} ✓`
+      );
+      await onRefresh();
     } finally {
       setKeyBusy(gift.id, false);
     }
-    if (res.ok) {
-      if (options?.openDrawerIfNone) {
-        setActiveDrawerGiftId((curr) => curr ?? gift.id);
-      }
-      onNotice(
-        `Comparatif multi-marchands prêt pour « ${gift.title} » — validez le marchand pour lancer la commande.`
-      );
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
   };
 
-  const handleApproveOffer = async (
-    gift: SupabaseGiftItem,
-    offer: ComparedOffer
-  ) => {
+  const handleReleaseReservation = async (gift: SupabaseGiftItem) => {
+    if (
+      !window.confirm(
+        `Libérer « ${gift.title} » pour qu'un autre proche puisse le réserver ?`
+      )
+    ) {
+      return;
+    }
+
     if (isDemo && onDemoChange) {
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-app"),
-        listId: list.id,
-        giftId: gift.id,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Achat validé par le parent : ${gift.title}`,
-        detail: `Offre validée chez ${offer.merchant} (${formatEuro(offer.priceEuros)}). Transmis à la conciergerie CadeauBot pour commande.`,
-        badge: "Validé • En cours",
-      };
+      onDemoChange({
+        ...list,
+        gifts: list.gifts.map((g) =>
+          g.id === gift.id
+            ? { ...g, status: "available", reservation: null }
+            : g
+        ),
+        reservations: list.reservations.filter((r) => r.giftId !== gift.id),
+      });
+      onNotice(`« ${gift.title} » est à nouveau disponible ✓`);
+      return;
+    }
+
+    setKeyBusy(gift.id, true);
+    const res = await updateGiftReservationByParent(gift.id, "cancel");
+    setKeyBusy(gift.id, false);
+    if (!res.ok) {
+      onNotice(res.error || "Impossible de libérer ce cadeau.");
+      return;
+    }
+    onNotice(`« ${gift.title} » est à nouveau disponible pour vos proches ✓`);
+    await onRefresh();
+  };
+
+  const handleMarkPurchased = async (gift: SupabaseGiftItem) => {
+    if (isDemo && onDemoChange) {
       onDemoChange({
         ...list,
         gifts: list.gifts.map((g) =>
           g.id === gift.id
             ? {
-              ...g,
-              status: "agent_checking",
-              conciergeOrder: {
-                ...(g.conciergeOrder ?? {
-                  id: `demo-order-${gift.id}`,
-                  giftId: gift.id,
-                  proposal: null,
-                  orderMerchant: null,
-                  orderActualCostEuros: null,
-                  orderReference: null,
-                  orderTrackingUrl: null,
-                  orderedAt: null,
-                  savingsTransferredEuros: 0,
-                }),
-                workflowStatus: "parent_approved",
-                approvedMerchant: offer.merchant,
-                approvedPriceEuros: offer.priceEuros,
-                approvedUrl: offer.url ?? gift.externalUrl,
-                approvedAt: new Date().toISOString(),
-              },
-            }
+                ...g,
+                status: "purchased",
+                reservation: g.reservation
+                  ? { ...g.reservation, status: "purchased" }
+                  : null,
+              }
             : g
         ),
-        agentLogs: [demoLog, ...(list.agentLogs ?? [])],
+        reservations: list.reservations.map((r) =>
+          r.giftId === gift.id ? { ...r, status: "purchased" } : r
+        ),
       });
-      onNotice(
-        `Offre validée chez ${offer.merchant} (${formatEuro(offer.priceEuros)}) ✓`
-      );
+      onNotice(`« ${gift.title} » marqué comme offert ✓`);
       return;
     }
 
     setKeyBusy(gift.id, true);
-    const res = await approveGiftPurchaseByParent({
-      listId: list.id,
-      giftId: gift.id,
-      merchant: offer.merchant,
-      priceEuros: offer.priceEuros,
-      productUrl: offer.url ?? gift.externalUrl,
-    });
+    const res = await updateGiftReservationByParent(gift.id, "mark_purchased");
     setKeyBusy(gift.id, false);
-    if (res.ok) {
-      onNotice(
-        `Achat validé chez ${offer.merchant} (${formatEuro(offer.priceEuros)}) — transmis à la conciergerie CadeauBot ✓`
-      );
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleStartOfferSurchargeCheckout = async (
-    gift: SupabaseGiftItem,
-    offer: ComparedOffer
-  ) => {
-    const rawDiff =
-      Math.round((offer.priceEuros - gift.fundedAmount) * 100) / 100;
-    if (rawDiff <= 0) {
-      await handleApproveOffer(gift, offer);
+    if (!res.ok) {
+      onNotice(res.error || "Impossible de confirmer cet achat.");
       return;
     }
+    onNotice(`« ${gift.title} » marqué comme offert ✓`);
+    await onRefresh();
+  };
 
-    const chargeEuros = Math.max(1, rawDiff);
-    const feeEuros = calculateConciergeFeeEuros(chargeEuros);
-    const totalEuros = Math.round((chargeEuros + feeEuros) * 100) / 100;
+  const handleSaveGiftImage = async (
+    giftId: string,
+    nextUrl: string
+  ): Promise<boolean> => {
+    const cleanUrl = nextUrl.trim();
+    if (!cleanUrl) return false;
 
     if (isDemo && onDemoChange) {
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-surcharge"),
-        listId: list.id,
-        giftId: gift.id,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Surcoût réglé & achat validé : ${gift.title}`,
-        detail: `Complément ${formatEuro(chargeEuros)} + conciergerie ${formatEuro(feeEuros)}. Offre validée chez ${offer.merchant} (${formatEuro(offer.priceEuros)}).`,
-        badge: "Validé • En cours",
-      };
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: list.gifts.map((g) =>
-            g.id === gift.id
-              ? {
-                ...g,
-                price: Math.max(g.price, offer.priceEuros),
-                fundedAmount: Math.max(g.fundedAmount, offer.priceEuros),
-                merchant: offer.merchant,
-                status: "agent_checking",
-                conciergeOrder: {
-                  ...(g.conciergeOrder ?? {
-                    id: `demo-order-${gift.id}`,
-                    giftId: gift.id,
-                    proposal: null,
-                    orderMerchant: null,
-                    orderActualCostEuros: null,
-                    orderReference: null,
-                    orderTrackingUrl: null,
-                    orderedAt: null,
-                    savingsTransferredEuros: 0,
-                  }),
-                  workflowStatus: "parent_approved",
-                  approvedMerchant: offer.merchant,
-                  approvedPriceEuros: offer.priceEuros,
-                  approvedUrl: offer.url ?? gift.externalUrl,
-                  approvedAt: new Date().toISOString(),
-                },
-              }
-              : g
-          ),
-          agentLogs: [demoLog, ...(list.agentLogs ?? [])],
-        })
-      );
-      onNotice(
-        `Surcoût (${formatEuro(totalEuros)}) réglé et achat validé chez ${offer.merchant} (démo) ✓`
-      );
-      return;
+      onDemoChange({
+        ...list,
+        gifts: list.gifts.map((g) =>
+          g.id === giftId ? { ...g, imageUrl: cleanUrl } : g
+        ),
+      });
+      onNotice("Photo mise à jour (aperçu démo) ✓");
+      return true;
     }
 
-    setKeyBusy(gift.id, true);
-    const res = await startParentCompletionCheckout({
-      scope: "offer_surcharge",
-      listId: list.id,
-      giftId: gift.id,
-      merchant: offer.merchant,
-      priceEuros: offer.priceEuros,
-      productUrl: offer.url ?? gift.externalUrl,
-    });
-    setKeyBusy(gift.id, false);
-    if (res.ok && res.checkoutUrl) {
-      window.location.assign(res.checkoutUrl);
-      return;
+    setKeyBusy(giftId, true);
+    const res = await updateGiftImageInSupabase(giftId, cleanUrl);
+    setKeyBusy(giftId, false);
+    if (!res.ok) {
+      onNotice(res.error || "Impossible de modifier la photo.");
+      return false;
     }
-    if (res.error) {
-      onNotice(res.error);
-    }
+    onNotice("Photo du cadeau mise à jour ✓");
+    await onRefresh();
+    return true;
   };
 
-  const handleStartGiftCompletionCheckout = async (gift: SupabaseGiftItem) => {
-    const remaining = Math.max(
-      0,
-      Math.round((gift.price - gift.fundedAmount) * 100) / 100
-    );
-    if (remaining <= 0) return;
-
-    const chargeEuros = Math.max(1, remaining);
-    const feeEuros = calculateConciergeFeeEuros(chargeEuros);
-    const totalEuros = Math.round((chargeEuros + feeEuros) * 100) / 100;
-
-    if (isDemo && onDemoChange) {
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-gift"),
-        listId: list.id,
-        giftId: gift.id,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Complément parent Stripe (démo) : ${gift.title}`,
-        detail: `Complément ${formatEuro(chargeEuros)} + frais de conciergerie ${formatEuro(feeEuros)} (total ${formatEuro(totalEuros)}). Prêt pour le comparatif IA.`,
-        badge: "Palier 100 %",
-      };
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: list.gifts.map((g) =>
-            g.id === gift.id
-              ? { ...g, fundedAmount: g.price, status: "funded" }
-              : g
-          ),
-          agentLogs: [demoLog, ...(list.agentLogs ?? [])],
-        })
-      );
-      onNotice(
-        `Complément de ${formatEuro(totalEuros)} (dont ${formatEuro(feeEuros)} de conciergerie) validé pour « ${gift.title} » (démo) ✓`
-      );
-      return;
-    }
-
-    setKeyBusy(gift.id, true);
-    const res = await startParentCompletionCheckout({
-      scope: "gift",
-      listId: list.id,
-      giftId: gift.id,
-    });
-    setKeyBusy(gift.id, false);
-    if (res.ok && res.checkoutUrl) {
-      window.location.assign(res.checkoutUrl);
-      return;
-    }
-    if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleConfirmReallocate = async (
-    sourceGift: SupabaseGiftItem,
-    targetGiftId: string
-  ) => {
-    const targetGift = list.gifts.find((g) => g.id === targetGiftId);
-    if (!targetGift) return;
-
-    const targetNeeded = Math.max(0, targetGift.price - targetGift.fundedAmount);
-    const transferEuros =
-      Math.round(Math.min(sourceGift.fundedAmount, targetNeeded) * 100) / 100;
-    if (transferEuros <= 0) return;
-
-    if (isDemo && onDemoChange) {
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: list.gifts.map((g) => {
-            if (g.id === sourceGift.id) {
-              const nextFunded =
-                Math.round(Math.max(0, g.fundedAmount - transferEuros) * 100) /
-                100;
-              return { ...g, fundedAmount: nextFunded, status: "funding" };
-            }
-            if (g.id === targetGift.id) {
-              const nextFunded =
-                Math.round((g.fundedAmount + transferEuros) * 100) / 100;
-              return {
-                ...g,
-                fundedAmount: nextFunded,
-                status: nextFunded >= g.price - 0.01 ? "funded" : g.status,
-              };
-            }
-            return g;
-          }),
-        })
-      );
-      onNotice(
-        `${formatEuro(transferEuros)} réaffectés de « ${sourceGift.title} » vers « ${targetGift.title} » (démo) ✓`
-      );
-      return;
-    }
-
-    setKeyBusy(sourceGift.id, true);
-    const res = await reallocateGiftFundsInSupabase(
-      list.id,
-      sourceGift.id,
-      targetGift.id
-    );
-    setKeyBusy(sourceGift.id, false);
-    if (res.ok) {
-      onNotice(
-        `${formatEuro(res.transferredEuros ?? transferEuros)} transférés vers « ${targetGift.title} » ✓`
-      );
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleConvertToGiftCard = async (
-    gift: SupabaseGiftItem,
-    brand: string
-  ) => {
-    const amount = Math.round(gift.fundedAmount * 100) / 100;
-    if (amount < 1) {
-      onNotice("Un minimum de 1,00 € collecté est requis pour émettre une carte-cadeau digitale.");
-      return;
-    }
-
-    if (isDemo && onDemoChange) {
-      const cardTitle = `Carte-cadeau digitale ${brand} (${formatEuro(amount)})`;
-      const merchantName = `Carte-cadeau ${brand}`;
-      const demoLog: AgentLog = {
-        id: nextTempGiftId("demo-log-card"),
-        listId: list.id,
-        giftId: gift.id,
-        timestamp: "À l'instant",
-        listTitle: list.title,
-        status: "done",
-        title: `Conversion en carte-cadeau ${brand} (${formatEuro(amount)})`,
-        detail: `Solde de « ${gift.title} » converti en e-carte ${brand} (démo).`,
-        badge: "Carte-cadeau • En cours",
-      };
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: list.gifts.map((g) =>
-            g.id === gift.id
-              ? {
-                ...g,
-                title: cardTitle,
-                category: "Carte-cadeau digitale",
-                merchant: merchantName,
-                price: amount,
-                status: "agent_checking",
-                conciergeOrder: {
-                  id: `demo-card-${gift.id}`,
-                  giftId: gift.id,
-                  workflowStatus: "parent_approved",
-                  proposal: {
-                    checkedAt: new Date().toISOString(),
-                    source: "demo-gift-card",
-                    recommendedMerchant: merchantName,
-                    recommendedPriceEuros: amount,
-                    recommendedUrl: null,
-                    savingsEuros: 0,
-                    stockConfirmed: true,
-                    badge: "Carte-cadeau digitale",
-                    agentLogDetail: `E-carte ${brand} (${formatEuro(amount)}) demandée (démo).`,
-                    offers: [],
-                    orderKind: "digital_gift_card",
-                    brand,
-                    originalGiftTitle: gift.title,
-                  },
-                  approvedMerchant: merchantName,
-                  approvedPriceEuros: amount,
-                  approvedUrl: null,
-                  approvedAt: new Date().toISOString(),
-                  orderMerchant: null,
-                  orderActualCostEuros: null,
-                  orderReference: null,
-                  orderTrackingUrl: null,
-                  orderedAt: null,
-                  savingsTransferredEuros: 0,
-                },
-              }
-              : g
-          ),
-          agentLogs: [demoLog, ...(list.agentLogs ?? [])],
-        })
-      );
-      onNotice(
-        `Carte-cadeau digitale ${brand} (${formatEuro(amount)}) validée pour « ${gift.title} » (démo) ✓`
-      );
-      return;
-    }
-
-    setKeyBusy(gift.id, true);
-    const res = await convertGiftToDigitalGiftCardInSupabase(
-      list.id,
-      gift.id,
-      brand
-    );
-    setKeyBusy(gift.id, false);
-    if (res.ok) {
-      onNotice(
-        `Carte-cadeau digitale ${brand} (${formatEuro(res.amountEuros ?? amount)}) transmise à la conciergerie CadeauBot ✓`
-      );
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleUseBonusSavings = async (
-    mode: "allocate_gift" | "digital_gift_card"
-  ) => {
-    const bonus = Math.round(list.bonusSavings * 100) / 100;
-    if (bonus <= 0) return;
-
-    const openTargets = list.gifts.filter(
-      (g) => g.price - g.fundedAmount > 0.01 && g.status !== "purchased"
-    );
-    const resolvedTargetId = bonusTargetGiftId || openTargets[0]?.id || "";
-    const resolvedBrand =
-      bonusBrand === CUSTOM_GIFT_CARD_BRAND_OPTION
-        ? customBonusBrand.trim()
-        : bonusBrand;
-
-    if (mode === "allocate_gift" && !resolvedTargetId) {
-      onNotice("Aucun cadeau ouvert disponible pour recevoir ce bonus.");
-      return;
-    }
-    if (mode === "digital_gift_card" && bonus < 1) {
-      onNotice("Un minimum de 1,00 € de bonus est requis pour une carte-cadeau digitale.");
-      return;
-    }
-    if (mode === "digital_gift_card" && resolvedBrand.length < 2) {
-      onNotice("Veuillez saisir l'enseigne souhaitée (au moins 2 caractères).");
-      return;
-    }
-
-    if (isDemo && onDemoChange) {
-      if (mode === "allocate_gift") {
-        const target = list.gifts.find((g) => g.id === resolvedTargetId);
-        if (!target) return;
-        const applyAmt = Math.min(bonus, Math.max(0, target.price - target.fundedAmount));
-        onDemoChange(
-          recomputeDemoTotals({
-            ...list,
-            bonusSavings: Math.max(0, Math.round((bonus - applyAmt) * 100) / 100),
-            gifts: list.gifts.map((g) =>
-              g.id === target.id
-                ? {
-                  ...g,
-                  fundedAmount: Math.round((g.fundedAmount + applyAmt) * 100) / 100,
-                  status:
-                    g.fundedAmount + applyAmt >= g.price - 0.01
-                      ? "funded"
-                      : g.status,
-                }
-                : g
-            ),
-          })
-        );
-        setBonusMode(null);
-        onNotice(`+${formatEuro(applyAmt)} de bonus appliqués sur « ${target.title} » (démo) ✓`);
-      } else {
-        setBonusMode(null);
-        setCustomBonusBrand("");
-        onNotice(`Bonus de ${formatEuro(bonus)} converti en carte-cadeau / bon d'achat ${resolvedBrand} (démo) ✓`);
-      }
-      return;
-    }
-
-    setKeyBusy(`bonus-${list.id}`, true);
-    const res = await applyListBonusSavingsInSupabase({
-      listId: list.id,
-      mode,
-      ...(mode === "allocate_gift"
-        ? { targetGiftId: resolvedTargetId }
-        : { brand: resolvedBrand }),
-    });
-    setKeyBusy(`bonus-${list.id}`, false);
-    if (res.ok) {
-      setBonusMode(null);
-      if (mode === "allocate_gift") {
-        onNotice(`+${formatEuro(res.appliedEuros ?? 0)} du bonus appliqués sur le cadeau ✓`);
-      } else {
-        setCustomBonusBrand("");
-        onNotice(
-          `Bonus de ${formatEuro(res.amountEuros ?? bonus)} transmis en carte-cadeau / bon d'achat ${res.brand ?? resolvedBrand} (conciergerie manuelle) ✓`
-        );
-      }
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleAddSuggestedGift = async (suggestion: GiftSuggestion) => {
-    if (isDemo && onDemoChange) {
-      const nextGift: SupabaseGiftItem = {
-        id: nextTempGiftId("demo-ai"),
-        position: list.gifts.length,
-        source: "ai_curated",
-        title: suggestion.title,
-        category: suggestion.category,
-        price: suggestion.price,
-        fundedAmount: 0,
-        merchant: suggestion.merchant,
-        externalUrl: suggestion.externalUrl ?? null,
-        imageUrl: suggestion.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
-        whyIdeal: suggestion.whyIdeal,
-        status: "funding",
-      };
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: [...list.gifts, nextGift],
-        })
-      );
-      onNotice(`« ${suggestion.title} » ajouté via les suggestions IA (démo).`);
-      return;
-    }
-
-    const allIn = computeAllInTargetPrice(suggestion.price, true);
-
-    setAddingSuggestionId(suggestion.id);
-    const res = await addGiftToSupabaseList(list.id, {
-      title: suggestion.title,
-      merchant: suggestion.merchant,
-      price: allIn.targetPriceEuros,
-      shippingIncluded: allIn.shippingCents / 100,
-      imageUrl: suggestion.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
-      category: suggestion.category,
-      whyIdeal: suggestion.whyIdeal,
-      position: list.gifts.length,
-    });
-    setAddingSuggestionId(null);
-    if (res.ok) {
-      onNotice(`« ${suggestion.title} » ajouté à la liste via l'IA.`);
-      await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
-    }
-  };
-
-  const handleAnalyzeUrl = async () => {
+  const handleExtractUrl = async () => {
+    if (!externalUrlInput.trim()) return;
     setExtractWarning(null);
-    if (!externalUrlInput.trim()) {
-      setExtractWarning("Collez d'abord le lien d'un article (https://...).");
-      return;
-    }
     setIsExtracting(true);
     try {
       const res = await fetch("/api/extract-gift-url", {
@@ -1094,9 +697,9 @@ export function ParentListCard({
         body: JSON.stringify({ url: externalUrlInput.trim() }),
       });
       const data = (await res.json()) as {
-        ok: boolean;
+        ok?: boolean;
+        warning?: string | null;
         error?: string;
-        imageBlockedByMerchant?: boolean;
         gift?: {
           title: string;
           merchant: string;
@@ -1105,18 +708,16 @@ export function ParentListCard({
           externalUrl: string;
         };
       };
-      if (!res.ok || !data.ok || !data.gift) {
-        setExtractWarning(data.error ?? "Impossible d'analyser cette URL.");
+      if (!res.ok || !data.gift) {
+        setExtractWarning(data.error || "Impossible d'analyser cette URL.");
         return;
       }
       setNewTitle(data.gift.title);
       setNewMerchant(data.gift.merchant);
       setNewPrice(String(data.gift.price));
-      setNewImageUrl(data.gift.imageUrl);
-      if (data.imageBlockedByMerchant) {
-        setExtractWarning(
-          `Ce site (${data.gift.merchant}) bloque la lecture automatique des photos. Clic droit sur l'image du site marchand ➔ « Copier l'adresse de l'image » puis collez-la ci-dessous.`
-        );
+      setNewImageUrl(data.gift.imageUrl || EDITORIAL_IMAGES.heroGiftBox);
+      if (data.warning) {
+        setExtractWarning(data.warning);
       }
     } catch {
       setExtractWarning("Erreur réseau lors de l'analyse du lien.");
@@ -1125,46 +726,41 @@ export function ParentListCard({
     }
   };
 
-  const handleCreateGift = async (e: React.FormEvent) => {
+  const handleAddGiftFromUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    const basePrice = Math.max(1, Number(newPrice) || 40);
-    const { targetPriceEuros, shippingCents } = computeAllInTargetPrice(
-      basePrice,
-      includeShippingOnAdd
-    );
+    const price = Math.max(1, Math.round((Number(newPrice) || 40) * 100) / 100);
 
     if (isDemo && onDemoChange) {
-      const nextGift: SupabaseGiftItem = {
+      const newGift: SupabaseGiftItem = {
         id: nextTempGiftId("demo-url"),
         position: list.gifts.length,
         source: externalUrlInput.trim() ? "parent_url" : "ai_curated",
         title: newTitle.trim(),
-        category: "Ajouté par le parent",
-        price: targetPriceEuros,
-        fundedAmount: 0,
-        shippingIncluded: shippingCents / 100,
+        category: "Lien choisi par le parent",
+        price,
         merchant: newMerchant.trim() || "Boutique partenaire",
         externalUrl: externalUrlInput.trim() || null,
         imageUrl: newImageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
-        whyIdeal: "Ajouté depuis le tableau de bord parent.",
-        status: "funding",
+        whyIdeal: "Ajouté par le parent.",
+        status: "available",
+        comparedOffers: [],
+        offersUpdatedAt: null,
+        bestPriceEuros: null,
+        reservation: null,
       };
-      onDemoChange(
-        recomputeDemoTotals({
-          ...list,
-          gifts: [...list.gifts, nextGift],
-        })
-      );
+      onDemoChange({
+        ...list,
+        giftsCount: list.gifts.length + 1,
+        gifts: [...list.gifts, newGift],
+      });
+      onNotice(`« ${newTitle.trim()} » ajouté à la liste démo ✓`);
+      setExternalUrlInput("");
       setNewTitle("");
       setNewMerchant("");
       setNewPrice("45");
-      setIncludeShippingOnAdd(true);
-      setExternalUrlInput("");
       setNewImageUrl(EDITORIAL_IMAGES.heroGiftBox);
-      setExtractWarning(null);
       setShowAddGift(false);
-      onNotice(`« ${nextGift.title} » ajouté à la liste (démo).`);
       return;
     }
 
@@ -1172,103 +768,189 @@ export function ParentListCard({
     const res = await addGiftToSupabaseList(list.id, {
       title: newTitle,
       merchant: newMerchant || "Boutique partenaire",
-      price: targetPriceEuros,
-      shippingIncluded: shippingCents / 100,
-      imageUrl: newImageUrl,
+      price,
+      imageUrl: newImageUrl || EDITORIAL_IMAGES.heroGiftBox,
       externalUrl: externalUrlInput.trim() || undefined,
       position: list.gifts.length,
     });
     setIsAddingGift(false);
-    if (res.ok) {
-      setNewTitle("");
-      setNewMerchant("");
-      setNewPrice("45");
-      setIncludeShippingOnAdd(true);
-      setExternalUrlInput("");
-      setNewImageUrl(EDITORIAL_IMAGES.heroGiftBox);
-      setExtractWarning(null);
-      setShowAddGift(false);
-      onNotice("Nouveau cadeau ajouté à la liste.");
+
+    if (!res.ok) {
+      onNotice(res.error || "Impossible d'ajouter ce cadeau.");
+      return;
+    }
+
+    onNotice(`« ${newTitle.trim()} » ajouté à « ${list.title} » ✓`);
+    setExternalUrlInput("");
+    setNewTitle("");
+    setNewMerchant("");
+    setNewPrice("45");
+    setNewImageUrl(EDITORIAL_IMAGES.heroGiftBox);
+    setShowAddGift(false);
+    await onRefresh();
+  };
+
+  const handleAddAiSuggestion = async (suggestion: GiftSuggestion) => {
+    setAddingSuggestionId(suggestion.id);
+    try {
+      if (isDemo && onDemoChange) {
+        const newGift: SupabaseGiftItem = {
+          id: nextTempGiftId("demo-ai"),
+          position: list.gifts.length,
+          source: "ai_curated",
+          title: suggestion.title,
+          category: suggestion.category,
+          price: suggestion.price,
+          merchant: suggestion.merchant,
+          externalUrl: suggestion.externalUrl ?? null,
+          imageUrl: suggestion.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
+          whyIdeal: suggestion.whyIdeal,
+          status: "available",
+          comparedOffers: [],
+          offersUpdatedAt: null,
+          bestPriceEuros: null,
+          reservation: null,
+        };
+        onDemoChange({
+          ...list,
+          giftsCount: list.gifts.length + 1,
+          gifts: [...list.gifts, newGift],
+        });
+        onNotice(`« ${suggestion.title} » ajouté à la liste démo ✓`);
+        return;
+      }
+
+      const res = await addGiftToSupabaseList(list.id, {
+        title: suggestion.title,
+        merchant: suggestion.merchant,
+        price: suggestion.price,
+        imageUrl: suggestion.imageUrl,
+        externalUrl: suggestion.externalUrl,
+        category: suggestion.category,
+        whyIdeal: suggestion.whyIdeal,
+        position: list.gifts.length,
+      });
+
+      if (!res.ok) {
+        onNotice(res.error || "Impossible d'ajouter cette suggestion.");
+        return;
+      }
+
+      onNotice(`« ${suggestion.title} » ajouté à « ${list.title} » ✓`);
       await onRefresh();
-    } else if (res.error) {
-      onNotice(res.error);
+    } finally {
+      setAddingSuggestionId(null);
     }
   };
 
   return (
     <article
       id={`list-${list.id}`}
-      className={cn(
-        "flex flex-col gap-5 rounded-2xl border bg-white p-5 shadow-2xs sm:p-6",
-        isDemo ? "border-cream-dark" : "border-forest/35"
-      )}
+      className="flex scroll-mt-24 flex-col gap-5 rounded-2xl border border-cream-dark bg-white p-5 shadow-editorial sm:p-7"
     >
-      {/* En-tête de la liste avec KPI Cadeaux financés */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-cream-dark pb-4">
-        <div>
+      {/* En-tête de la liste */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-cream-dark pb-5">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold",
-                isDemo
-                  ? "bg-cream-dark text-muted"
-                  : "bg-forest-soft text-forest-ink"
-              )}
-            >
-              {isDemo
-                ? "Liste exemple (démo interactive)"
-                : fundedGiftsCount === totalGiftsCount && totalGiftsCount > 0
-                  ? "Tous les cadeaux financés ✓"
-                  : `Active • ${list.occasion}`}
-            </span>
-            {purchasedGiftsCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                <Bot className="h-3 w-3" />
-                {purchasedGiftsCount} acheté{purchasedGiftsCount > 1 ? "s" : ""} Bot
+            {isDemo && (
+              <span className="rounded-full bg-cream-dark px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                Exemple interactif
               </span>
             )}
+            <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
+              {list.occasion}
+              {list.eventDate ? ` • ${list.eventDate}` : ""}
+            </span>
+            {list.isPremium ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                <Crown className="h-3 w-3" />
+                Pass Liste Magique actif
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openUpgradeModal()}
+                className="inline-flex items-center gap-1 rounded-full border border-terracotta/40 bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold text-terracotta-ink transition hover:bg-terracotta hover:text-white"
+              >
+                <Sparkles className="h-3 w-3" />
+                Plan Gratuit • Passer au Pass ({formatEuro(LIST_PASS_PRICE_EUROS)})
+              </button>
+            )}
           </div>
-          <h3 className="mt-2 font-serif text-2xl font-bold text-ink">
+
+          <h3 className="font-serif text-2xl font-bold text-ink">
             {list.title}
           </h3>
-          <p className="mt-0.5 text-sm text-muted">
-            {list.occasion}
-            {list.eventDate ? ` • Échéance : ${list.eventDate}` : ""}
+          <p className="text-xs text-muted">
+            Lien invité :{" "}
+            <span className="font-medium text-ink">
+              cadeaubot.fr/liste/{list.slug}
+            </span>
           </p>
         </div>
 
-        {/* KPI Principal : Nombre de cadeaux financés par rapport à la liste */}
-        <div className="text-left sm:text-right">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Cadeaux financés
-          </p>
-          <p className="font-serif text-2xl font-bold tabular-nums text-forest">
-            {fundedGiftsCount} / {totalGiftsCount}{" "}
-            <span className="text-base font-semibold text-ink">
-              cadeau{totalGiftsCount > 1 ? "x" : ""}
-            </span>
-          </p>
-          <p className="text-xs font-medium tabular-nums text-muted">
-            Cagnotte : {formatEuro(list.collectedTotal)} /{" "}
-            {formatEuro(list.targetTotal)} ({globalPct} %)
-          </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {!list.isPremium && (
+            <button
+              type="button"
+              onClick={() => openUpgradeModal()}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>Pass Liste Magique ({formatEuro(LIST_PASS_PRICE_EUROS)})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleCopyShareUrl()}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-outline-variant bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-forest hover:bg-cream"
+          >
+            <Share2 className="h-3.5 w-3.5 text-forest" />
+            <span>{copied ? "Lien copié ✓" : "Partager aux proches"}</span>
+          </button>
+
+          <Link
+            href={`/liste/${list.slug}`}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-forest/35 bg-forest-soft/60 px-3.5 py-2 text-xs font-semibold text-forest-ink hover:bg-forest hover:text-white"
+          >
+            <span>Aperçu Vue Invité</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+
+          {!isDemo && (
+            <button
+              type="button"
+              disabled={isKeyBusy(list.id)}
+              onClick={() => void handleDeleteList()}
+              aria-label={`Supprimer la liste ${list.title}`}
+              className="inline-flex items-center justify-center rounded-sm border border-cream-dark p-2 text-muted hover:border-terracotta/40 hover:text-terracotta disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Double barre de progression : avancement cadeaux financés */}
-      <div>
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-ink">
-            {fundedGiftsCount} sur {totalGiftsCount} cadeaux financés à 100 % (
-            {giftCompletionPct} %)
-          </span>
-          <span className="text-muted">
-            {remainingTotal > 0
-              ? `Reste ${formatEuro(remainingTotal)} à collecter`
-              : "Cagnotte complète ✓"}
-          </span>
+      {/* KPI Barre : Réservations & Économies IA */}
+      <div className="rounded-xl border border-cream-dark bg-cream/45 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="font-serif text-lg font-bold tabular-nums text-ink">
+              {takenGiftsCount} / {totalGiftsCount} cadeaux réservés ou offerts
+            </span>
+            <span className="font-semibold tabular-nums text-forest">
+              ({giftCompletionPct} %)
+            </span>
+          </div>
+          {totalSavingsEuros > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-bold text-forest-ink">
+              <Tag className="h-3 w-3" />
+              -{formatEuro(totalSavingsEuros)} économisés par le comparateur IA
+            </span>
+          )}
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-cream-dark">
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
           <div
             className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
             style={{ width: `${giftCompletionPct}%` }}
@@ -1276,932 +958,612 @@ export function ParentListCard({
         </div>
       </div>
 
-      {/* Encart Lot 4B : Valorisation du bonus d'économies / report de liste */}
-      {list.bonusSavings > 0 &&
-        (() => {
-          const openBonusTargets = list.gifts.filter(
-            (g) => g.price - g.fundedAmount > 0.01 && g.status !== "purchased"
-          );
-          const effectiveBonusTargetId =
-            bonusTargetGiftId || openBonusTargets[0]?.id || "";
-          const bonusBusy = isKeyBusy(`bonus-${list.id}`);
-
-          return (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-bold text-emerald-950">
-                    Bonus d&apos;économies disponible :{" "}
-                    <span className="tabular-nums">
-                      {formatEuro(list.bonusSavings)}
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-emerald-900/80">
-                    Issu de vos achats négociés sous le budget ou d&apos;excédents de cagnotte.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {openBonusTargets.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={bonusBusy}
-                      onClick={() => {
-                        if (bonusMode !== "gift" && !bonusTargetGiftId) {
-                          setBonusTargetGiftId(openBonusTargets[0]?.id ?? "");
-                        }
-                        setBonusMode((prev) => (prev === "gift" ? null : "gift"));
-                      }}
-                      className={cn(
-                        "rounded-sm border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60",
-                        bonusMode === "gift"
-                          ? "border-forest bg-forest text-white"
-                          : "border-emerald-300 bg-white text-emerald-900 hover:border-forest"
-                      )}
-                    >
-                      Appliquer sur un cadeau
-                    </button>
-                  )}
-                  {list.bonusSavings >= 1 && (
-                    <button
-                      type="button"
-                      disabled={bonusBusy}
-                      onClick={() =>
-                        setBonusMode((prev) => (prev === "card" ? null : "card"))
-                      }
-                      className={cn(
-                        "rounded-sm border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60",
-                        bonusMode === "card"
-                          ? "border-terracotta bg-terracotta text-white"
-                          : "border-emerald-300 bg-white text-emerald-900 hover:border-terracotta"
-                      )}
-                    >
-                      Convertir en carte-cadeau digitale
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {bonusMode === "gift" && openBonusTargets.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-emerald-200 pt-3">
-                  <select
-                    aria-label="Cadeau cible pour le bonus"
-                    value={effectiveBonusTargetId}
-                    onChange={(e) => setBonusTargetGiftId(e.target.value)}
-                    className="min-w-[200px] flex-1 rounded-sm border border-emerald-200 bg-white px-2.5 py-1.5 text-xs text-ink outline-none focus:border-forest"
-                  >
-                    {openBonusTargets.map((target) => {
-                      const missing = Math.max(0, target.price - target.fundedAmount);
-                      return (
-                        <option key={target.id} value={target.id}>
-                          {target.title} (manque {formatEuro(missing)})
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={bonusBusy || !effectiveBonusTargetId}
-                    onClick={() => void handleUseBonusSavings("allocate_gift")}
-                    className="rounded-sm bg-forest px-3.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {bonusBusy ? "Application..." : "Appliquer le bonus"}
-                  </button>
-                </div>
-              )}
-
-              {bonusMode === "card" && list.bonusSavings >= 1 && (
-                <div className="mt-3 space-y-2 border-t border-emerald-200 pt-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Enseigne carte-cadeau pour le bonus"
-                      value={bonusBrand}
-                      onChange={(e) => setBonusBrand(e.target.value)}
-                      className="min-w-[200px] flex-1 rounded-sm border border-emerald-200 bg-white px-2.5 py-1.5 text-xs text-ink outline-none focus:border-forest"
-                    >
-                      {DIGITAL_GIFT_CARD_BRANDS.map((brand) => (
-                        <option key={brand} value={brand}>
-                          {brand}
-                        </option>
-                      ))}
-                      {!(DIGITAL_GIFT_CARD_BRANDS as readonly string[]).includes(
-                        CUSTOM_GIFT_CARD_BRAND_OPTION
-                      ) && (
-                        <option value={CUSTOM_GIFT_CARD_BRAND_OPTION}>
-                          Autre enseigne / bon d&apos;achat (à préciser)
-                        </option>
-                      )}
-                    </select>
-                    {bonusBrand === CUSTOM_GIFT_CARD_BRAND_OPTION && (
-                      <input
-                        type="text"
-                        value={customBonusBrand}
-                        onChange={(e) => setCustomBonusBrand(e.target.value)}
-                        placeholder="Nom de l'enseigne (ex: Oxybul, Cultura...)"
-                        className="min-w-[190px] flex-1 rounded-sm border border-emerald-200 bg-white px-2.5 py-1.5 text-xs text-ink outline-none focus:border-forest"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      disabled={
-                        bonusBusy ||
-                        (bonusBrand === CUSTOM_GIFT_CARD_BRAND_OPTION &&
-                          customBonusBrand.trim().length < 2)
-                      }
-                      onClick={() =>
-                        void handleUseBonusSavings("digital_gift_card")
-                      }
-                      className="rounded-sm bg-terracotta px-3.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                    >
-                      {bonusBusy
-                        ? "Création..."
-                        : `Demander bon (${formatEuro(list.bonusSavings)})`}
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-emerald-900/75">
-                    Traitement manuel par la conciergerie CadeauBot (ou carte multi-enseignes si un montant exact n&apos;existe pas chez ce commerçant).
-                  </p>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-      {/* Section Cadeaux de la liste */}
-      <div className="flex flex-col gap-4">
-        {/* Barre d'outils : Ajout & Suggestions IA */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-bold uppercase tracking-wider text-ink">
-            Cadeaux de la liste &amp; Suivi Bot ({list.gifts.length})
-          </h4>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openAddPanel("ai")}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-sm border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                showAddGift && addTab === "ai"
-                  ? "border-terracotta bg-terracotta text-white"
-                  : "border-terracotta/40 bg-terracotta-soft text-terracotta-ink hover:border-terracotta hover:bg-terracotta hover:text-white"
-              )}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {showAddGift && addTab === "ai"
-                ? "Masquer l'IA"
-                : "Suggestions IA"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAddPanel("url")}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-sm border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                showAddGift && addTab === "url"
-                  ? "border-forest bg-forest text-white"
-                  : "border-forest bg-forest-soft text-forest-ink hover:bg-forest hover:text-white"
-              )}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {showAddGift && addTab === "url"
-                ? "Fermer l'ajout"
-                : "Ajouter un cadeau"}
-            </button>
+      {/* Paramètres rapides de la liste (Adresse postale + Cagnotte externe) */}
+      <div className="grid gap-3 rounded-xl border border-cream-dark bg-white p-4 text-xs md:grid-cols-2">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-cream-dark bg-cream/40 p-3">
+          <input
+            type="checkbox"
+            checked={shareShipping}
+            disabled={savingSettings}
+            onChange={(e) => void handleToggleShareShipping(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-forest"
+          />
+          <div>
+            <span className="font-semibold text-ink">
+              Partager mon adresse postale après réservation
+            </span>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Dévoilée uniquement à l&apos;invité qui vient de réserver un
+              cadeau pour faciliter la livraison directe.
+            </p>
           </div>
-        </div>
+        </label>
 
-        {/* Panneau d'ajout : Onglet Suggestions IA OU Lien URL / Manuel */}
-        {showAddGift && (
-          <div className="animate-fade-up rounded-xl border border-forest/30 bg-cream p-4 sm:p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-cream-dark pb-3">
-              <div className="inline-flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openAddPanel("ai")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition",
-                    addTab === "ai"
-                      ? "border-terracotta bg-terracotta text-white"
-                      : "border-cream-dark bg-white text-ink hover:border-terracotta/50"
-                  )}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Rappel IA de suggestion
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddTab("url")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition",
-                    addTab === "url"
-                      ? "border-forest bg-forest text-white"
-                      : "border-cream-dark bg-white text-ink hover:border-forest/50"
-                  )}
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                  Par lien URL ou manuel
-                </button>
-              </div>
+        <form
+          onSubmit={handleSaveExternalPotUrl}
+          className="flex flex-col justify-between gap-2 rounded-lg border border-cream-dark bg-cream/40 p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Wallet className="h-3.5 w-3.5 text-forest" />
+              Lien cagnotte externe (Twint, PayPal.me, Wero…)
+            </span>
+            {!list.isPremium && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                <Lock className="h-2.5 w-2.5" />
+                Pass requis
+              </span>
+            )}
+          </div>
 
+          <div className="flex gap-2">
+            <input
+              type="url"
+              value={externalPotInput}
+              disabled={!list.isPremium || savingSettings}
+              onChange={(e) => setExternalPotInput(e.target.value)}
+              placeholder={
+                list.isPremium
+                  ? "https://paypal.me/monnom"
+                  : "Débloquez le Pass pour ajouter votre lien externe"
+              }
+              className="min-w-0 flex-1 rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
+            />
+            {list.isPremium ? (
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              >
+                <Save className="h-3 w-3" />
+                Enregistrer
+              </button>
+            ) : (
               <button
                 type="button"
-                onClick={() => setShowAddGift(false)}
-                className="text-xs font-semibold text-muted hover:text-ink"
+                onClick={() =>
+                  openUpgradeModal(
+                    "Ajoutez votre propre lien Twint, PayPal.me, Wero ou Lydia en activant le Pass Liste Magique."
+                  )
+                }
+                className="shrink-0 rounded-md border border-forest bg-white px-3 py-1.5 text-xs font-semibold text-forest hover:bg-forest-soft"
               >
-                Fermer
+                Débloquer
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+
+      {/* Barre outils catalogue : Filtres + Ajout IA / URL + Switch Grille/Carrousel */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="mr-1 inline-flex items-center gap-1 font-semibold text-muted">
+            <Filter className="h-3.5 w-3.5" />
+            Filtrer :
+          </span>
+          {(
+            [
+              { id: "all", label: `Tous (${totalGiftsCount})` },
+              { id: "available", label: `Disponibles (${availableGiftsCount})` },
+              { id: "reserved", label: `Réservés (${reservedGiftsCount})` },
+              { id: "purchased", label: `Offerts (${purchasedGiftsCount})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setStatusFilter(item.id)}
+              className={cn(
+                "rounded-full border px-3 py-1 font-medium transition",
+                statusFilter === item.id
+                  ? "border-forest bg-forest text-white"
+                  : "border-cream-dark bg-cream/50 text-ink hover:border-forest/40"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openAddPanel("ai")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
+              showAddGift && addTab === "ai"
+                ? "border-terracotta bg-terracotta text-white"
+                : "border-terracotta/40 bg-terracotta-soft text-terracotta-ink hover:bg-terracotta hover:text-white"
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Suggestions IA
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddPanel("url")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
+              showAddGift && addTab === "url"
+                ? "border-forest bg-forest text-white"
+                : "border-outline-variant bg-white text-ink hover:border-forest"
+            )}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Ajouter un cadeau / URL
+          </button>
+
+          <div className="inline-flex rounded-lg border border-cream-dark bg-cream/60 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
+                viewMode === "grid"
+                  ? "bg-white text-ink shadow-xs"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Grille
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("carousel")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
+                viewMode === "carousel"
+                  ? "bg-white text-ink shadow-xs"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <Rows3 className="h-3.5 w-3.5" />
+              Carrousel
+            </button>
+          </div>
+
+          {viewMode === "carousel" && filteredGifts.length > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => scrollCarousel("left")}
+                aria-label="Défiler vers la gauche"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollCarousel("right")}
+                aria-label="Défiler vers la droite"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
+          )}
+        </div>
+      </div>
 
-            {addTab === "ai" ? (
-              <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-3">
-                    <label className="mb-1 block text-xs font-semibold text-ink">
-                      Prénom
-                    </label>
-                    <input
-                      type="text"
-                      value={aiChildName}
-                      onChange={(e) => setAiChildName(e.target.value)}
-                      className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-xs text-ink outline-none focus:border-forest"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-ink">
-                      Âge (ans)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={16}
-                      value={aiAge}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setAiAge(
-                          Number.isFinite(val)
-                            ? Math.max(0, Math.min(16, Math.round(val)))
-                            : 0
-                        );
-                      }}
-                      className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-xs tabular-nums text-ink outline-none focus:border-forest"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="mb-1 block text-xs font-semibold text-ink">
-                      Précision pour l&apos;IA (optionnel)
-                    </label>
-                    <input
-                      type="text"
-                      value={aiDescription}
-                      onChange={(e) => setAiDescription(e.target.value)}
-                      placeholder="Ex : sans écran, fusée, puzzle..."
-                      className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-xs text-ink outline-none focus:border-forest"
-                    />
-                  </div>
-                  <div className="flex items-end sm:col-span-3">
-                    <button
-                      type="button"
-                      disabled={isLoadingAi}
-                      onClick={() =>
-                        void fetchAiSuggestions(
-                          undefined,
-                          aiSuggestions.length > 0
-                        )
-                      }
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-sm bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                    >
-                      {isLoadingAi ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      )}
-                      Relancer l&apos;IA
-                    </button>
-                  </div>
+      {/* Panneau dépliable : Ajout cadeau IA ou URL */}
+      {showAddGift && (
+        <div className="rounded-xl border border-cream-dark bg-cream/55 p-4">
+          {addTab === "ai" ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-serif text-base font-bold text-ink">
+                    Suggestions personnalisées par IA
+                  </h4>
+                  <p className="text-xs text-muted">
+                    {list.isPremium
+                      ? "Pass actif : générations étendues et recherche web sur-mesure."
+                      : `Plan gratuit : ${list.aiGenerationsUsed} / 2 générations utilisées sur cette liste.`}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  disabled={isLoadingAi}
+                  onClick={() => void fetchAiSuggestions(undefined, true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                >
+                  {isLoadingAi ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Nouvelles idées
+                </button>
+              </div>
 
-                {/* Tags de passions */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[11px] font-semibold text-muted">
-                    Passions :
-                  </span>
-                  {PASSION_TAGS.map((tag) => {
-                    const active = aiPassions.includes(tag.label);
+              <div className="grid gap-3 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={aiChildName}
+                  onChange={(e) => setAiChildName(e.target.value)}
+                  placeholder="Prénom"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={18}
+                  value={aiAge}
+                  onChange={(e) => setAiAge(Number(e.target.value) || 0)}
+                  placeholder="Âge"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                />
+                <input
+                  type="text"
+                  value={aiDescription}
+                  onChange={(e) => setAiDescription(e.target.value)}
+                  placeholder="Précision (ex : vélo, sans écran…)"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {PASSION_TAGS.map((tag) => {
+                  const active = aiPassions.includes(tag.label);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      onClick={() => toggleAiPassion(tag.label)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                        active
+                          ? "border-forest bg-forest text-white"
+                          : "border-cream-dark bg-white text-ink"
+                      )}
+                    >
+                      {tag.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {aiError && (
+                <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
+                  {aiError}
+                </div>
+              )}
+
+              {aiReasoningSummary && (
+                <p className="text-[11px] text-muted">
+                  <strong className="text-ink">
+                    {aiEngineLabel || "IA"} :
+                  </strong>{" "}
+                  {aiReasoningSummary}
+                </p>
+              )}
+
+              {aiSuggestions.length > 0 && (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {aiSuggestions.map((s) => {
+                    const alreadyInList = existingGiftTitles.has(
+                      s.title.trim().toLowerCase()
+                    );
                     return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => toggleAiPassion(tag.label)}
-                        className={cn(
-                          "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition",
-                          active
-                            ? "border-forest bg-forest-soft text-forest-ink"
-                            : "border-outline-variant bg-white text-muted hover:text-ink"
-                        )}
+                      <div
+                        key={s.id}
+                        className="flex flex-col justify-between rounded-xl border border-cream-dark bg-white p-3 text-xs"
                       >
-                        {tag.label}
-                      </button>
+                        <div className="flex gap-2.5">
+                          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-cream">
+                            <SafeGiftImage
+                              src={s.imageUrl}
+                              alt={s.title}
+                              fill
+                              className="object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 font-bold text-ink">
+                              {s.title}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted">
+                              {s.merchant} •{" "}
+                              <strong className="tabular-nums text-forest">
+                                {formatEuro(s.price)}
+                              </strong>
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={
+                            alreadyInList || addingSuggestionId === s.id
+                          }
+                          onClick={() => void handleAddAiSuggestion(s)}
+                          className="mt-2.5 w-full rounded-lg bg-forest py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:bg-cream-dark disabled:text-muted"
+                        >
+                          {alreadyInList
+                            ? "Déjà dans la liste ✓"
+                            : addingSuggestionId === s.id
+                              ? "Ajout..."
+                              : "+ Ajouter à la liste"}
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
-
-                {(aiEngineLabel || aiReasoningSummary) && !isLoadingAi && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-forest/20 bg-white px-3 py-2 text-xs">
-                    {aiEngineLabel && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-forest-soft px-2.5 py-0.5 text-[10px] font-bold text-forest-ink">
-                        <Sparkles className="h-3 w-3 text-forest" />
-                        {aiEngineLabel}
-                      </span>
-                    )}
-                    {aiReasoningSummary && (
-                      <span className="text-[11px] text-muted">
-                        {aiReasoningSummary}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {aiError && (
-                  <p className="rounded-md bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink">
-                    {aiError}
-                  </p>
-                )}
-
-                {isLoadingAi ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-xs font-medium text-muted">
-                    <Loader2 className="h-4 w-4 animate-spin text-forest" />
-                    Recherche de suggestions personnalisées par CadeauBot IA...
-                  </div>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {aiSuggestions.map((s) => {
-                      const alreadyInList = existingGiftTitles.has(
-                        s.title.trim().toLowerCase()
-                      );
-                      const isAddingThis = addingSuggestionId === s.id;
-                      return (
-                        <div
-                          key={s.id}
-                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-cream-dark bg-white p-3"
-                        >
-                          <div>
-                            <div className="relative h-28 w-full overflow-hidden rounded-lg bg-cream">
-                              <SafeGiftImage
-                                src={s.imageUrl}
-                                alt={s.title}
-                                fill
-                                className="object-cover"
-                              />
-                              <span className="absolute right-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                                {s.aiScore} % affinité
-                              </span>
-                            </div>
-                            <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-terracotta">
-                              {s.category}
-                            </p>
-                            <h5 className="mt-0.5 line-clamp-1 font-serif text-sm font-bold text-ink">
-                              {s.title}
-                            </h5>
-                            <div className="mt-0.5 flex items-center justify-between text-xs">
-                              <span className="text-muted">{s.merchant}</span>
-                              <span className="font-bold tabular-nums text-forest">
-                                {formatEuro(s.price)}
-                              </span>
-                            </div>
-                            <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted">
-                              {s.whyIdeal}
-                            </p>
-                          </div>
-
-                          {alreadyInList ? (
-                            <span className="inline-flex items-center justify-center gap-1 rounded-sm bg-forest-soft px-3 py-1.5 text-[11px] font-semibold text-forest-ink">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Déjà dans la liste
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isAddingThis}
-                              onClick={() => void handleAddSuggestedGift(s)}
-                              className="inline-flex items-center justify-center gap-1 rounded-sm bg-terracotta px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                            >
-                              {isAddingThis ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Plus className="h-3.5 w-3.5" />
-                              )}
-                              Ajouter à la liste
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div>
-                <p className="text-sm font-bold text-ink">
-                  Ajouter un objet par lien ou manuellement à « {list.title} »
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <input
-                    type="url"
-                    value={externalUrlInput}
-                    onChange={(e) => setExternalUrlInput(e.target.value)}
-                    placeholder="Coller un lien produit (ex : https://www.fr.fnac.ch/...)"
-                    className="min-w-[220px] flex-1 rounded-md border border-outline-variant bg-white px-3.5 py-2 text-sm text-ink outline-none focus:border-forest"
-                  />
-                  <button
-                    type="button"
-                    disabled={isExtracting}
-                    onClick={handleAnalyzeUrl}
-                    className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {isExtracting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Link2 className="h-3.5 w-3.5" />
-                    )}
-                    Analyser le lien
-                  </button>
-                </div>
-
-                {extractWarning && (
-                  <p className="mt-2.5 rounded-md bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink">
-                    {extractWarning}
-                  </p>
-                )}
-
-                <form
-                  onSubmit={handleCreateGift}
-                  className="mt-4 grid gap-3 sm:grid-cols-12"
-                >
-                  <div className="relative h-24 w-full overflow-hidden rounded-lg border border-cream-dark bg-white sm:col-span-3">
-                    <SafeGiftImage
-                      src={newImageUrl || EDITORIAL_IMAGES.heroGiftBox}
-                      alt={newTitle || "Aperçu cadeau"}
-                      fill
-                      className="object-cover"
-                    />
-                  </div>
-
-                  <div className="grid gap-3 sm:col-span-9 sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        Titre du cadeau
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newTitle}
-                        onChange={(e) => setNewTitle(e.target.value)}
-                        placeholder="Ex : Kidi DJ Mix Pro"
-                        className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        Marchand
-                      </label>
-                      <input
-                        type="text"
-                        value={newMerchant}
-                        onChange={(e) => setNewMerchant(e.target.value)}
-                        placeholder="Fnac, Oxybul..."
-                        className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        Prix (€)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        step="0.5"
-                        required
-                        value={newPrice}
-                        onChange={(e) => setNewPrice(e.target.value)}
-                        className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-sm tabular-nums text-ink outline-none focus:border-forest"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-cream-dark bg-white px-3 py-2 text-xs text-ink">
-                        <input
-                          type="checkbox"
-                          checked={includeShippingOnAdd}
-                          onChange={(e) =>
-                            setIncludeShippingOnAdd(e.target.checked)
-                          }
-                          className="h-3.5 w-3.5 rounded accent-forest"
-                        />
-                        <span>
-                          Inclure livraison estimée (+4,90 € sous 60 €) → cible
-                          :{" "}
-                          <strong className="tabular-nums text-forest-ink">
-                            {formatEuro(
-                              computeAllInTargetPrice(
-                                Math.max(1, Number(newPrice) || 40),
-                                includeShippingOnAdd
-                              ).targetPriceEuros
-                            )}
-                          </strong>
-                        </span>
-                      </label>
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        URL de l&apos;image (https://... ou chemin /images/...)
-                      </label>
-                      <input
-                        type="text"
-                        value={newImageUrl}
-                        onChange={(e) => setNewImageUrl(e.target.value)}
-                        placeholder="https://... ou /images/hero-gift-box.svg"
-                        className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-xs text-ink outline-none focus:border-forest"
-                      />
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {QUICK_IMAGE_PRESETS.map((preset) => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => setNewImageUrl(preset.url)}
-                            className="rounded-full border border-outline-variant bg-white px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:border-forest hover:text-ink"
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end sm:col-span-2">
-                      <button
-                        type="submit"
-                        disabled={isAddingGift}
-                        className="inline-flex items-center gap-1.5 rounded-sm bg-terracotta px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                      >
-                        {isAddingGift && (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        )}
-                        Enregistrer dans la liste
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Barre de filtres statut + bascule Grille / Carrousel (réexploitée de la vue Invité) */}
-        {list.gifts.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cream-dark bg-cream/45 px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="mr-1 inline-flex items-center gap-1 font-semibold text-muted">
-                <Filter className="h-3 w-3" />
-                Filtrer :
-              </span>
-              {(
-                [
-                  { id: "all", label: `Tous (${totalGiftsCount})` },
-                  { id: "open", label: `À financer (${openGiftsCount})` },
-                  { id: "funded", label: `Financés (${fundedPendingCount})` },
-                  {
-                    id: "purchased",
-                    label: `Achetés Bot (${purchasedGiftsCount})`,
-                  },
-                ] as const
-              ).map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => setStatusFilter(pill.id)}
-                  className={cn(
-                    "rounded-full border px-3 py-1 font-medium transition",
-                    statusFilter === pill.id
-                      ? "border-forest bg-forest text-white"
-                      : "border-cream-dark bg-white text-ink hover:border-forest/40"
-                  )}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-lg border border-cream-dark bg-white p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("grid")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold transition",
-                    viewMode === "grid"
-                      ? "bg-forest-soft text-forest-ink"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                  Grille
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("carousel")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold transition",
-                    viewMode === "carousel"
-                      ? "bg-forest-soft text-forest-ink"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  <Rows3 className="h-3.5 w-3.5" />
-                  Carrousel
-                </button>
-              </div>
-
-              {viewMode === "carousel" && filteredGifts.length > 1 && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => scrollCarousel("left")}
-                    aria-label="Défiler les cadeaux vers la gauche"
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => scrollCarousel("right")}
-                    aria-label="Défiler les cadeaux vers la droite"
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
               )}
             </div>
-          </div>
-        )}
-
-        {/* Affichage des cartes cadeaux en Grille (3 colonnes sur desktop) ou Carrousel */}
-        {list.gifts.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-outline-variant bg-cream/60 p-5 text-center text-sm text-muted">
-            Cette liste ne contient encore aucun cadeau. Cliquez sur «
-            Suggestions IA » ou « Ajouter un cadeau » ci-dessus.
-          </p>
-        ) : filteredGifts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-cream-dark bg-cream/40 px-4 py-8 text-center">
-            <p className="text-sm font-medium text-ink">
-              Aucun cadeau dans ce filtre.
-            </p>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("all")}
-              className="mt-2 rounded-sm bg-forest px-3.5 py-1.5 text-xs font-semibold text-white"
-            >
-              Afficher tous les cadeaux
-            </button>
-          </div>
-        ) : (
-          <div
-            ref={viewMode === "carousel" ? trackRef : undefined}
-            className={cn(
-              viewMode === "carousel"
-                ? "flex items-start gap-4 overflow-x-auto pb-3 snap-x snap-mandatory scroll-smooth"
-                : "grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3"
-            )}
-          >
-            {filteredGifts.map((gift) => {
-              const gPct =
-                gift.price > 0
-                  ? Math.min(100, Math.round((gift.fundedAmount / gift.price) * 100))
-                  : 0;
-              const gRemaining = Math.max(0, gift.price - gift.fundedAmount);
-              const isFunded = gRemaining <= 0.01;
-              const isPurchased = gift.status === "purchased";
-              const giftContribs = list.contributions.filter(
-                (c) => c.giftId === gift.id
-              );
-              const giftLogs = (list.agentLogs ?? []).filter(
-                (log) => log.giftId === gift.id
-              );
-              const rawOrder = gift.conciergeOrder ?? null;
-              const activeOrder =
-                rawOrder && rawOrder.workflowStatus !== "cancelled"
-                  ? rawOrder
-                  : null;
-              const wf = activeOrder?.workflowStatus ?? null;
-
-              return (
-                <div
-                  id={`gift-${gift.id}`}
-                  key={gift.id}
-                  className={cn(
-                    "flex flex-col justify-between overflow-hidden rounded-xl border transition-all",
-                    viewMode === "carousel" &&
-                    "w-[280px] shrink-0 snap-start sm:w-[300px]",
-                    isPurchased || wf === "ordered"
-                      ? "border-forest bg-forest-soft/25"
-                      : isFunded
-                        ? "border-forest/50 bg-cream/60"
-                        : "border-cream-dark bg-white"
-                  )}
+          ) : (
+            <form onSubmit={handleAddGiftFromUrl} className="space-y-3 text-xs">
+              <h4 className="font-serif text-base font-bold text-ink">
+                Ajouter un cadeau par lien URL ou saisie directe
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="url"
+                  value={externalUrlInput}
+                  onChange={(e) => setExternalUrlInput(e.target.value)}
+                  placeholder="https://www.oxybul.com/..."
+                  className="min-w-0 flex-1 rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                />
+                <button
+                  type="button"
+                  disabled={isExtracting || !externalUrlInput.trim()}
+                  onClick={() => void handleExtractUrl()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-forest bg-forest-soft px-3 py-2 font-semibold text-forest-ink hover:bg-forest hover:text-white disabled:opacity-50"
                 >
+                  <Link2 className="h-3.5 w-3.5" />
+                  {isExtracting ? "Analyse..." : "Extraire fiche"}
+                </button>
+              </div>
+
+              {extractWarning && (
+                <p className="text-[11px] font-medium text-terracotta-ink">
+                  {extractWarning}
+                </p>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-4">
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Titre du cadeau *"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-2 sm:col-span-2"
+                />
+                <input
+                  type="text"
+                  value={newMerchant}
+                  onChange={(e) => setNewMerchant(e.target.value)}
+                  placeholder="Marchand (ex : Fnac)"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-2"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  value={newPrice}
+                  onChange={(e) => setNewPrice(e.target.value)}
+                  placeholder="Prix €"
+                  className="rounded-lg border border-cream-dark bg-white px-3 py-2 tabular-nums"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-muted">Visuel :</span>
+                {QUICK_IMAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setNewImageUrl(preset.url)}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                      newImageUrl === preset.url
+                        ? "border-forest bg-forest-soft text-forest-ink"
+                        : "border-cream-dark bg-white text-muted"
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <input
+                  type="text"
+                  value={newImageUrl}
+                  onChange={(e) => setNewImageUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="min-w-[180px] flex-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1 text-[11px]"
+                />
+                <button
+                  type="submit"
+                  disabled={isAddingGift || !newTitle.trim()}
+                  className="rounded-lg bg-terracotta px-4 py-2 font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                >
+                  {isAddingGift ? "Ajout..." : "Ajouter à la liste"}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* Catalogue Grille ou Carrousel */}
+      {filteredGifts.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-cream-dark bg-cream/40 px-4 py-10 text-center text-xs text-muted">
+          Aucun cadeau ne correspond à ce filtre.
+        </div>
+      ) : (
+        <div
+          ref={viewMode === "carousel" ? trackRef : undefined}
+          className={cn(
+            viewMode === "carousel"
+              ? "flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 scroll-smooth"
+              : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          )}
+        >
+          {filteredGifts.map((gift) => {
+            const giftLogs = list.agentLogs.filter((l) => l.giftId === gift.id);
+            const busy = isKeyBusy(gift.id);
+            const hasSavings =
+              typeof gift.bestPriceEuros === "number" &&
+              gift.bestPriceEuros > 0 &&
+              gift.bestPriceEuros < gift.price - 0.01;
+            const savedEuros = hasSavings
+              ? Math.round((gift.price - gift.bestPriceEuros!) * 100) / 100
+              : 0;
+
+            return (
+              <div
+                key={gift.id}
+                id={`gift-${gift.id}`}
+                className={cn(
+                  "flex flex-col overflow-hidden rounded-xl border border-cream-dark bg-white transition-shadow hover:shadow-sm",
+                  viewMode === "carousel" && "w-[275px] shrink-0 snap-start"
+                )}
+              >
+                <div className="relative h-40 w-full bg-cream">
+                  <SafeGiftImage
+                    src={gift.imageUrl}
+                    alt={gift.title}
+                    fill
+                    className="object-cover"
+                  />
+                  <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
+                    {gift.status === "purchased" ? (
+                      <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                        Offert ✓
+                      </span>
+                    ) : gift.status === "reserved" ? (
+                      <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                        Réservé • {gift.reservation?.guestName || "Proche"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-ink shadow-xs">
+                        Disponible
+                      </span>
+                    )}
+
+                    {hasSavings && (
+                      <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
+                        -{formatEuro(savedEuros)} IA
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4 text-xs">
                   <div>
-                    {/* Bandeau Photo éditorial + actions rapides */}
-                    <div className="relative h-40 w-full bg-cream">
-                      <SafeGiftImage
-                        src={gift.imageUrl}
-                        alt={gift.title}
-                        fill
-                        className="object-cover"
-                      />
-
-                      <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
-                        {isPurchased || wf === "ordered" ? (
-                          <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                            Achat Bot ✓
-                          </span>
-                        ) : wf === "parent_approved" ? (
-                          <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                            Validé • Commande en cours
-                          </span>
-                        ) : wf === "proposal_ready" && isFunded ? (
-                          <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                            Offre IA à valider
-                          </span>
-                        ) : isFunded ? (
-                          <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                            100 % financé
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink shadow-xs">
-                            Reste {formatEuro(gRemaining)}
-                          </span>
-                        )}
-                      </div>
-
-                      {!isGiftDeletionLocked(gift) && (
-                        <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={isKeyBusy(gift.id)}
-                            onClick={() => handleDeleteGift(gift)}
-                            title="Supprimer ce cadeau"
-                            aria-label={`Supprimer ${gift.title}`}
-                            className="rounded-sm border border-cream-dark bg-white/95 p-1 text-muted shadow-xs transition-colors hover:border-terracotta hover:text-terracotta"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Corps de carte épuré */}
-                    <div className="space-y-3 p-4">
-                      <div>
-                        <p className="line-clamp-1 text-[10px] font-bold uppercase tracking-wider text-terracotta">
-                          {gift.category || gift.merchant}
-                        </p>
-                        <h5 className="mt-0.5 line-clamp-2 font-serif text-base font-bold leading-snug text-ink">
-                          {gift.title}
-                        </h5>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                          <span className="font-medium text-ink">
-                            {gift.merchant}
-                          </span>
-                          <span>•</span>
-                          <span className="font-bold tabular-nums text-forest">
-                            {formatEuro(gift.price)}
-                          </span>
-                          {gift.externalUrl && (
-                            <a
-                              href={gift.externalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold text-terracotta hover:underline"
-                            >
-                              Lien
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Barre de progression concise */}
-                      <div>
-                        <div className="mb-1 flex items-baseline justify-between text-xs">
-                          <span className="font-semibold tabular-nums text-ink">
-                            {formatEuro(gift.fundedAmount)} /{" "}
-                            {formatEuro(gift.price)} ({gPct} %)
-                          </span>
-                          <span className="text-[11px] font-medium text-muted">
-                            {giftContribs.length > 0
-                              ? `${giftContribs.length} participation${giftContribs.length > 1 ? "s" : ""}`
-                              : isFunded
-                                ? "Financé à 100 %"
-                                : `Reste ${formatEuro(gRemaining)}`}
-                          </span>
-                        </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-cream-dark">
-                          <div
-                            className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
-                            style={{ width: `${gPct}%` }}
-                          />
-                        </div>
-                      </div>
+                    <p className="line-clamp-1 text-[10px] font-bold uppercase tracking-wider text-terracotta">
+                      {gift.category}
+                    </p>
+                    <h4 className="mt-0.5 line-clamp-2 font-serif text-base font-bold leading-snug text-ink">
+                      {gift.title}
+                    </h4>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2 text-muted">
+                      <span className="truncate">{gift.merchant}</span>
+                      <span className="font-bold tabular-nums text-ink">
+                        {hasSavings
+                          ? `${formatEuro(gift.bestPriceEuros!)} (vs ${formatEuro(gift.price)})`
+                          : formatEuro(gift.price)}
+                      </span>
                     </div>
                   </div>
 
-                  {/* Stepper IA 4 étapes (ouvre le panneau latéral détaillé au clic) */}
-                  <GiftAgentStepper
-                    gift={gift}
-                    logs={giftLogs}
-                    onOpenDetails={() => setActiveDrawerGiftId(gift.id)}
-                  />
-
-                  {/* Pied de carte minimaliste à 1 action principale */}
-                  {isPurchased || wf === "ordered" ? (
-                    <div className="flex items-center justify-between gap-2 border-t border-cream-dark bg-forest-soft/35 px-4 py-2.5 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-forest-ink">
-                        <CheckCircle2 className="h-4 w-4 text-forest" />
-                        Commandé chez {activeOrder?.orderMerchant || gift.merchant} ✓
-                      </span>
+                  <div className="mt-3 flex items-center gap-2">
+                    {gift.status === "available" ? (
                       <button
                         type="button"
-                        onClick={() => setActiveDrawerGiftId(gift.id)}
-                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-forest hover:underline"
+                        disabled={busy}
+                        onClick={() => void handleComparePrices(gift)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-forest/35 bg-forest-soft/75 px-3 py-2 text-[11px] font-bold text-forest-ink transition hover:bg-forest hover:text-white disabled:opacity-60"
                       >
-                        Suivi
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : wf === "parent_approved" ? (
-                    <div className="flex items-center justify-between gap-2 border-t border-cream-dark bg-forest-soft/45 px-4 py-2.5 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-forest-ink">
-                        <Truck className="h-4 w-4 text-forest" />
-                        Validé ({activeOrder?.approvedMerchant || gift.merchant})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveDrawerGiftId(gift.id)}
-                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-forest hover:underline"
-                      >
-                        Détails
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : isFunded && wf === "proposal_ready" ? (
-                    <div className="border-t border-forest/25 bg-cream/65 px-4 py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setActiveDrawerGiftId(gift.id)}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-sm bg-forest px-3 py-2 text-xs font-semibold text-white hover:opacity-95"
-                      >
-                        <Bot className="h-3.5 w-3.5" />
-                        Choisir le marchand &amp; valider
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : isFunded ? (
-                    <div className="border-t border-cream-dark bg-cream/45 px-4 py-2.5">
-                      <button
-                        type="button"
-                        disabled={isKeyBusy(gift.id)}
-                        onClick={() =>
-                          void handleCompareGiftOffers(gift, {
-                            openDrawerIfNone: true,
-                          })
-                        }
-                        className="flex w-full items-center justify-center gap-1.5 rounded-sm bg-forest px-3 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                      >
-                        {isKeyBusy(gift.id) ? (
+                        {busy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Bot className="h-3.5 w-3.5" />
                         )}
-                        {isKeyBusy(gift.id)
-                          ? "Comparaison en cours..."
-                          : "Comparer les offres IA"}
+                        {gift.comparedOffers.length > 0
+                          ? "Actualiser prix"
+                          : "Comparer les prix"}
                       </button>
-                    </div>
-                  ) : (
-                    <div className="border-t border-cream-dark bg-cream/45 px-4 py-2.5">
+                    ) : (
                       <button
                         type="button"
                         onClick={() => setActiveDrawerGiftId(gift.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-sm border border-forest/40 bg-forest-soft px-3 py-1.5 text-xs font-semibold text-forest-ink transition-colors hover:bg-forest hover:text-white"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-cream-dark bg-cream/60 px-3 py-2 text-[11px] font-semibold text-ink hover:border-forest"
                       >
-                        <span>
-                          Compléter ({formatEuro(gRemaining)}) / Gérer
-                        </span>
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
+                        Gérer la réservation
                       </button>
-                    </div>
-                  )}
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawerGiftId(gift.id)}
+                      className="rounded-lg border border-cream-dark px-2.5 py-2 text-[11px] font-semibold text-muted hover:border-forest hover:text-ink"
+                    >
+                      Détails
+                    </button>
+                  </div>
+                </div>
+
+                <GiftAgentStepper
+                  gift={gift}
+                  logs={giftLogs}
+                  onOpenDetails={() => setActiveDrawerGiftId(gift.id)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Mots privés des proches (issus de gift_reservations) */}
+      <div className="rounded-xl border border-cream-dark bg-cream/35 p-4 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
+            <MessageSquare className="h-3.5 w-3.5 text-forest" />
+            Mots privés des proches ({list.reservations.length})
+          </span>
+          <span className="text-[11px] text-muted">
+            Masqués sur la vue invité
+          </span>
+        </div>
+
+        {list.reservations.length === 0 ? (
+          <p className="mt-2 text-muted">
+            Aucune réservation enregistrée pour le moment.
+          </p>
+        ) : (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {list.reservations.map((res: SupabaseReservationItem) => {
+              const targetGift = list.gifts.find((g) => g.id === res.giftId);
+              return (
+                <div
+                  key={res.id}
+                  className="rounded-lg border border-cream-dark bg-white p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink">{res.guestName}</span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                        res.status === "purchased"
+                          ? "bg-forest-soft text-forest-ink"
+                          : "bg-terracotta-soft text-terracotta-ink"
+                      )}
+                    >
+                      {res.status === "purchased" ? "Offert ✓" : "Réservé"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    Pour : {targetGift?.title || "Cadeau"} • {res.createdAtLabel}
+                  </p>
+                  <p className="mt-1.5 text-ink">
+                    {res.guestMessage
+                      ? `« ${res.guestMessage} »`
+                      : "(Aucun mot joint)"}
+                  </p>
                 </div>
               );
             })}
@@ -2209,222 +1571,43 @@ export function ParentListCard({
         )}
       </div>
 
-      {/* Messages privés des proches (réservés aux parents) */}
-      {list.contributions.length > 0 && (
-        <div className="rounded-xl border border-forest/20 bg-forest-soft/35 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h4 className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-forest-ink">
-              <MessageSquare className="h-3.5 w-3.5 text-forest" />
-              Messages privés des proches ({list.contributions.length})
-            </h4>
-            <span className="inline-flex items-center gap-1 rounded-full border border-forest/25 bg-white px-2.5 py-0.5 text-[11px] font-medium text-forest-ink">
-              <Lock className="h-3 w-3" />
-              Masqués sur la vue invité
-            </span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {list.contributions.map((contrib) => {
-              const targetGift = list.gifts.find((g) => g.id === contrib.giftId);
-              return (
-                <div
-                  key={contrib.id}
-                  className="rounded-lg border border-cream-dark bg-white px-3.5 py-2.5 text-xs"
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-semibold text-ink">
-                      {contrib.guestName}
-                    </span>
-                    <span className="font-bold tabular-nums text-forest">
-                      {formatEuro(contrib.amount)}
-                    </span>
-                  </div>
-                  {targetGift && (
-                    <p className="mt-0.5 text-[11px] text-muted">
-                      Pour : {targetGift.title} • {contrib.createdAtLabel}
-                    </p>
-                  )}
-                  {contrib.message ? (
-                    <p className="mt-1.5 italic text-ink/90">
-                      « {contrib.message} »
-                    </p>
-                  ) : (
-                    <p className="mt-1.5 text-[11px] text-muted">
-                      (Aucun mot joint)
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Panneau transparent Lot 1 : Compléter toute la liste via Stripe Checkout */}
-      {confirmingCompleteList &&
-        remainingTotal > 0 &&
-        (() => {
-          const chargeEuros = Math.max(
-            1,
-            Math.round(remainingTotal * 100) / 100
-          );
-          const feeEuros = calculateConciergeFeeEuros(chargeEuros);
-          const totalEuros = Math.round((chargeEuros + feeEuros) * 100) / 100;
-          return (
-            <div className="rounded-xl border border-forest/35 bg-cream/70 p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-ink">
-                <span className="inline-flex items-center gap-1.5 text-sm">
-                  <ShieldCheck className="h-4 w-4 text-forest" />
-                  Compléter toute la liste par carte bancaire (Stripe)
-                </span>
-                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] tabular-nums text-forest-ink ring-1 ring-cream-dark">
-                  Frais conciergerie : 5 % + 0,50 € (max 9 €)
-                </span>
-              </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-                Ces frais permettent de faire gagner du temps aux parents tout
-                en assurant un cadeau de qualité, personnalisé et au prix juste
-                (paiement sécurisé, veille prix et livraison gérée).
-              </p>
-              {remainingTotal < 1 && (
-                <p className="mt-1 text-[11px] font-medium text-terracotta-ink">
-                  Minimum Stripe de 1,00 € appliqué : le surplus de{" "}
-                  {formatEuro(1 - remainingTotal)} est conservé en bonus sur
-                  votre liste.
-                </p>
-              )}
-              <div className="mt-3 grid gap-3 sm:grid-cols-12 sm:items-end">
-                <div className="space-y-1 text-xs tabular-nums sm:col-span-7">
-                  <div className="flex justify-between text-muted">
-                    <span>
-                      Solde restant ({openGiftsCount} cadeau
-                      {openGiftsCount > 1 ? "x" : ""})
-                    </span>
-                    <span className="font-medium text-ink">
-                      {formatEuro(chargeEuros)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-muted">
-                    <span>Frais de conciergerie CadeauBot</span>
-                    <span className="font-medium text-ink">
-                      {formatEuro(feeEuros)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-cream-dark pt-1 text-sm font-bold text-ink">
-                    <span>Total réglé via Stripe</span>
-                    <span>{formatEuro(totalEuros)}</span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap justify-end gap-2 sm:col-span-5">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingCompleteList(false)}
-                    className="rounded-sm border border-cream-dark bg-white px-3.5 py-2 text-xs font-semibold text-muted hover:text-ink"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isKeyBusy(list.id)}
-                    onClick={() => void handleStartListCompletionCheckout()}
-                    className="inline-flex items-center gap-1.5 rounded-sm bg-terracotta px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {isKeyBusy(list.id) ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5" />
-                    )}
-                    Payer {formatEuro(totalEuros)} via Stripe
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-
-      {/* Actions globales de la liste */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-cream-dark pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopyShareUrl}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-terracotta/35 bg-terracotta-soft px-3.5 py-2 text-xs font-semibold text-terracotta-ink transition-colors hover:border-terracotta hover:bg-terracotta hover:text-white"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            {copied
-              ? `Lien copié : /liste/${list.slug} ✓`
-              : "Copier le lien invité"}
-          </button>
-
-          {remainingTotal > 0 && (
-            <button
-              type="button"
-              disabled={isKeyBusy(list.id)}
-              onClick={() => setConfirmingCompleteList((prev) => !prev)}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-sm px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-60",
-                confirmingCompleteList
-                  ? "border border-terracotta bg-white text-terracotta-ink"
-                  : "bg-terracotta text-white hover:opacity-95"
-              )}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {confirmingCompleteList
-                ? "Masquer le récapitulatif Stripe"
-                : `Compléter ${formatEuro(remainingTotal)} via Stripe`}
-            </button>
-          )}
-
-          {!isDemo && (
-            <button
-              type="button"
-              disabled={isKeyBusy(list.id)}
-              onClick={handleDeleteList}
-              aria-label={`Supprimer ${list.title}`}
-              className="inline-flex items-center gap-1 rounded-sm border border-outline-variant bg-cream px-3 py-2 text-xs font-semibold text-muted hover:border-terracotta hover:text-terracotta disabled:opacity-60"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Supprimer la liste
-            </button>
-          )}
-        </div>
-
-        <Link
-          href={`/liste/${list.slug}`}
-          className="rounded-sm border border-forest bg-forest-soft/50 px-4 py-2 text-xs font-semibold text-forest transition-colors hover:bg-forest hover:text-white"
-        >
-          Ouvrir la vue Invité →
-        </Link>
-      </div>
-
-      {/* Panneau latéral focalisé du cadeau sélectionné */}
+      {/* Panneau latéral cadeau */}
       {activeDrawerGift && (
         <GiftDetailDrawer
-          key={activeDrawerGift.id}
           gift={activeDrawerGift}
           listTitle={list.title}
-          logs={(list.agentLogs ?? []).filter(
-            (log) => log.giftId === activeDrawerGift.id
-          )}
-          contributions={list.contributions.filter(
-            (c) => c.giftId === activeDrawerGift.id
-          )}
-          reallocateTargets={list.gifts.filter(
-            (target) =>
-              target.id !== activeDrawerGift.id &&
-              target.price - target.fundedAmount > 0.01
-          )}
+          isPremium={list.isPremium}
+          logs={list.agentLogs.filter((l) => l.giftId === activeDrawerGift.id)}
           isBusy={isKeyBusy(activeDrawerGift.id)}
           onClose={() => setActiveDrawerGiftId(null)}
-          onCompareOffers={(g) => handleCompareGiftOffers(g)}
-          onApproveOffer={handleApproveOffer}
-          onStartOfferSurchargeCheckout={handleStartOfferSurchargeCheckout}
-          onStartGiftCompletionCheckout={handleStartGiftCompletionCheckout}
-          onReallocateFunds={handleConfirmReallocate}
-          onConvertToGiftCard={handleConvertToGiftCard}
+          onCompareOffers={handleComparePrices}
+          onReleaseReservation={handleReleaseReservation}
+          onMarkPurchased={handleMarkPurchased}
+          onOpenUpgradePass={openUpgradeModal}
           onSaveImage={handleSaveGiftImage}
           onDeleteGift={handleDeleteGift}
         />
       )}
+
+      {/* Modale Pass Liste Magique */}
+      <UpgradePassModal
+        open={upgradeModalOpen}
+        listId={list.id}
+        listTitle={list.title}
+        reasonMessage={upgradeReason}
+        isDemo={isDemo}
+        onClose={() => setUpgradeModalOpen(false)}
+        onDemoUnlock={() => {
+          if (isDemo && onDemoChange) {
+            onDemoChange({
+              ...list,
+              isPremium: true,
+              premiumUnlockedAt: new Date().toISOString(),
+            });
+            onNotice("Pass Liste Magique débloqué (mode démonstration) ✓");
+          }
+        }}
+      />
     </article>
   );
 }

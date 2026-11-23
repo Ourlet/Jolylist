@@ -15,29 +15,3 @@ export function isValidGuestTipCents(amountCents: number): boolean {
     amountCents <= GUEST_TIP_MAX_CENTS
   );
 }
-
-/**
- * @deprecated Stub temporaire V1 conservé uniquement jusqu'à la refonte UI des Lots 4 et 5.
- * La V2 ne prélève aucuns frais de conciergerie ni pourcentage sur les cadeaux.
- */
-export function calculateConciergeFeeEuros(_amountEuros: number): number {
-  return 0;
-}
-
-/**
- * @deprecated Stub temporaire V1 conservé uniquement jusqu'à la refonte UI du Lot 5.
- * La V2 affiche directement le prix du produit sans majoration de livraison estimée.
- */
-export function computeAllInTargetPrice(
-  productPriceEuros: number,
-  _includeShipping: boolean
-): { targetPriceEuros: number; shippingCents: number } {
-  const safeBaseCents =
-    Number.isFinite(productPriceEuros) && productPriceEuros > 0
-      ? Math.round(productPriceEuros * 100)
-      : 0;
-  return {
-    targetPriceEuros: safeBaseCents / 100,
-    shippingCents: 0,
-  };
-}

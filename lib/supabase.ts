@@ -1,11 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { translateAuthError } from "@/lib/auth-helpers";
-import type {
-  ComparedOffer,
-  ConciergeOrderSummary,
-  ConciergeWorkflowStatus,
-  PurchaseProposal,
-} from "@/lib/concierge";
+import type { ComparedOffer } from "@/lib/concierge";
 import {
   EDITORIAL_IMAGES,
   type AgentLog,
@@ -254,6 +249,16 @@ export interface ParentProfile {
   country: string;
 }
 
+export interface SupabaseReservationItem {
+  id: string;
+  giftId: string;
+  guestName: string;
+  guestMessage: string;
+  selectedMerchant: string | null;
+  status: "reserved" | "purchased" | "cancelled";
+  createdAtLabel: string;
+}
+
 export interface SupabaseGiftItem {
   id: string;
   position: number;
@@ -261,23 +266,15 @@ export interface SupabaseGiftItem {
   title: string;
   category: string;
   price: number;
-  fundedAmount: number;
-  shippingIncluded?: number;
   merchant: string;
   externalUrl: string | null;
   imageUrl: string;
   whyIdeal: string;
-  status: "funding" | "funded" | "agent_checking" | "purchased";
-  conciergeOrder?: ConciergeOrderSummary | null;
-}
-
-export interface SupabaseContributionItem {
-  id: string;
-  giftId: string | null;
-  guestName: string;
-  message: string;
-  amount: number;
-  createdAtLabel: string;
+  status: "available" | "reserved" | "purchased";
+  comparedOffers: ComparedOffer[];
+  offersUpdatedAt: string | null;
+  bestPriceEuros: number | null;
+  reservation: SupabaseReservationItem | null;
 }
 
 export interface SupabaseParentList {
@@ -287,12 +284,14 @@ export interface SupabaseParentList {
   occasion: string;
   eventDate: string | null;
   status: string;
+  isPremium: boolean;
+  premiumUnlockedAt: string | null;
+  aiGenerationsUsed: number;
+  externalPotUrl: string | null;
+  shareShippingOnReserve: boolean;
   giftsCount: number;
-  targetTotal: number;
-  collectedTotal: number;
-  bonusSavings: number;
   gifts: SupabaseGiftItem[];
-  contributions: SupabaseContributionItem[];
+  reservations: SupabaseReservationItem[];
   agentLogs: AgentLog[];
 }
 
@@ -405,7 +404,11 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       occasion,
       event_date,
       status,
-      bonus_savings_cents,
+      is_premium,
+      premium_unlocked_at,
+      ai_generations_used,
+      external_pot_url,
+      share_shipping_on_reserve,
       gifts (
         id,
         position,
@@ -413,37 +416,22 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         title,
         category,
         price_cents,
-        funded_cents,
-        shipping_included_cents,
         merchant,
         external_url,
         image_url,
         why_ideal,
-        status
+        status,
+        compared_offers_json,
+        offers_updated_at,
+        best_price_cents
       ),
-      concierge_orders (
-        id,
-        gift_id,
-        workflow_status,
-        proposal_json,
-        approved_merchant,
-        approved_price_cents,
-        approved_url,
-        approved_at,
-        order_merchant,
-        order_actual_cost_cents,
-        order_reference,
-        order_tracking_url,
-        ordered_at,
-        savings_transferred_cents
-      ),
-      contributions (
+      gift_reservations (
         id,
         gift_id,
         guest_name,
         guest_message,
-        amount_cents,
-        payment_status,
+        selected_merchant,
+        status,
         created_at
       ),
       agent_logs (
@@ -464,145 +452,115 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
   if (error || !Array.isArray(data)) return [];
 
   return data.map((row) => {
-    const rawOrders = Array.isArray(row.concierge_orders)
-      ? (row.concierge_orders as {
-        id: string;
-        gift_id: string;
-        workflow_status: string;
-        proposal_json: PurchaseProposal | null;
-        approved_merchant: string | null;
-        approved_price_cents: number | null;
-        approved_url: string | null;
-        approved_at: string | null;
-        order_merchant: string | null;
-        order_actual_cost_cents: number | null;
-        order_reference: string | null;
-        order_tracking_url: string | null;
-        ordered_at: string | null;
-        savings_transferred_cents: number | null;
-      }[])
+    const rawReservations = Array.isArray(row.gift_reservations)
+      ? (row.gift_reservations as {
+          id: string;
+          gift_id: string;
+          guest_name: string;
+          guest_message: string | null;
+          selected_merchant: string | null;
+          status: string;
+          created_at: string;
+        }[])
       : [];
 
-    const orderByGiftId = new Map<string, ConciergeOrderSummary>();
-    for (const o of rawOrders) {
-      const wf: ConciergeWorkflowStatus =
-        o.workflow_status === "parent_approved" ||
-          o.workflow_status === "ordered" ||
-          o.workflow_status === "cancelled"
-          ? o.workflow_status
-          : "proposal_ready";
-      orderByGiftId.set(o.gift_id, {
-        id: o.id,
-        giftId: o.gift_id,
-        workflowStatus: wf,
-        proposal: o.proposal_json ?? null,
-        approvedMerchant: o.approved_merchant ?? null,
-        approvedPriceEuros:
-          o.approved_price_cents != null
-            ? Math.round(o.approved_price_cents) / 100
-            : null,
-        approvedUrl: o.approved_url ?? null,
-        approvedAt: o.approved_at ?? null,
-        orderMerchant: o.order_merchant ?? null,
-        orderActualCostEuros:
-          o.order_actual_cost_cents != null
-            ? Math.round(o.order_actual_cost_cents) / 100
-            : null,
-        orderReference: o.order_reference ?? null,
-        orderTrackingUrl: o.order_tracking_url ?? null,
-        orderedAt: o.ordered_at ?? null,
-        savingsTransferredEuros:
-          Math.round(Number(o.savings_transferred_cents ?? 0)) / 100,
-      });
+    const activeReservations: SupabaseReservationItem[] = rawReservations
+      .filter((r) => r.status === "reserved" || r.status === "purchased")
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      .map((r) => ({
+        id: r.id,
+        giftId: r.gift_id,
+        guestName: r.guest_name,
+        guestMessage: r.guest_message ?? "",
+        selectedMerchant: r.selected_merchant ?? null,
+        status: r.status === "purchased" ? "purchased" : "reserved",
+        createdAtLabel: r.created_at
+          ? new Date(r.created_at).toLocaleDateString("fr-FR", {
+              day: "numeric",
+              month: "short",
+            })
+          : "Récent",
+      }));
+
+    const reservationByGiftId = new Map<string, SupabaseReservationItem>();
+    for (const r of activeReservations) {
+      if (!reservationByGiftId.has(r.giftId)) {
+        reservationByGiftId.set(r.giftId, r);
+      }
     }
 
     const rawGifts = Array.isArray(row.gifts)
       ? (row.gifts as {
-        id: string;
-        position: number;
-        source: string;
-        title: string;
-        category: string;
-        price_cents: number;
-        funded_cents: number;
-        shipping_included_cents?: number;
-        merchant: string;
-        external_url: string | null;
-        image_url: string | null;
-        why_ideal: string | null;
-        status: string;
-      }[])
+          id: string;
+          position: number;
+          source: string;
+          title: string;
+          category: string;
+          price_cents: number;
+          merchant: string;
+          external_url: string | null;
+          image_url: string | null;
+          why_ideal: string | null;
+          status: string;
+          compared_offers_json?: unknown;
+          offers_updated_at?: string | null;
+          best_price_cents?: number | null;
+        }[])
       : [];
 
     const gifts: SupabaseGiftItem[] = rawGifts
       .slice()
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-      .map((g) => ({
-        id: g.id,
-        position: g.position ?? 0,
-        source: g.source === "parent_url" ? "parent_url" : "ai_curated",
-        title: g.title,
-        category: g.category || "Sélection",
-        price: Math.round(Number(g.price_cents ?? 0)) / 100,
-        fundedAmount: Math.round(Number(g.funded_cents ?? 0)) / 100,
-        shippingIncluded:
-          Math.round(Number(g.shipping_included_cents ?? 0)) / 100,
-        merchant: g.merchant || "Boutique",
-        externalUrl: g.external_url ?? null,
-        imageUrl: g.image_url || EDITORIAL_IMAGES.heroGiftBox,
-        whyIdeal: g.why_ideal || "",
-        status:
-          g.status === "purchased" ||
-            g.status === "agent_checking" ||
-            g.status === "funded"
+      .map((g) => {
+        const comparedOffers = parseComparedOffersJson(g.compared_offers_json);
+        const rawBestCents = Number(g.best_price_cents ?? 0);
+        const inStockOffers = comparedOffers.filter((o) => o.inStock !== false);
+        const bestPriceEuros =
+          Number.isFinite(rawBestCents) && rawBestCents > 0
+            ? Math.round(rawBestCents) / 100
+            : inStockOffers.length > 0
+              ? inStockOffers[0].priceEuros
+              : comparedOffers.length > 0
+                ? comparedOffers[0].priceEuros
+                : null;
+        const normalizedStatus: "available" | "reserved" | "purchased" =
+          g.status === "reserved" || g.status === "purchased"
             ? g.status
-            : "funding",
-        conciergeOrder: orderByGiftId.get(g.id) ?? null,
-      }));
+            : "available";
 
-    const rawContribs = Array.isArray(row.contributions)
-      ? (row.contributions as {
-        id: string;
-        gift_id: string | null;
-        guest_name: string;
-        guest_message: string | null;
-        amount_cents: number;
-        payment_status: string;
-        created_at: string;
-      }[])
-      : [];
-
-    const contributions: SupabaseContributionItem[] = rawContribs
-      .filter((c) => c.payment_status === "paid")
-      .sort(
-        (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      )
-      .map((c) => ({
-        id: c.id,
-        giftId: c.gift_id,
-        guestName: c.guest_name,
-        message: c.guest_message ?? "",
-        amount: Math.round(Number(c.amount_cents ?? 0)) / 100,
-        createdAtLabel: c.created_at
-          ? new Date(c.created_at).toLocaleDateString("fr-FR", {
-            day: "numeric",
-            month: "short",
-          })
-          : "Récent",
-      }));
+        return {
+          id: g.id,
+          position: g.position ?? 0,
+          source: g.source === "parent_url" ? "parent_url" : "ai_curated",
+          title: g.title,
+          category: g.category || "Sélection",
+          price: Math.round(Number(g.price_cents ?? 0)) / 100,
+          merchant: g.merchant || "Boutique",
+          externalUrl: g.external_url ?? null,
+          imageUrl: g.image_url || EDITORIAL_IMAGES.heroGiftBox,
+          whyIdeal: g.why_ideal || "",
+          status: normalizedStatus,
+          comparedOffers,
+          offersUpdatedAt: g.offers_updated_at ?? null,
+          bestPriceEuros,
+          reservation: reservationByGiftId.get(g.id) ?? null,
+        };
+      });
 
     const rawAgentLogs = Array.isArray(row.agent_logs)
       ? (row.agent_logs as {
-        id: string;
-        list_id: string;
-        gift_id: string | null;
-        status: string;
-        title: string;
-        detail: string;
-        badge: string | null;
-        created_at: string;
-      }[])
+          id: string;
+          list_id: string;
+          gift_id: string | null;
+          status: string;
+          title: string;
+          detail: string;
+          badge: string | null;
+          created_at: string;
+        }[])
       : [];
 
     const agentLogs: AgentLog[] = rawAgentLogs
@@ -618,11 +576,11 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         giftId: l.gift_id ?? null,
         timestamp: l.created_at
           ? new Date(l.created_at).toLocaleString("fr-FR", {
-            day: "2-digit",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
+              day: "2-digit",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
           : "Récent",
         listTitle: (row.title as string) || "Liste CadeauBot",
         status:
@@ -632,9 +590,6 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         badge: l.badge || "Agent IA",
       }));
 
-    const targetCents = rawGifts.reduce((s, g) => s + (g.price_cents ?? 0), 0);
-    const fundedCents = rawGifts.reduce((s, g) => s + (g.funded_cents ?? 0), 0);
-
     return {
       id: row.id as string,
       slug: row.slug as string,
@@ -642,18 +597,23 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       occasion: row.occasion as string,
       eventDate: (row.event_date as string | null) ?? null,
       status: row.status as string,
+      isPremium: Boolean((row as { is_premium?: boolean }).is_premium),
+      premiumUnlockedAt:
+        ((row as { premium_unlocked_at?: string | null })
+          .premium_unlocked_at) ?? null,
+      aiGenerationsUsed: Number(
+        (row as { ai_generations_used?: number | null }).ai_generations_used ?? 0
+      ),
+      externalPotUrl:
+        ((row as { external_pot_url?: string | null }).external_pot_url) ??
+        null,
+      shareShippingOnReserve: Boolean(
+        (row as { share_shipping_on_reserve?: boolean })
+          .share_shipping_on_reserve
+      ),
       giftsCount: gifts.length,
-      targetTotal: Math.round(targetCents) / 100,
-      collectedTotal: Math.round(fundedCents) / 100,
-      bonusSavings:
-        Math.round(
-          Number(
-            (row as { bonus_savings_cents?: number | null })
-              .bonus_savings_cents ?? 0
-          )
-        ) / 100,
       gifts,
-      contributions,
+      reservations: activeReservations,
       agentLogs,
     };
   });
@@ -819,73 +779,10 @@ export async function fetchPublicGiftListBySlug(
 }
 
 /**
- * Lance une session Stripe Checkout authentifiée pour compléter un cadeau ou toute la liste du parent
- * avec application serveur des frais de conciergerie Lot 1 (5 % + 0,50 €, plafonnés à 9,00 €).
+ * Opérations Parent V2 : CRUD listes/cadeaux, comparateur multi-marchands,
+ * réglages de liste, Pass Liste Magique et gestion des réservations.
  */
-export async function startParentCompletionCheckout(params: {
-  scope: "gift" | "list" | "offer_surcharge";
-  listId: string;
-  giftId?: string;
-  merchant?: string;
-  priceEuros?: number;
-  productUrl?: string | null;
-}): Promise<{ ok: boolean; checkoutUrl?: string; error?: string }> {
-  const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
 
-  try {
-    const { data: sessionData } = await client.auth.getSession();
-    const accessToken = sessionData.session?.access_token;
-    if (!accessToken) {
-      return {
-        ok: false,
-        error: "Veuillez vous reconnecter pour accéder au paiement Stripe.",
-      };
-    }
-
-    const res = await fetch("/api/parent/checkout-completion", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        scope: params.scope,
-        listId: params.listId,
-        giftId: params.giftId ?? null,
-        merchant: params.merchant,
-        priceEuros: params.priceEuros,
-        productUrl: params.productUrl ?? null,
-      }),
-    });
-
-    const data = (await res.json()) as {
-      ok?: boolean;
-      checkoutUrl?: string;
-      error?: string;
-    };
-
-    if (!res.ok || !data.ok || !data.checkoutUrl) {
-      return {
-        ok: false,
-        error:
-          data.error ||
-          "Impossible d'ouvrir la session de paiement Stripe parent.",
-      };
-    }
-
-    return { ok: true, checkoutUrl: data.checkoutUrl };
-  } catch {
-    return {
-      ok: false,
-      error: "Erreur réseau lors de l'initialisation du paiement Stripe.",
-    };
-  }
-}
-
-/**
- * Supprime une liste appartenant au parent connecté.
- */
 export async function deleteParentListInSupabase(
   listId: string
 ): Promise<{ ok: boolean; error?: string }> {
@@ -897,9 +794,6 @@ export async function deleteParentListInSupabase(
   return { ok: true };
 }
 
-/**
- * Ajoute un cadeau (URL ou saisie manuelle) à une liste existante du parent.
- */
 export async function addGiftToSupabaseList(
   listId: string,
   gift: {
@@ -911,7 +805,6 @@ export async function addGiftToSupabaseList(
     category?: string;
     whyIdeal?: string;
     position?: number;
-    shippingIncluded?: number;
   }
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
@@ -923,13 +816,12 @@ export async function addGiftToSupabaseList(
     position: gift.position ?? 0,
     source: trimmedUrl ? "parent_url" : "ai_curated",
     title: gift.title.trim(),
-    category: gift.category?.trim() || (trimmedUrl ? "Lien choisi par le parent" : "Sélection"),
+    category:
+      gift.category?.trim() ||
+      (trimmedUrl ? "Lien choisi par le parent" : "Sélection"),
     price_cents: Math.max(100, Math.round(gift.price * 100)),
     funded_cents: 0,
-    shipping_included_cents: Math.max(
-      0,
-      Math.round((gift.shippingIncluded ?? 0) * 100)
-    ),
+    shipping_included_cents: 0,
     merchant: gift.merchant.trim() || "Boutique partenaire",
     external_url: trimmedUrl,
     image_url: gift.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
@@ -945,9 +837,6 @@ export async function addGiftToSupabaseList(
   return { ok: true };
 }
 
-/**
- * Supprime un cadeau d'une liste du parent.
- */
 export async function deleteGiftFromSupabaseList(
   giftId: string
 ): Promise<{ ok: boolean; error?: string }> {
@@ -963,15 +852,12 @@ export async function deleteGiftFromSupabaseList(
   if (!data || data.length === 0) {
     return {
       ok: false,
-      error: "Impossible de supprimer un cadeau déjà validé ou commandé.",
+      error: "Impossible de supprimer un cadeau déjà offert.",
     };
   }
   return { ok: true };
 }
 
-/**
- * Met à jour l'URL de la photo d'un cadeau dans Supabase.
- */
 export async function updateGiftImageInSupabase(
   giftId: string,
   imageUrl: string
@@ -988,10 +874,6 @@ export async function updateGiftImageInSupabase(
   return { ok: true };
 }
 
-/**
- * Étape 1/2 : Lance l'Agent 2 comparateur et prépare l'offre dans `concierge_orders` (`proposal_ready`)
- * sans jamais marquer le cadeau comme acheté avant la validation humaine.
- */
 export async function requestPriceComparisonForGift(
   listId: string,
   listTitle: string,
@@ -1000,7 +882,16 @@ export async function requestPriceComparisonForGift(
   merchant: string,
   price: number,
   externalUrl?: string | null
-): Promise<{ ok: boolean; proposal?: PurchaseProposal; error?: string }> {
+): Promise<{
+  ok: boolean;
+  code?: string;
+  fromCache?: boolean;
+  offers?: ComparedOffer[];
+  bestPriceEuros?: number;
+  savingsEuros?: number;
+  updatedAt?: string;
+  error?: string;
+}> {
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: "Supabase non configuré." };
 
@@ -1027,18 +918,31 @@ export async function requestPriceComparisonForGift(
 
     const data = (await res.json()) as {
       ok?: boolean;
-      proposal?: PurchaseProposal;
+      code?: string;
+      fromCache?: boolean;
+      offers?: ComparedOffer[];
+      bestPriceEuros?: number;
+      savingsEuros?: number;
+      updatedAt?: string;
       error?: string;
     };
 
     if (!res.ok || !data.ok) {
       return {
         ok: false,
+        code: data.code,
         error: data.error || "Impossible de comparer les offres pour ce cadeau.",
       };
     }
 
-    return { ok: true, proposal: data.proposal };
+    return {
+      ok: true,
+      fromCache: Boolean(data.fromCache),
+      offers: Array.isArray(data.offers) ? data.offers : [],
+      bestPriceEuros: data.bestPriceEuros,
+      savingsEuros: data.savingsEuros,
+      updatedAt: data.updatedAt,
+    };
   } catch {
     return {
       ok: false,
@@ -1047,50 +951,120 @@ export async function requestPriceComparisonForGift(
   }
 }
 
-/**
- * Étape 2/2 : Valide l'offre marchande choisie par le parent et l'envoie vers `/admin`.
- */
-export async function approveGiftPurchaseByParent(params: {
-  listId: string;
-  giftId: string;
-  merchant: string;
-  priceEuros: number;
-  productUrl?: string | null;
-}): Promise<{ ok: boolean; error?: string }> {
+export async function updateParentListSettings(
+  listId: string,
+  settings: {
+    shareShippingOnReserve?: boolean;
+    externalPotUrl?: string | null;
+  }
+): Promise<{ ok: boolean; code?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: "Supabase non configuré." };
+
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (typeof settings.shareShippingOnReserve === "boolean") {
+    patch.share_shipping_on_reserve = settings.shareShippingOnReserve;
+  }
+  if (settings.externalPotUrl !== undefined) {
+    const clean = settings.externalPotUrl?.trim() || null;
+    if (clean && !clean.startsWith("https://")) {
+      return {
+        ok: false,
+        error: "Le lien cagnotte externe doit commencer par https://",
+      };
+    }
+    patch.external_pot_url = clean;
+  }
+
+  const { error } = await client.from("lists").update(patch).eq("id", listId);
+  if (error) {
+    if (error.message.includes("PASS_REQUIRED")) {
+      return {
+        ok: false,
+        code: "PASS_REQUIRED",
+        error:
+          "Le lien cagnotte externe est réservé aux listes équipées du Pass Liste Magique.",
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+export async function startListPassCheckout(
+  listId: string
+): Promise<{ ok: boolean; code?: string; checkoutUrl?: string; error?: string }> {
+  const res = await postAuthenticatedParentApi<{
+    ok?: boolean;
+    code?: string;
+    checkoutUrl?: string;
+    error?: string;
+  }>(
+    "/api/stripe/checkout",
+    {
+      checkoutType: "list_pass",
+      listId,
+      waivedWithdrawalRight: true,
+    },
+    "Impossible d'ouvrir le paiement Stripe du Pass Liste Magique."
+  );
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      code: res.data?.code,
+      error: res.error,
+    };
+  }
+
+  return { ok: true, checkoutUrl: res.data.checkoutUrl };
+}
+
+export async function updateGiftReservationByParent(
+  giftId: string,
+  action: "cancel" | "mark_purchased"
+): Promise<{
+  ok: boolean;
+  giftStatus?: "available" | "reserved" | "purchased";
+  error?: string;
+}> {
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: "Supabase non configuré." };
 
   try {
     const { data: sessionData } = await client.auth.getSession();
     const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      return { ok: false, error: "Session parent expirée." };
+    }
 
-    const res = await fetch("/api/parent/approve-purchase", {
-      method: "POST",
+    const res = await fetch("/api/reservations", {
+      method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({
-        listId: params.listId,
-        giftId: params.giftId,
-        merchant: params.merchant,
-        priceEuros: params.priceEuros,
-        productUrl: params.productUrl ?? null,
-      }),
+      body: JSON.stringify({ giftId, action }),
     });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      giftStatus?: "available" | "reserved" | "purchased";
+      error?: string;
+    };
 
-    const data = (await res.json()) as { ok?: boolean; error?: string };
     if (!res.ok || !data.ok) {
       return {
         ok: false,
-        error: data.error || "Impossible de valider cette offre.",
+        error: data.error || "Impossible de mettre à jour la réservation.",
       };
     }
-    return { ok: true };
+    return { ok: true, giftStatus: data.giftStatus };
   } catch {
     return {
       ok: false,
-      error: "Erreur réseau lors de la validation de l'achat.",
+      error: "Erreur réseau lors de la mise à jour de la réservation.",
     };
   }
 }
@@ -1130,93 +1104,6 @@ async function postAuthenticatedParentApi<T extends { ok?: boolean; error?: stri
   } catch {
     return { ok: false, error: "Erreur réseau lors de l'opération." };
   }
-}
-
-/**
- * Réaffecte atomiquement la cagnotte d'un cadeau partiel vers un autre cadeau de la liste.
- */
-export async function reallocateGiftFundsInSupabase(
-  listId: string,
-  sourceGiftId: string,
-  targetGiftId: string
-): Promise<{ ok: boolean; transferredEuros?: number; error?: string }> {
-  const res = await postAuthenticatedParentApi<{
-    ok?: boolean;
-    error?: string;
-    transferredEuros?: number;
-  }>(
-    "/api/parent/reallocate-funds",
-    { listId, sourceGiftId, targetGiftId },
-    "Impossible de réaffecter les fonds de ce cadeau."
-  );
-  if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, transferredEuros: res.data.transferredEuros };
-}
-
-/**
- * Convertit le solde collecté sur un cadeau en carte-cadeau digitale émise en conciergerie.
- */
-export async function convertGiftToDigitalGiftCardInSupabase(
-  listId: string,
-  giftId: string,
-  brand: string
-): Promise<{
-  ok: boolean;
-  brand?: string;
-  amountEuros?: number;
-  error?: string;
-}> {
-  const res = await postAuthenticatedParentApi<{
-    ok?: boolean;
-    error?: string;
-    brand?: string;
-    amountEuros?: number;
-  }>(
-    "/api/parent/convert-gift-card",
-    { listId, giftId, brand },
-    "Impossible de convertir ce solde en carte-cadeau digitale."
-  );
-  if (!res.ok) return { ok: false, error: res.error };
-  return {
-    ok: true,
-    brand: res.data.brand,
-    amountEuros: res.data.amountEuros,
-  };
-}
-
-/**
- * Utilise le bonus d'économies de la liste sur un cadeau ouvert ou en carte-cadeau digitale.
- */
-export async function applyListBonusSavingsInSupabase(params: {
-  listId: string;
-  mode: "allocate_gift" | "digital_gift_card";
-  targetGiftId?: string;
-  brand?: string;
-}): Promise<{
-  ok: boolean;
-  appliedEuros?: number;
-  amountEuros?: number;
-  brand?: string;
-  error?: string;
-}> {
-  const res = await postAuthenticatedParentApi<{
-    ok?: boolean;
-    error?: string;
-    appliedEuros?: number;
-    amountEuros?: number;
-    brand?: string;
-  }>(
-    "/api/parent/use-bonus-savings",
-    params,
-    "Impossible d'utiliser le bonus d'économies de cette liste."
-  );
-  if (!res.ok) return { ok: false, error: res.error };
-  return {
-    ok: true,
-    appliedEuros: res.data.appliedEuros,
-    amountEuros: res.data.amountEuros,
-    brand: res.data.brand,
-  };
 }
 
 /**

@@ -33,7 +33,6 @@ import {
   savePublishedList,
   type ParentProfile,
 } from "@/lib/supabase";
-import { computeAllInTargetPrice } from "@/lib/pricing";
 import { cn, formatEuro, slugifyFrench } from "@/lib/utils";
 
 const GENDERS: ChildGender[] = ["Garçon", "Fille", "Neutre"];
@@ -72,8 +71,8 @@ export default function NouvelleListePage() {
     price: string;
     imageUrl: string;
     externalUrl: string;
-    includeShipping: boolean;
   } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   // Modale de publication "Try-before-signup" + Compte + Adresse de livraison
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -139,14 +138,15 @@ export default function NouvelleListePage() {
 
   const handleGenerate = async (regenerateWithExclusions = false) => {
     setIsGenerating(true);
+    setAiError(null);
     try {
       const excludeTitles = regenerateWithExclusions
         ? Array.from(
-            new Set([
-              ...suggestions.map((s) => s.title),
-              ...selectedGifts.map((g) => g.title),
-            ])
-          )
+          new Set([
+            ...suggestions.map((s) => s.title),
+            ...selectedGifts.map((g) => g.title),
+          ])
+        )
         : [];
 
       const res = await fetch("/api/mock-n8n", {
@@ -159,15 +159,28 @@ export default function NouvelleListePage() {
       });
       const data = (await res.json()) as {
         ok: boolean;
+        code?: string;
+        error?: string;
         engineLabel?: string;
         reasoningSummary?: string;
         suggestions?: GiftSuggestion[];
       };
+      if (res.status === 402 && data.code === "PASS_REQUIRED") {
+        setAiError(
+          data.error ||
+            "Limite gratuite atteinte : publiez votre liste puis débloquez le Pass Liste Magique (6,90 €) sur votre Dashboard."
+        );
+        return;
+      }
       if (data.ok && Array.isArray(data.suggestions)) {
         setSuggestions(data.suggestions);
         setAiEngineLabel(data.engineLabel ?? null);
         setAiReasoningSummary(data.reasoningSummary ?? null);
         setStep(3);
+      } else {
+        setAiError(
+          data.error || "Impossible de générer des idées pour le moment."
+        );
       }
     } finally {
       setIsGenerating(false);
@@ -228,7 +241,6 @@ export default function NouvelleListePage() {
         price: String(data.gift.price),
         imageUrl: data.gift.imageUrl,
         externalUrl: data.gift.externalUrl,
-        includeShipping: true,
       });
     } catch {
       setUrlError("Erreur réseau lors de l'analyse du lien.");
@@ -240,10 +252,9 @@ export default function NouvelleListePage() {
   const handleConfirmAddUrlGift = (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlDraft || !urlDraft.title.trim()) return;
-    const basePrice = Math.max(5, Number(urlDraft.price) || 40);
-    const { targetPriceEuros, shippingCents } = computeAllInTargetPrice(
-      basePrice,
-      urlDraft.includeShipping
+    const basePrice = Math.max(
+      1,
+      Math.round((Number(urlDraft.price) || 40) * 100) / 100
     );
 
     const customGift: GiftSuggestion = {
@@ -251,15 +262,15 @@ export default function NouvelleListePage() {
       title: urlDraft.title.trim(),
       category: "Lien choisi par le parent",
       passions: [],
-      price: targetPriceEuros,
-      originalPrice: targetPriceEuros,
-      shippingIncluded: Math.round(shippingCents) / 100,
+      price: basePrice,
+      originalPrice: basePrice,
       merchant: urlDraft.merchant.trim() || "Boutique externe",
       aiScore: 100,
       isTopPick: false,
       imageUrl: urlDraft.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Cadeau identifié directement par le parent. L'agent vérifiera le stock au moment de l'achat.`,
-      stockStatus: "Lien externe suivi par l'agent",
+      whyIdeal:
+        "Cadeau identifié directement par le parent. Le comparateur suivra les offres chez les marchands.",
+      stockStatus: "Lien externe • Comparateur disponible",
       externalUrl: urlDraft.externalUrl,
     };
 
@@ -871,34 +882,6 @@ export default function NouvelleListePage() {
                       </button>
                     </div>
                     <div className="sm:col-span-12">
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-cream-dark bg-cream/60 px-3 py-2 text-xs text-ink">
-                        <input
-                          type="checkbox"
-                          checked={urlDraft.includeShipping}
-                          onChange={(e) =>
-                            setUrlDraft((prev) =>
-                              prev
-                                ? { ...prev, includeShipping: e.target.checked }
-                                : null
-                            )
-                          }
-                          className="h-3.5 w-3.5 rounded accent-forest"
-                        />
-                        <span>
-                          Inclure livraison estimée (+4,90 € sous 60 €) → objectif
-                          cagnotte :{" "}
-                          <strong className="tabular-nums text-forest-ink">
-                            {formatEuro(
-                              computeAllInTargetPrice(
-                                Math.max(5, Number(urlDraft.price) || 40),
-                                urlDraft.includeShipping
-                              ).targetPriceEuros
-                            )}
-                          </strong>
-                        </span>
-                      </label>
-                    </div>
-                    <div className="sm:col-span-12">
                       <label className="mb-1 block text-xs font-semibold text-ink">
                         URL de l&apos;image (modifiable — URL https://... ou chemin /images/...)
                       </label>
@@ -924,52 +907,88 @@ export default function NouvelleListePage() {
         {/* Récapitulatif compact des cadeaux ajoutés (IA + URLs parent) */}
         {selectedGifts.length > 0 && (
           <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                <span className="text-xs font-semibold uppercase tracking-wider text-forest">
-                  Sélection actuelle ({selectedGifts.length}) — Total {formatEuro(totalSelected)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPublishedSlug(null);
-                    setPublishError(null);
-                    setPendingEmailConfirm(false);
-                    setShowPublishModal(true);
-                  }}
-                  className="rounded-sm bg-terracotta px-4 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-forest">
+                Sélection actuelle ({selectedGifts.length}) — Total {formatEuro(totalSelected)}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPublishedSlug(null);
+                  setPublishError(null);
+                  setPendingEmailConfirm(false);
+                  setShowPublishModal(true);
+                }}
+                className="rounded-sm bg-terracotta px-4 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+              >
+                Finaliser &amp; Publier la cagnotte →
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {selectedGifts.map((item) => (
+                <div
+                  key={item.id}
+                  className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-white px-3 py-1.5 text-xs"
                 >
-                  Finaliser &amp; Publier la cagnotte →
+                  <span className="font-semibold text-ink">{item.title}</span>
+                  <span className="font-bold tabular-nums text-forest">
+                    {formatEuro(item.price)}
+                  </span>
+                  {item.externalUrl && (
+                    <span className="rounded-full bg-terracotta-soft px-1.5 py-0.5 text-[10px] font-semibold text-terracotta-ink">
+                      URL
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => toggleGiftInList(item)}
+                    aria-label={`Retirer ${item.title}`}
+                    className="text-muted hover:text-terracotta"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Modale "Try-before-signup" : Compte + Adresse de livraison */}
+      {showPublishModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="publish-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/40 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-lg animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
+                  Publication de la cagnotte • {profile.occasion}
+                </span>
+                <h2
+                  id="publish-modal-title"
+                  className="mt-1 font-serif text-2xl font-bold text-ink"
+                >
+                  Finaliser &amp; Publier la liste →
                 </button>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {selectedGifts.map((item) => (
-                  <div
-                    key={item.id}
-                    className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-white px-3 py-1.5 text-xs"
-                  >
-                    <span className="font-semibold text-ink">{item.title}</span>
-                    <span className="font-bold tabular-nums text-forest">
-                      {formatEuro(item.price)}
-                    </span>
-                    {item.externalUrl && (
-                      <span className="rounded-full bg-terracotta-soft px-1.5 py-0.5 text-[10px] font-semibold text-terracotta-ink">
-                        URL
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleGiftInList(item)}
-                      aria-label={`Retirer ${item.title}`}
-                      className="text-muted hover:text-terracotta"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {aiError && (
+                <p className="mb-3 rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs font-medium text-terracotta-ink">
+                  {aiError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowPublishModal(false)}
+                aria-label="Fermer"
+                className="rounded-sm border border-cream-dark p-1.5 text-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-          )}
-        </section>
 
         {/* Modale "Try-before-signup" : Compte + Adresse de livraison */}
         {showPublishModal && (
@@ -983,254 +1002,256 @@ export default function NouvelleListePage() {
               <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-4">
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
-                    Publication de la cagnotte • {profile.occasion}
+                    Publication de la liste • {profile.occasion}
                   </span>
                   <h2
                     id="publish-modal-title"
                     className="mt-1 font-serif text-2xl font-bold text-ink"
                   >
-                    Où expédier les cadeaux de {profile.childName || "votre enfant"} ?
+                    Finalisez la liste de {profile.childName || "votre enfant"}
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPublishModal(false)}
-                  aria-label="Fermer"
-                  className="rounded-sm border border-cream-dark p-1.5 text-muted hover:text-ink"
+                <Link
+                  href="/login"
+                  className="w-full rounded-sm bg-forest py-3 text-center text-sm font-semibold text-white hover:opacity-95"
                 >
-                  <X className="h-4 w-4" />
-                </button>
+                  Aller à la page de connexion →
+                </Link>
               </div>
-
-              {publishedSlug && pendingEmailConfirm ? (
-                <div className="mt-5 flex flex-col gap-4">
-                  <div className="flex items-start gap-3 rounded-xl border border-forest/25 bg-forest-soft p-4 text-xs leading-relaxed text-forest-ink">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
-                    <div>
-                      <p className="font-bold">
-                        Compte créé et liste sauvegardée en brouillon !
-                      </p>
-                      <p className="mt-1">
-                        Vérifiez votre boîte mail (et vos spams) pour confirmer
-                        votre adresse <strong>{parentEmail}</strong>, puis
-                        connectez-vous : votre sélection vous attendra sur votre
-                        Dashboard pour être publiée en 1 clic.
-                      </p>
-                    </div>
+            ) : publishedSlug ? (
+              <div className="mt-5 flex flex-col gap-4">
+                <div className="flex items-start gap-3 rounded-xl bg-forest-soft p-4 text-xs leading-relaxed text-forest-ink">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
+                  <div>
+                    <p className="font-bold">
+                      Liste publiée et prête pour les proches !
+                    </p>
+                    <p className="mt-1">
+                      Votre liste{" "}
+                      <strong>
+                        {profile.occasion === "Autre"
+                          ? `Liste de ${profile.childName || "votre enfant"}`
+                          : `${profile.occasion} de ${profile.childName || "votre enfant"}`}
+                      </strong>{" "}
+                      (catégorie : {profile.occasion}, {selectedGifts.length} cadeau(x),{" "}
+                      {formatEuro(totalSelected)}) est enregistrée avec votre adresse de
+                      livraison.
+                    </p>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2">
                   <Link
-                    href="/login"
-                    className="w-full rounded-sm bg-forest py-3 text-center text-sm font-semibold text-white hover:opacity-95"
+                    href={`/liste/${publishedSlug}`}
+                    className="flex-1 rounded-sm bg-terracotta py-3 text-center text-sm font-semibold text-white hover:opacity-95"
                   >
-                    Aller à la page de connexion →
+                    Ouvrir la Vue Invité →
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    className="flex-1 rounded-sm border border-forest bg-forest-soft/50 py-3 text-center text-sm font-semibold text-forest hover:bg-forest-soft"
+                  >
+                    Aller au Dashboard Parent
                   </Link>
                 </div>
-              ) : publishedSlug ? (
-                <div className="mt-5 flex flex-col gap-4">
-                  <div className="flex items-start gap-3 rounded-xl bg-forest-soft p-4 text-xs leading-relaxed text-forest-ink">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
-                    <div>
-                      <p className="font-bold">
-                        Liste publiée et prête pour les proches !
-                      </p>
-                      <p className="mt-1">
-                        Votre liste{" "}
-                        <strong>
-                          {profile.occasion === "Autre"
-                            ? `Liste de ${profile.childName || "votre enfant"}`
-                            : `${profile.occasion} de ${profile.childName || "votre enfant"}`}
-                        </strong>{" "}
-                        (catégorie : {profile.occasion}, {selectedGifts.length} cadeau(x),{" "}
-                        {formatEuro(totalSelected)}) est enregistrée avec votre adresse de
-                        livraison.
-                      </p>
-                    </div>
+              </div>
+            ) : (
+              <form onSubmit={handlePublishList} className="mt-5 flex flex-col gap-4">
+                {signedInProfile ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/60 px-3.5 py-2.5 text-xs text-forest-ink">
+                    <span>
+                      Publiée sous votre compte{" "}
+                      <strong>{signedInProfile.email}</strong>
+                    </span>
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-forest" />
                   </div>
-
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    <Link
-                      href={`/liste/${publishedSlug}`}
-                      className="flex-1 rounded-sm bg-terracotta py-3 text-center text-sm font-semibold text-white hover:opacity-95"
-                    >
-                      Ouvrir la Vue Invité →
-                    </Link>
-                    <Link
-                      href="/dashboard"
-                      className="flex-1 rounded-sm border border-forest bg-forest-soft/50 py-3 text-center text-sm font-semibold text-forest hover:bg-forest-soft"
-                    >
-                      Aller au Dashboard Parent
-                    </Link>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={handlePublishList} className="mt-5 flex flex-col gap-4">
-                  {signedInProfile ? (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/60 px-3.5 py-2.5 text-xs text-forest-ink">
-                      <span>
-                        Publiée sous votre compte{" "}
-                        <strong>{signedInProfile.email}</strong>
-                      </span>
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-forest" />
+                ) : isSupabaseConfigured() ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white p-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPublishAuthMode("signup");
+                          setPublishError(null);
+                        }}
+                        className={cn(
+                          "rounded-sm py-1.5 text-xs font-semibold transition-colors",
+                          publishAuthMode === "signup"
+                            ? "bg-forest text-white"
+                            : "text-muted hover:text-ink"
+                        )}
+                      >
+                        Créer mon compte
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPublishAuthMode("signin");
+                          setPublishError(null);
+                        }}
+                        className={cn(
+                          "rounded-sm py-1.5 text-xs font-semibold transition-colors",
+                          publishAuthMode === "signin"
+                            ? "bg-forest text-white"
+                            : "text-muted hover:text-ink"
+                        )}
+                      >
+                        J&apos;ai déjà un compte
+                      </button>
                     </div>
-                  ) : isSupabaseConfigured() ? (
-                    <div className="flex flex-col gap-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
-                      <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white p-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPublishAuthMode("signup");
-                            setPublishError(null);
-                          }}
-                          className={cn(
-                            "rounded-sm py-1.5 text-xs font-semibold transition-colors",
-                            publishAuthMode === "signup"
-                              ? "bg-forest text-white"
-                              : "text-muted hover:text-ink"
-                          )}
-                        >
-                          Créer mon compte
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPublishAuthMode("signin");
-                            setPublishError(null);
-                          }}
-                          className={cn(
-                            "rounded-sm py-1.5 text-xs font-semibold transition-colors",
-                            publishAuthMode === "signin"
-                              ? "bg-forest text-white"
-                              : "text-muted hover:text-ink"
-                          )}
-                        >
-                          J&apos;ai déjà un compte
-                        </button>
-                      </div>
 
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={parentEmail}
+                      onChange={(e) => setParentEmail(e.target.value)}
+                      placeholder="Votre email parent (ex : prenom@email.fr)"
+                      aria-label="Votre email parent"
+                      className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
+                    />
+
+                    <div className="grid gap-2.5 sm:grid-cols-2">
                       <input
-                        type="email"
+                        type="password"
                         required
-                        autoComplete="email"
-                        value={parentEmail}
-                        onChange={(e) => setParentEmail(e.target.value)}
-                        placeholder="Votre email parent (ex : prenom@email.fr)"
-                        aria-label="Votre email parent"
-                        className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
+                        autoComplete={
+                          publishAuthMode === "signup"
+                            ? "new-password"
+                            : "current-password"
+                        }
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        placeholder={
+                          publishAuthMode === "signup"
+                            ? "Mot de passe (min. 8 car.)"
+                            : "Votre mot de passe"
+                        }
+                        aria-label="Mot de passe"
+                        className={cn(
+                          "w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest",
+                          publishAuthMode === "signin" && "sm:col-span-2"
+                        )}
                       />
-
-                      <div className="grid gap-2.5 sm:grid-cols-2">
+                      {publishAuthMode === "signup" && (
                         <input
                           type="password"
                           required
-                          autoComplete={
-                            publishAuthMode === "signup"
-                              ? "new-password"
-                              : "current-password"
+                          autoComplete="new-password"
+                          value={authConfirmPassword}
+                          onChange={(e) =>
+                            setAuthConfirmPassword(e.target.value)
                           }
-                          value={authPassword}
-                          onChange={(e) => setAuthPassword(e.target.value)}
-                          placeholder={
-                            publishAuthMode === "signup"
-                              ? "Mot de passe (min. 8 car.)"
-                              : "Votre mot de passe"
-                          }
-                          aria-label="Mot de passe"
-                          className={cn(
-                            "w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest",
-                            publishAuthMode === "signin" && "sm:col-span-2"
-                          )}
+                          placeholder="Confirmer"
+                          aria-label="Confirmer le mot de passe"
+                          className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
                         />
-                        {publishAuthMode === "signup" && (
-                          <input
-                            type="password"
-                            required
-                            autoComplete="new-password"
-                            value={authConfirmPassword}
-                            onChange={(e) =>
-                              setAuthConfirmPassword(e.target.value)
-                            }
-                            placeholder="Confirmer"
-                            aria-label="Confirmer le mot de passe"
-                            className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {!isSupabaseConfigured() && !signedInProfile && (
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink">
-                          Votre email parent
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={parentEmail}
-                          onChange={(e) => setParentEmail(e.target.value)}
-                          placeholder="prenom.nom@email.fr"
-                          className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
-                        />
-                      </div>
-                    )}
-                    <div
-                      className={cn(
-                        (signedInProfile || isSupabaseConfigured()) &&
-                          "sm:col-span-2"
                       )}
-                    >
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {!isSupabaseConfigured() && !signedInProfile && (
+                    <div>
                       <label className="mb-1 block text-xs font-semibold text-ink">
-                        Date de l&apos;événement
+                        Votre email parent
                       </label>
                       <input
-                        type="date"
+                        type="email"
                         required
-                        value={eventDate}
-                        onChange={(e) => setEventDate(e.target.value)}
+                        value={parentEmail}
+                        onChange={(e) => setParentEmail(e.target.value)}
+                        placeholder="prenom.nom@email.fr"
                         className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                       />
                     </div>
+                  )}
+                  <div
+                    className={cn(
+                      (signedInProfile || isSupabaseConfigured()) &&
+                      "sm:col-span-2"
+                    )}
+                  >
+                    <label className="mb-1 block text-xs font-semibold text-ink">
+                      Date de l&apos;événement
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                    />
                   </div>
+                </div>
 
                   <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
-                    <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-forest">
+                    <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-forest">
                       <MapPin className="h-4 w-4" />
-                      Adresse de livraison confidentielle (pour la conciergerie)
+                      Adresse postale (facultative)
                     </div>
+                    <p className="mb-3 text-[11px] text-muted">
+                      Vous pourrez choisir depuis votre Dashboard si elle est
+                      communiquée aux proches après réservation.
+                    </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <input
                         type="text"
-                        required
                         value={street}
                         onChange={(e) => setStreet(e.target.value)}
-                        placeholder="Numéro et rue"
+                        placeholder="Numéro et rue (optionnel)"
                         className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
                       />
                       <input
                         type="text"
-                        required
                         value={postalCode}
                         onChange={(e) => setPostalCode(e.target.value)}
-                        placeholder="Code postal"
+                        placeholder="Code postal (optionnel)"
                         className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                       />
                       <input
                         type="text"
-                        required
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        placeholder="Ville"
+                        placeholder="Ville (optionnel)"
                         className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                       />
                     </div>
                   </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      required
+                      value={street}
+                      onChange={(e) => setStreet(e.target.value)}
+                      placeholder="Numéro et rue"
+                      className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={postalCode}
+                      onChange={(e) => setPostalCode(e.target.value)}
+                      placeholder="Code postal"
+                      className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Ville"
+                      className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                    />
+                  </div>
+                </div>
 
-                  {publishError && (
-                    <p className="rounded-lg bg-terracotta-soft px-3.5 py-2.5 text-xs font-semibold text-terracotta-ink">
-                      {publishError}
-                    </p>
-                  )}
+                {publishError && (
+                  <p className="rounded-lg bg-terracotta-soft px-3.5 py-2.5 text-xs font-semibold text-terracotta-ink">
+                    {publishError}
+                  </p>
+                )}
 
                   <button
                     type="submit"
@@ -1241,15 +1262,16 @@ export default function NouvelleListePage() {
                       ? "Publication en cours..."
                       : !signedInProfile && isSupabaseConfigured()
                         ? publishAuthMode === "signup"
-                          ? "Créer mon compte & publier la cagnotte"
-                          : "Me connecter & publier la cagnotte"
+                          ? "Créer mon compte & publier la liste"
+                          : "Me connecter & publier la liste"
                         : "Publier et obtenir le lien invité"}
                   </button>
                 </form>
               )}
             </div>
           </div>
-        )}
+        </div>
+      )}
     </div>
   );
 }
