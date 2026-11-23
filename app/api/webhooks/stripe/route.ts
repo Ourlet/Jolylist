@@ -1,51 +1,18 @@
-import { createHash } from "node:crypto";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import { buildStructuredProposal, type ComparedOffer } from "@/lib/concierge";
 import { notifyParentPassActivated } from "@/lib/notifications";
-import {
-  isSafeHttpsProductUrl,
-  isUuid,
-  sanitizePromptText,
-} from "@/lib/security";
+import { compareAvailableListGifts } from "@/lib/price-comparator";
+import { isUuid, sanitizePromptText } from "@/lib/security";
 import { getStripeClient, getSupabaseAdminClient } from "@/lib/stripe";
 
 export const maxDuration = 60;
-
-const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SettlementDetails {
   hasBalanceTransaction: boolean;
   stripePaymentIntentId: string | null;
   stripeFeeCents: number;
   netCents: number | null;
-}
-
-interface N8nPurchaseAgentResponse {
-  verifiedMerchant?: unknown;
-  verifiedPriceEuros?: unknown;
-  verifiedUrl?: unknown;
-  stockConfirmed?: unknown;
-  badge?: unknown;
-  agentLogDetail?: unknown;
-  comparedOffers?: unknown;
-}
-
-function normalizePriceCacheKey(title: string): {
-  cacheKey: string;
-  normalizedTitle: string;
-} {
-  const normalizedTitle = title
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-  const cacheKey = createHash("sha256")
-    .update(normalizedTitle || title.trim().toLowerCase(), "utf8")
-    .digest("hex");
-  return { cacheKey, normalizedTitle: normalizedTitle || title.trim() };
 }
 
 async function extractSettlementFromSession(
@@ -238,150 +205,6 @@ async function handleDisputeEvent(
   }
 }
 
-async function compareAvailableGiftAndPersist(
-  supabaseAdmin: SupabaseClient,
-  params: {
-    listId: string;
-    listTitle: string;
-    giftId: string;
-    giftTitle: string;
-    merchant: string;
-    priceCents: number;
-    externalUrl: string | null;
-  }
-): Promise<void> {
-  const priceEuros = Math.max(1, Math.round(params.priceCents)) / 100;
-  const { cacheKey, normalizedTitle } = normalizePriceCacheKey(
-    params.giftTitle
-  );
-  const cutoffIso = new Date(Date.now() - PRICE_CACHE_TTL_MS).toISOString();
-
-  try {
-    const { data: cached } = await supabaseAdmin
-      .from("product_price_cache")
-      .select("offers_json, best_price_cents, updated_at")
-      .eq("cache_key", cacheKey)
-      .gte("updated_at", cutoffIso)
-      .maybeSingle();
-
-    if (cached && Array.isArray(cached.offers_json) && cached.offers_json.length > 0) {
-      const nowIso = new Date().toISOString();
-      await Promise.all([
-        supabaseAdmin
-          .from("gifts")
-          .update({
-            compared_offers_json: cached.offers_json,
-            best_price_cents: cached.best_price_cents ?? params.priceCents,
-            offers_updated_at: nowIso,
-            updated_at: nowIso,
-          })
-          .eq("id", params.giftId)
-          .eq("list_id", params.listId),
-        supabaseAdmin.from("agent_logs").insert({
-          list_id: params.listId,
-          gift_id: params.giftId,
-          status: "done",
-          title: `Comparatif prêt (cache 24h) : ${params.giftTitle}`,
-          detail: `Vérification instantanée depuis le cache mutualisé (${cached.offers_json.length} offre(s) comparées).`,
-          badge: "Comparatif IA",
-        }),
-      ]);
-      return;
-    }
-
-    let source = "concierge-fallback";
-    let n8nData: N8nPurchaseAgentResponse | null = null;
-
-    const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
-    if (webhookUrl && !webhookUrl.includes("votre-instance-n8n")) {
-      try {
-        const upstream = await fetch(webhookUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(process.env.N8N_WEBHOOK_SECRET
-              ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
-              : {}),
-          },
-          body: JSON.stringify({
-            listId: params.listId,
-            listTitle: params.listTitle,
-            giftId: params.giftId,
-            giftTitle: params.giftTitle,
-            merchant: params.merchant,
-            priceEuros,
-            externalUrl: params.externalUrl,
-          }),
-          signal: AbortSignal.timeout(45000),
-        });
-
-        if (upstream.ok) {
-          n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
-          source = "n8n-purchase-agent";
-        }
-      } catch {
-        // Fallback propre sur l'offre de base si n8n est indisponible
-      }
-    }
-
-    const proposal = buildStructuredProposal({
-      giftTitle: params.giftTitle,
-      targetPriceEuros: priceEuros,
-      defaultMerchant: params.merchant,
-      defaultUrl: params.externalUrl,
-      source,
-      verifiedMerchant: n8nData?.verifiedMerchant ?? params.merchant,
-      verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
-      verifiedUrl: n8nData?.verifiedUrl ?? params.externalUrl,
-      stockConfirmed: n8nData?.stockConfirmed ?? true,
-      badge: n8nData?.badge ?? "Comparatif IA",
-      agentLogDetail: n8nData?.agentLogDetail,
-      comparedOffers: n8nData?.comparedOffers,
-    });
-
-    const inStockOffers = proposal.offers.filter(
-      (o: ComparedOffer) => o.inStock !== false && o.priceEuros > 0
-    );
-    const lowestPriceEuros =
-      inStockOffers[0]?.priceEuros ?? proposal.offers[0]?.priceEuros ?? priceEuros;
-    const bestPriceCents = Math.max(100, Math.round(lowestPriceEuros * 100));
-    const nowIso = new Date().toISOString();
-
-    await Promise.all([
-      supabaseAdmin.from("product_price_cache").upsert(
-        {
-          cache_key: cacheKey,
-          normalized_title: normalizedTitle,
-          offers_json: proposal.offers,
-          best_price_cents: bestPriceCents,
-          updated_at: nowIso,
-        },
-        { onConflict: "cache_key" }
-      ),
-      supabaseAdmin
-        .from("gifts")
-        .update({
-          compared_offers_json: proposal.offers,
-          best_price_cents: bestPriceCents,
-          offers_updated_at: nowIso,
-          updated_at: nowIso,
-        })
-        .eq("id", params.giftId)
-        .eq("list_id", params.listId),
-      supabaseAdmin.from("agent_logs").insert({
-        list_id: params.listId,
-        gift_id: params.giftId,
-        status: "done",
-        title: `Comparatif multi-marchands : ${params.giftTitle}`,
-        detail: proposal.agentLogDetail,
-        badge: "Comparatif IA",
-      }),
-    ]);
-  } catch {
-    // Isoler chaque cadeau pour ne pas bloquer le lot après paiement
-  }
-}
-
 /**
  * POST /api/webhooks/stripe (V2)
  * Gère exclusivement les ventes numériques CadeauBot (`list_pass` et `guest_tip`),
@@ -540,46 +363,31 @@ export async function POST(request: Request) {
 
     if (rpcData.ok && !rpcData.duplicate) {
       after(async () => {
-        const [{ data: listRow }, { data: availableGifts }] = await Promise.all([
+        const [{ data: listRow }, { count: availableCount }] = await Promise.all([
           supabaseAdmin
             .from("lists")
-            .select("id, title, parent_id")
+            .select("id, title")
             .eq("id", listId)
             .maybeSingle(),
           supabaseAdmin
             .from("gifts")
-            .select("id, title, merchant, price_cents, external_url")
+            .select("id", { count: "exact", head: true })
             .eq("list_id", listId)
-            .eq("status", "available")
-            .order("position", { ascending: true }),
+            .eq("status", "available"),
         ]);
 
         const listTitle =
           sanitizePromptText(listRow?.title, 120) || "Liste CadeauBot";
-        const gifts = availableGifts ?? [];
 
         await notifyParentPassActivated(supabaseAdmin, {
           listId,
           listTitle,
           parentId,
           amountEuros: amountCents / 100,
-          giftsCount: gifts.length,
+          giftsCount: Number(availableCount ?? 0),
         });
 
-        await Promise.all(
-          gifts.map((g) =>
-            compareAvailableGiftAndPersist(supabaseAdmin, {
-              listId,
-              listTitle,
-              giftId: String(g.id),
-              giftTitle: sanitizePromptText(g.title, 140) || "Cadeau",
-              merchant:
-                sanitizePromptText(g.merchant, 80) || "Boutique partenaire",
-              priceCents: Number(g.price_cents ?? 100),
-              externalUrl: isSafeHttpsProductUrl(g.external_url) ?? null,
-            })
-          )
-        );
+        await compareAvailableListGifts(supabaseAdmin, listId, listTitle);
       });
     }
 

@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   extractProductImageFromUrl,
   searchProductImageByTitle,
@@ -9,16 +9,19 @@ import {
   type ChildProfile,
   type GiftSuggestion,
 } from "@/lib/mock-data";
+import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import {
   checkRateLimit,
   getClientIp,
   isSafeHttpsProductUrl,
+  isUuid,
   sanitizePromptText,
 } from "@/lib/security";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
 interface CurationRequestBody extends Partial<ChildProfile> {
   excludeTitles?: string[];
+  listId?: string;
 }
 
 interface CuratedCatalogRow {
@@ -403,7 +406,11 @@ function rankSupabaseCatalog(
   rows: CuratedCatalogRow[],
   profile: ChildProfile,
   excludeSet: Set<string>
-): { suggestions: GiftSuggestion[]; customInjectedCount: number } {
+): {
+  suggestions: GiftSuggestion[];
+  customInjectedCount: number;
+  qualifiedCount: number;
+} {
   const safeName = profile.childName.trim() || "votre enfant";
   const isNaissance = profile.occasion.toLowerCase().includes("naissance");
   const selectedPassions =
@@ -477,9 +484,13 @@ function rankSupabaseCatalog(
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
 
   const slotsRemaining = Math.max(0, 5 - customIdeas.length);
-  const catalogSuggestions: GiftSuggestion[] = scored
-    .slice(0, slotsRemaining)
-    .map(({ row }, index) => {
+  const pickedCatalog = scored.slice(0, slotsRemaining);
+  const qualifiedCatalogCount = pickedCatalog.filter(
+    ({ score }) => score >= 0
+  ).length;
+
+  const catalogSuggestions: GiftSuggestion[] = pickedCatalog.map(
+    ({ row }, index) => {
       const price = Math.round(row.price_cents) / 100;
       const originalPrice = row.original_price_cents
         ? Math.round(row.original_price_cents) / 100
@@ -496,14 +507,17 @@ function rankSupabaseCatalog(
         aiScore: Math.max(90, 98 - customIdeas.length - index),
         isTopPick: index + customIdeas.length < 3,
         imageUrl: row.image_url,
+        externalUrl: isSafeHttpsProductUrl(row.affiliate_url),
         whyIdeal: `${row.why_ideal_template} Adapté pour ${safeName} (${profile.age === 0 ? "dès la naissance" : `${profile.age} ans`}).`,
         stockStatus: "Catalogue vérifié Supabase • En stock",
       };
-    });
+    }
+  );
 
   return {
     suggestions: [...customIdeas, ...catalogSuggestions].slice(0, 5),
     customInjectedCount: customIdeas.length,
+    qualifiedCount: customIdeas.length + qualifiedCatalogCount,
   };
 }
 
@@ -639,10 +653,15 @@ async function callDirectGeminiApi(
 
 const CURATION_RATE_LIMIT = 12;
 const CURATION_WINDOW_MS = 5 * 60_000;
+const FREE_AI_GENERATIONS_LIMIT = 2;
+const PREMIUM_DAILY_AI_LIMIT = 20;
+const PREMIUM_DAILY_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
- * Route API interne Next.js pour la curation IA hybride à 3 niveaux :
- * 1) Webhook n8n  2) API Google Gemini en direct  3) Catalogue Supabase + Synthèse contextuelle.
+ * Route API interne Next.js pour la curation IA hybride V2 :
+ * - Priorise `curated_catalog` (coût 0 €) en mode gratuit ou "Try-before-signup"
+ * - Applique les quotas par liste (max 2 en gratuit, 20/j anti-abus en Premium)
+ * - Pipeline complet : 1) n8n  2) Google Gemini direct  3) Catalogue Supabase.
  */
 export async function POST(request: Request) {
   try {
@@ -663,6 +682,103 @@ export async function POST(request: Request) {
 
     const body = await readJsonUtf8<CurationRequestBody>(request);
     const startedAt = Date.now();
+    const requestedListId =
+      typeof body.listId === "string" ? body.listId.trim() : "";
+
+    let isPremiumList = false;
+    let trackedListId: string | null = null;
+    let usedGenerations = 0;
+    let quotaAdmin: SupabaseClient | null = null;
+
+    if (requestedListId) {
+      if (!isUuid(requestedListId)) {
+        return jsonUtf8(
+          { ok: false, error: "Identifiant de liste invalide." },
+          400
+        );
+      }
+
+      const auth = await requireAuthenticatedParent(request);
+      if (!auth.ok) return auth.response;
+
+      const { data: listRow, error: listErr } = await auth.supabaseAdmin
+        .from("lists")
+        .select("id, parent_id, is_premium, ai_generations_used")
+        .eq("id", requestedListId)
+        .maybeSingle();
+
+      if (listErr || !listRow || listRow.parent_id !== auth.userId) {
+        return jsonUtf8(
+          { ok: false, error: "Accès refusé à cette liste." },
+          403
+        );
+      }
+
+      isPremiumList = Boolean(listRow.is_premium);
+      usedGenerations = Number(listRow.ai_generations_used ?? 0);
+
+      if (!isPremiumList && usedGenerations >= FREE_AI_GENERATIONS_LIMIT) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "PASS_REQUIRED",
+            error: "Limite de 2 générations gratuites atteinte pour cette liste.",
+            limit: FREE_AI_GENERATIONS_LIMIT,
+            used: usedGenerations,
+          },
+          402
+        );
+      }
+
+      if (isPremiumList) {
+        const todayUtc = new Date().toISOString().slice(0, 10);
+        const dailyRate = checkRateLimit(
+          `curation-premium-day:${requestedListId}:${todayUtc}`,
+          PREMIUM_DAILY_AI_LIMIT,
+          PREMIUM_DAILY_WINDOW_MS
+        );
+        if (!dailyRate.allowed) {
+          return Response.json(
+            {
+              ok: false,
+              error:
+                "Limite quotidienne de 20 générations IA atteinte pour cette liste aujourd'hui.",
+            },
+            {
+              status: 429,
+              headers: { "Retry-After": String(dailyRate.retryAfterSeconds) },
+            }
+          );
+        }
+      }
+
+      trackedListId = requestedListId;
+      quotaAdmin = auth.supabaseAdmin;
+    }
+
+    const commitQuotaUsage = async (): Promise<{
+      isPremium: boolean;
+      used: number;
+      limit: number;
+    } | null> => {
+      if (!trackedListId || !quotaAdmin) return null;
+      const nextUsed = usedGenerations + 1;
+      await quotaAdmin
+        .from("lists")
+        .update({
+          ai_generations_used: nextUsed,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", trackedListId);
+
+      return {
+        isPremium: isPremiumList,
+        used: nextUsed,
+        limit: isPremiumList
+          ? PREMIUM_DAILY_AI_LIMIT
+          : FREE_AI_GENERATIONS_LIMIT,
+      };
+    };
 
     const parsedAge =
       typeof body.age === "number" &&
@@ -718,6 +834,31 @@ export async function POST(request: Request) {
       }
     }
 
+    // PROTECTION DE MARGE (Plan Gratuit ou visiteur Try-before-signup) :
+    // Prioriser curated_catalog (0 € d'appel IA externe) si >= 3 suggestions qualifiées.
+    if (!isPremiumList && catalogRows.length > 0) {
+      const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
+      if (ranked.qualifiedCount >= 3) {
+        const suggestions = await enrichSuggestionImages(ranked.suggestions);
+        const quota = await commitQuotaUsage();
+        return jsonUtf8({
+          ok: true,
+          source: "supabase-curated-catalog-free",
+          engineLabel: "Catalogue Curaté CadeauBot • Plan Gratuit",
+          reasoningSummary: buildReasoningSummary(
+            profile,
+            ranked.customInjectedCount,
+            excludeTitles.length
+          ),
+          webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
+          profile,
+          suggestions,
+          ...(quota ? { quota } : {}),
+        });
+      }
+    }
+
     // NIVEAU 1 : Orchestration via Webhook n8n si configuré
     const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
     if (n8nUrl && !n8nUrl.includes("votre-instance-n8n")) {
@@ -748,6 +889,7 @@ export async function POST(request: Request) {
             : [];
           if (rawNormalized.length > 0) {
             const suggestions = await enrichSuggestionImages(rawNormalized);
+            const quota = await commitQuotaUsage();
             return jsonUtf8({
               ok: true,
               source: "n8n-webhook",
@@ -760,6 +902,7 @@ export async function POST(request: Request) {
               latencyMs: Date.now() - startedAt,
               profile,
               suggestions,
+              ...(quota ? { quota } : {}),
             });
           }
         }
@@ -775,6 +918,7 @@ export async function POST(request: Request) {
       excludeTitles
     );
     if (geminiResult) {
+      const quota = await commitQuotaUsage();
       return jsonUtf8({
         ok: true,
         source: "gemini-direct",
@@ -784,6 +928,7 @@ export async function POST(request: Request) {
         latencyMs: Date.now() - startedAt,
         profile,
         suggestions: geminiResult.suggestions,
+        ...(quota ? { quota } : {}),
       });
     }
 
@@ -792,6 +937,7 @@ export async function POST(request: Request) {
       const { suggestions: rawSuggestions, customInjectedCount } =
         rankSupabaseCatalog(catalogRows, profile, excludeSet);
       const suggestions = await enrichSuggestionImages(rawSuggestions);
+      const quota = await commitQuotaUsage();
       return jsonUtf8({
         ok: true,
         source: "supabase-curated-catalog-hybrid",
@@ -805,6 +951,7 @@ export async function POST(request: Request) {
         latencyMs: Date.now() - startedAt,
         profile,
         suggestions,
+        ...(quota ? { quota } : {}),
       });
     }
 
@@ -815,6 +962,7 @@ export async function POST(request: Request) {
         arr.findIndex((x) => x.title.toLowerCase() === item.title.toLowerCase()) === index
       )
       .slice(0, 5);
+    const quota = await commitQuotaUsage();
 
     return jsonUtf8({
       ok: true,
@@ -829,6 +977,7 @@ export async function POST(request: Request) {
       latencyMs: Date.now() - startedAt,
       profile,
       suggestions: localSuggestions,
+      ...(quota ? { quota } : {}),
     });
   } catch {
     return jsonUtf8(
