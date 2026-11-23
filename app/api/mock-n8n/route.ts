@@ -374,6 +374,70 @@ function buildCustomIntentSuggestions(
   return matched;
 }
 
+const DESCRIPTION_STOP_WORDS = new Set([
+  "pour",
+  "avec",
+  "sans",
+  "aime",
+  "adore",
+  "veut",
+  "beaucoup",
+  "petit",
+  "petite",
+  "enfant",
+  "enfants",
+  "cadeau",
+  "cadeaux",
+  "idee",
+  "idees",
+  "liste",
+  "anniversaire",
+  "noel",
+  "naissance",
+  "jouer",
+  "joue",
+  "tres",
+  "bien",
+  "plus",
+  "moins",
+  "dans",
+  "cette",
+  "mais",
+  "deja",
+  "plusieurs",
+  "avoir",
+  "faire",
+  "tout",
+  "tous",
+  "toutes",
+  "aussi",
+  "comme",
+  "son",
+  "ses",
+  "sur",
+  "des",
+  "les",
+  "une",
+  "pas",
+  "que",
+  "qui",
+  "est",
+  "sont",
+]);
+
+function normalizeSearchText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function extractDescriptionKeywords(description: string): string[] {
+  return normalizeSearchText(description)
+    .split(/[\s,.;:!?()'"/-]+/)
+    .filter((w) => w.length >= 3 && !DESCRIPTION_STOP_WORDS.has(w));
+}
+
 function buildReasoningSummary(
   profile: ChildProfile,
   customInjectedCount: number,
@@ -387,7 +451,9 @@ function buildReasoningSummary(
   const passionsText =
     profile.passions.length > 0
       ? profile.passions.slice(0, 3).join(", ")
-      : "éveil & découverte";
+      : profile.description.trim()
+        ? `« ${profile.description.trim()} »`
+        : "éveil & découverte";
   const parts = [
     `Curation adaptée à ${safeName} (${ageText}, ${profile.occasion}) autour de : ${passionsText}.`,
   ];
@@ -413,13 +479,16 @@ function rankSupabaseCatalog(
 } {
   const safeName = profile.childName.trim() || "votre enfant";
   const isNaissance = profile.occasion.toLowerCase().includes("naissance");
+  const descNormalized = normalizeSearchText(profile.description);
+  const descKeywords = extractDescriptionKeywords(profile.description);
   const selectedPassions =
     profile.passions.length > 0
       ? profile.passions
-      : isNaissance
-        ? ["Musique", "Créativité", "Nature"]
-        : ["Espace", "Dinosaures"];
-  const descLower = profile.description.toLowerCase();
+      : descKeywords.length > 0
+        ? []
+        : isNaissance
+          ? ["Musique", "Créativité", "Nature"]
+          : ["Espace", "Dinosaures"];
 
   const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
 
@@ -428,11 +497,17 @@ function rankSupabaseCatalog(
 
     // Exclure / fortement pénaliser les cadeaux déjà vus ou déjà dans la liste
     const titleKey = row.title.trim().toLowerCase();
-    if (excludeSet.has(titleKey)) {
+    const isExcluded = excludeSet.has(titleKey);
+    if (isExcluded) {
       score -= 500;
     }
 
     // Correspondance âge stricte
+    const ageMatched =
+      profile.age >= row.min_age &&
+      profile.age <= row.max_age &&
+      (!isNaissance || row.min_age <= 2);
+
     if (profile.age >= row.min_age && profile.age <= row.max_age) {
       score += 35;
     } else {
@@ -456,29 +531,36 @@ function rankSupabaseCatalog(
     const matches = (row.passions ?? []).filter((p) =>
       selectedPassions.some((sp) => sp.toLowerCase() === p.toLowerCase())
     );
+    const passionMatched = selectedPassions.length === 0 || matches.length > 0;
     score += matches.length * 42;
 
     // Indices sémantiques sur la description libre
-    const rowSearchable =
-      `${row.title} ${row.category} ${row.why_ideal_template}`.toLowerCase();
-    if (descLower) {
-      const words = descLower
-        .split(/[\s,.;:!?()'"-]+/)
-        .filter((w) => w.length >= 4);
-      for (const word of words) {
+    const rowSearchable = normalizeSearchText(
+      `${row.title} ${row.category} ${(row.passions ?? []).join(" ")} ${row.why_ideal_template}`
+    );
+    let descMatchedCount = 0;
+    if (descKeywords.length > 0) {
+      for (const word of descKeywords) {
         if (rowSearchable.includes(word)) {
-          score += 24;
+          score += 35;
+          descMatchedCount += 1;
         }
       }
       if (
-        (descLower.includes("sans écran") || descLower.includes("ecran")) &&
-        row.why_ideal_template.toLowerCase().includes("écran")
+        descNormalized.includes("sans ecran") &&
+        normalizeSearchText(row.why_ideal_template).includes("ecran")
       ) {
         score += 18;
       }
     }
 
-    return { row, score, idx };
+    const isQualified =
+      !isExcluded &&
+      ageMatched &&
+      passionMatched &&
+      (descKeywords.length === 0 || descMatchedCount > 0);
+
+    return { row, score, idx, isQualified };
   });
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
@@ -486,7 +568,7 @@ function rankSupabaseCatalog(
   const slotsRemaining = Math.max(0, 5 - customIdeas.length);
   const pickedCatalog = scored.slice(0, slotsRemaining);
   const qualifiedCatalogCount = pickedCatalog.filter(
-    ({ score }) => score >= 0
+    ({ isQualified }) => isQualified
   ).length;
 
   const catalogSuggestions: GiftSuggestion[] = pickedCatalog.map(
@@ -932,10 +1014,23 @@ export async function POST(request: Request) {
       });
     }
 
+    const hasSpecificDescription =
+      extractDescriptionKeywords(profile.description).length > 0;
+
     // NIVEAU 3 : Scoring hybride sur le catalogue curaté Supabase + Synthèse contextuelle
     if (catalogRows.length > 0) {
-      const { suggestions: rawSuggestions, customInjectedCount } =
+      const { suggestions: rawSuggestions, customInjectedCount, qualifiedCount } =
         rankSupabaseCatalog(catalogRows, profile, excludeSet);
+      if (hasSpecificDescription && qualifiedCount === 0) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "AI_TEMPORARILY_UNAVAILABLE",
+            error: `L'assistant IA n'a pas pu générer d'idées pour « ${profile.description.trim()} » (forte affluence temporaire sur le modèle). Réessayez dans quelques secondes ou ajoutez un cadeau via son lien URL.`,
+          },
+          503
+        );
+      }
       const suggestions = await enrichSuggestionImages(rawSuggestions);
       const quota = await commitQuotaUsage();
       return jsonUtf8({
@@ -957,6 +1052,16 @@ export async function POST(request: Request) {
 
     // Ultime secours si aucune base configurée
     const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+    if (hasSpecificDescription && customIdeas.length === 0) {
+      return jsonUtf8(
+        {
+          ok: false,
+          code: "AI_TEMPORARILY_UNAVAILABLE",
+          error: `L'assistant IA n'a pas pu générer d'idées pour « ${profile.description.trim()} » (forte affluence temporaire sur le modèle). Réessayez dans quelques secondes ou ajoutez un cadeau via son lien URL.`,
+        },
+        503
+      );
+    }
     const localSuggestions = [...customIdeas, ...generateMockGiftSuggestions(profile)]
       .filter((item, index, arr) =>
         arr.findIndex((x) => x.title.toLowerCase() === item.title.toLowerCase()) === index

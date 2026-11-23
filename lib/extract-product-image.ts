@@ -63,6 +63,30 @@ function extractJsonLdImage(html: string): string | null {
   return null;
 }
 
+function isBareHomepageUrl(parsed: URL): boolean {
+  return (
+    (parsed.pathname === "/" ||
+      parsed.pathname === "" ||
+      /^\/(fr|en|fr-fr)\/?$/i.test(parsed.pathname)) &&
+    parsed.search === ""
+  );
+}
+
+function isRejectedNonProductImage(url: string): boolean {
+  if (/\.svg(\?|$)/i.test(url)) return true;
+  if (/akamai|datadome|cloudflare|captcha|access[-_]?denied|bot[-_]?block/i.test(url)) {
+    return true;
+  }
+  if (
+    /(^|[\/_.-])(logo|favicon|apple-touch-icon|brand[-_]?icon|og[-_]?default|default[-_]?og|share[-_]?default|social[-_]?default|placeholder|no[-_]?image)([\/_.-]|$)/i.test(
+      url
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Extrait la vraie photo produit HTTPS d'une page e-commerce via JSON-LD / OpenGraph,
  * puis via Microlink en secours (timeout court pour ne pas ralentir l'IA).
@@ -71,7 +95,7 @@ export async function extractProductImageFromUrl(
   rawUrl: string
 ): Promise<string | null> {
   const parsed = parseSafePublicUrl(rawUrl);
-  if (!parsed) {
+  if (!parsed || isBareHomepageUrl(parsed)) {
     return null;
   }
 
@@ -102,7 +126,7 @@ export async function extractProductImageFromUrl(
         );
 
       const resolved = resolveHttpsUrl(rawImage, origin);
-      if (resolved) return resolved;
+      if (resolved && !isRejectedNonProductImage(resolved)) return resolved;
     }
   } catch {
     // Repli vers Microlink ci-dessous
@@ -123,7 +147,7 @@ export async function extractProductImageFromUrl(
           mlData.data?.image?.url,
           parsed.origin
         );
-        if (resolved) return resolved;
+        if (resolved && !isRejectedNonProductImage(resolved)) return resolved;
       }
     }
   } catch {
@@ -141,7 +165,7 @@ export interface ProductImageSearchResult {
 function isUsableImageUrl(candidate: string | undefined | null): string | null {
   const safe = isSafeHttpsProductUrl(candidate);
   if (!safe) return null;
-  if (/\.svg(\?|$)/i.test(safe)) return null;
+  if (isRejectedNonProductImage(safe)) return null;
   return safe;
 }
 
