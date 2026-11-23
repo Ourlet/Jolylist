@@ -168,7 +168,7 @@ export default function NouvelleListePage() {
       if (res.status === 402 && data.code === "PASS_REQUIRED") {
         setAiError(
           data.error ||
-            "Limite gratuite atteinte : publiez votre liste puis débloquez le Pass Liste Magique (6,90 €) sur votre Dashboard."
+          "Limite gratuite atteinte : publiez votre liste puis débloquez le Pass Liste Magique (6,90 €) sur votre Dashboard."
         );
         return;
       }
@@ -435,7 +435,7 @@ export default function NouvelleListePage() {
               }}
               className="rounded-sm bg-terracotta px-4 py-2 text-xs font-semibold text-white transition-opacity duration-state-change hover:opacity-90"
             >
-              Publier &amp; Partager la cagnotte →
+              Publier &amp; Partager la liste →
             </button>
           )}
         </div>
@@ -674,6 +674,12 @@ export default function NouvelleListePage() {
               </button>
             </div>
 
+            {aiError && (
+              <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-xs font-medium text-terracotta-ink">
+                {aiError}
+              </p>
+            )}
+
             {isGenerating && (
               <div className="rounded-xl border border-cream-dark bg-cream p-5">
                 <p className="text-xs font-semibold text-forest">
@@ -743,6 +749,12 @@ export default function NouvelleListePage() {
               </div>
             </div>
 
+            {aiError && (
+              <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-xs font-medium text-terracotta-ink">
+                {aiError}
+              </p>
+            )}
+
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {suggestions.map((gift) => (
                 <GiftCard
@@ -767,7 +779,7 @@ export default function NouvelleListePage() {
                 <p className="text-xs text-muted">
                   Collez le lien produit (Fnac, Oxybul, JouéClub, Nature &amp;
                   Découvertes…) : CadeauBot récupère ses informations pour l&apos;intégrer
-                  à la cagnotte.
+                  à la liste.
                 </p>
               </div>
               <button
@@ -921,7 +933,7 @@ export default function NouvelleListePage() {
                 }}
                 className="rounded-sm bg-terracotta px-4 py-1.5 text-xs font-semibold text-white hover:opacity-95"
               >
-                Finaliser &amp; Publier la cagnotte →
+                Finaliser &amp; Publier la liste →
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -954,7 +966,7 @@ export default function NouvelleListePage() {
         )}
       </section>
 
-      {/* Modale "Try-before-signup" : Compte + Adresse de livraison */}
+      {/* Modale "Try-before-signup" : Compte + Adresse postale facultative */}
       {showPublishModal && (
         <div
           role="dialog"
@@ -966,20 +978,15 @@ export default function NouvelleListePage() {
             <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-4">
               <div>
                 <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
-                  Publication de la cagnotte • {profile.occasion}
+                  Publication de la liste • {profile.occasion}
                 </span>
                 <h2
                   id="publish-modal-title"
                   className="mt-1 font-serif text-2xl font-bold text-ink"
                 >
-                  Finaliser &amp; Publier la liste →
-                </button>
+                  Finalisez la liste de {profile.childName || "votre enfant"}
+                </h2>
               </div>
-              {aiError && (
-                <p className="mb-3 rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs font-medium text-terracotta-ink">
-                  {aiError}
-                </p>
-              )}
               <button
                 type="button"
                 onClick={() => setShowPublishModal(false)}
@@ -990,26 +997,21 @@ export default function NouvelleListePage() {
               </button>
             </div>
 
-        {/* Modale "Try-before-signup" : Compte + Adresse de livraison */}
-        {showPublishModal && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="publish-modal-title"
-            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/40 p-4 backdrop-blur-xs"
-          >
-            <div className="w-full max-w-lg animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl sm:p-8">
-              <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-4">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
-                    Publication de la liste • {profile.occasion}
-                  </span>
-                  <h2
-                    id="publish-modal-title"
-                    className="mt-1 font-serif text-2xl font-bold text-ink"
-                  >
-                    Finalisez la liste de {profile.childName || "votre enfant"}
-                  </h2>
+            {publishedSlug && pendingEmailConfirm ? (
+              <div className="mt-5 flex flex-col gap-4">
+                <div className="flex items-start gap-3 rounded-xl border border-forest/25 bg-forest-soft p-4 text-xs leading-relaxed text-forest-ink">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
+                  <div>
+                    <p className="font-bold">
+                      Compte créé et liste sauvegardée en brouillon !
+                    </p>
+                    <p className="mt-1">
+                      Vérifiez votre boîte mail (et vos spams) pour confirmer
+                      votre adresse <strong>{parentEmail}</strong>, puis
+                      connectez-vous : votre sélection vous attendra sur votre
+                      Dashboard pour être publiée en 1 clic.
+                    </p>
+                  </div>
                 </div>
                 <Link
                   href="/login"
@@ -1034,137 +1036,210 @@ export default function NouvelleListePage() {
                           : `${profile.occasion} de ${profile.childName || "votre enfant"}`}
                       </strong>{" "}
                       (catégorie : {profile.occasion}, {selectedGifts.length} cadeau(x),{" "}
-                      {formatEuro(totalSelected)}) est enregistrée avec votre adresse de
-                      livraison.
+                      {formatEuro(totalSelected)}) est enregistrée et prête à être
+                      partagée.
                     </p>
                   </div>
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <Link
-                    href={`/liste/${publishedSlug}`}
-                    className="flex-1 rounded-sm bg-terracotta py-3 text-center text-sm font-semibold text-white hover:opacity-95"
-                  >
-                    Ouvrir la Vue Invité →
-                  </Link>
-                  <Link
-                    href="/dashboard"
-                    className="flex-1 rounded-sm border border-forest bg-forest-soft/50 py-3 text-center text-sm font-semibold text-forest hover:bg-forest-soft"
-                  >
-                    Aller au Dashboard Parent
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handlePublishList} className="mt-5 flex flex-col gap-4">
-                {signedInProfile ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/60 px-3.5 py-2.5 text-xs text-forest-ink">
-                    <span>
-                      Publiée sous votre compte{" "}
-                      <strong>{signedInProfile.email}</strong>
-                    </span>
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-forest" />
-                  </div>
-                ) : isSupabaseConfigured() ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
-                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white p-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublishAuthMode("signup");
-                          setPublishError(null);
-                        }}
-                        className={cn(
-                          "rounded-sm py-1.5 text-xs font-semibold transition-colors",
-                          publishAuthMode === "signup"
-                            ? "bg-forest text-white"
-                            : "text-muted hover:text-ink"
-                        )}
-                      >
-                        Créer mon compte
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublishAuthMode("signin");
-                          setPublishError(null);
-                        }}
-                        className={cn(
-                          "rounded-sm py-1.5 text-xs font-semibold transition-colors",
-                          publishAuthMode === "signin"
-                            ? "bg-forest text-white"
-                            : "text-muted hover:text-ink"
-                        )}
-                      >
-                        J&apos;ai déjà un compte
-                      </button>
+                  ) : publishedSlug ? (
+                  <div className="mt-5 flex flex-col gap-4">
+                    <div className="flex items-start gap-3 rounded-xl bg-forest-soft p-4 text-xs leading-relaxed text-forest-ink">
+                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
+                      <div>
+                        <p className="font-bold">
+                          Liste publiée et prête pour les proches !
+                        </p>
+                        <p className="mt-1">
+                          Votre liste{" "}
+                          <strong>
+                            {profile.occasion === "Autre"
+                              ? `Liste de ${profile.childName || "votre enfant"}`
+                              : `${profile.occasion} de ${profile.childName || "votre enfant"}`}
+                          </strong>{" "}
+                          (catégorie : {profile.occasion}, {selectedGifts.length} cadeau(x),{" "}
+                          {formatEuro(totalSelected)}) est enregistrée avec votre adresse de
+                          livraison.
+                        </p>
+                      </div>
                     </div>
 
-                    <input
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={parentEmail}
-                      onChange={(e) => setParentEmail(e.target.value)}
-                      placeholder="Votre email parent (ex : prenom@email.fr)"
-                      aria-label="Votre email parent"
-                      className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
-                    />
+                    <div className="flex flex-wrap gap-3 pt-2">
+                      <Link
+                        href={`/liste/${publishedSlug}`}
+                        className="flex-1 rounded-sm bg-terracotta py-3 text-center text-sm font-semibold text-white hover:opacity-95"
+                      >
+                        Ouvrir la Vue Invité →
+                      </Link>
+                      <Link
+                        href="/dashboard"
+                        className="flex-1 rounded-sm border border-forest bg-forest-soft/50 py-3 text-center text-sm font-semibold text-forest hover:bg-forest-soft"
+                      >
+                        Aller au Dashboard Parent
+                      </Link>
+                    </div>
+                  </div>
+                  ) : (
+                  <form onSubmit={handlePublishList} className="mt-5 flex flex-col gap-4">
+                    {signedInProfile ? (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/60 px-3.5 py-2.5 text-xs text-forest-ink">
+                        <span>
+                          Publiée sous votre compte{" "}
+                          <strong>{signedInProfile.email}</strong>
+                        </span>
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-forest" />
+                      </div>
+                    ) : isSupabaseConfigured() ? (
+                      <div className="flex flex-col gap-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
+                        <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white p-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPublishAuthMode("signup");
+                              setPublishError(null);
+                            }}
+                            className={cn(
+                              "rounded-sm py-1.5 text-xs font-semibold transition-colors",
+                              publishAuthMode === "signup"
+                                ? "bg-forest text-white"
+                                : "text-muted hover:text-ink"
+                            )}
+                          >
+                            Créer mon compte
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPublishAuthMode("signin");
+                              setPublishError(null);
+                            }}
+                            className={cn(
+                              "rounded-sm py-1.5 text-xs font-semibold transition-colors",
+                              publishAuthMode === "signin"
+                                ? "bg-forest text-white"
+                                : "text-muted hover:text-ink"
+                            )}
+                          >
+                            J&apos;ai déjà un compte
+                          </button>
+                        </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <input
-                        type="password"
-                        required
-                        autoComplete={
-                          publishAuthMode === "signup"
-                            ? "new-password"
-                            : "current-password"
-                        }
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        placeholder={
-                          publishAuthMode === "signup"
-                            ? "Mot de passe (min. 8 car.)"
-                            : "Votre mot de passe"
-                        }
-                        aria-label="Mot de passe"
-                        className={cn(
-                          "w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest",
-                          publishAuthMode === "signin" && "sm:col-span-2"
-                        )}
-                      />
-                      {publishAuthMode === "signup" && (
                         <input
-                          type="password"
+                          type="email"
                           required
-                          autoComplete="new-password"
-                          value={authConfirmPassword}
-                          onChange={(e) =>
-                            setAuthConfirmPassword(e.target.value)
-                          }
-                          placeholder="Confirmer"
-                          aria-label="Confirmer le mot de passe"
+                          autoComplete="email"
+                          value={parentEmail}
+                          onChange={(e) => setParentEmail(e.target.value)}
+                          placeholder="Votre email parent (ex : prenom@email.fr)"
+                          aria-label="Votre email parent"
                           className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
                         />
-                      )}
-                    </div>
-                  </div>
-                ) : null}
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {!isSupabaseConfigured() && !signedInProfile && (
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-ink">
-                        Votre email parent
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={parentEmail}
-                        onChange={(e) => setParentEmail(e.target.value)}
-                        placeholder="prenom.nom@email.fr"
-                        className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
-                      />
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <input
+                            type="password"
+                            required
+                            autoComplete={
+                              publishAuthMode === "signup"
+                                ? "new-password"
+                                : "current-password"
+                            }
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            placeholder={
+                              publishAuthMode === "signup"
+                                ? "Mot de passe (min. 8 car.)"
+                                : "Votre mot de passe"
+                            }
+                            aria-label="Mot de passe"
+                            className={cn(
+                              "w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest",
+                              publishAuthMode === "signin" && "sm:col-span-2"
+                            )}
+                          />
+                          {publishAuthMode === "signup" && (
+                            <input
+                              type="password"
+                              required
+                              autoComplete="new-password"
+                              value={authConfirmPassword}
+                              onChange={(e) =>
+                                setAuthConfirmPassword(e.target.value)
+                              }
+                              placeholder="Confirmer"
+                              aria-label="Confirmer le mot de passe"
+                              className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm outline-none focus:border-forest"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {!isSupabaseConfigured() && !signedInProfile && (
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-ink">
+                            Votre email parent
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            value={parentEmail}
+                            onChange={(e) => setParentEmail(e.target.value)}
+                            placeholder="prenom.nom@email.fr"
+                            className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                          />
+                        </div>
+                      )}
+                      <div
+                        className={cn(
+                          (signedInProfile || isSupabaseConfigured()) &&
+                          "sm:col-span-2"
+                        )}
+                      >
+                        <label className="mb-1 block text-xs font-semibold text-ink">
+                          Date de l&apos;événement
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={eventDate}
+                          onChange={(e) => setEventDate(e.target.value)}
+                          className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
+                      <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-forest">
+                        <MapPin className="h-4 w-4" />
+                        Adresse postale (facultative)
+                      </div>
+                      <p className="mb-3 text-[11px] text-muted">
+                        Vous pourrez choisir depuis votre Dashboard si elle est
+                        communiquée aux proches après réservation.
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={street}
+                          onChange={(e) => setStreet(e.target.value)}
+                          placeholder="Numéro et rue (optionnel)"
+                          className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={postalCode}
+                          onChange={(e) => setPostalCode(e.target.value)}
+                          placeholder="Code postal (optionnel)"
+                          className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                        />
+                        <input
+                          type="text"
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          placeholder="Ville (optionnel)"
+                          className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                        />
+                      </div>
                     </div>
                   )}
                   <div
@@ -1186,62 +1261,35 @@ export default function NouvelleListePage() {
                   </div>
                 </div>
 
-                  <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
-                    <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-forest">
-                      <MapPin className="h-4 w-4" />
-                      Adresse postale (facultative)
-                    </div>
-                    <p className="mb-3 text-[11px] text-muted">
-                      Vous pourrez choisir depuis votre Dashboard si elle est
-                      communiquée aux proches après réservation.
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        value={street}
-                        onChange={(e) => setStreet(e.target.value)}
-                        placeholder="Numéro et rue (optionnel)"
-                        className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
-                      />
-                      <input
-                        type="text"
-                        value={postalCode}
-                        onChange={(e) => setPostalCode(e.target.value)}
-                        placeholder="Code postal (optionnel)"
-                        className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
-                      />
-                      <input
-                        type="text"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="Ville (optionnel)"
-                        className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
-                      />
-                    </div>
+                <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-forest">
+                    <MapPin className="h-4 w-4" />
+                    Adresse postale (facultative)
                   </div>
+                  <p className="mb-3 text-[11px] text-muted">
+                    Vous pourrez choisir depuis votre Dashboard si elle est
+                    communiquée aux proches après réservation.
+                  </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <input
                       type="text"
-                      required
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
-                      placeholder="Numéro et rue"
+                      placeholder="Numéro et rue (optionnel)"
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
                     />
                     <input
                       type="text"
-                      required
                       value={postalCode}
                       onChange={(e) => setPostalCode(e.target.value)}
-                      placeholder="Code postal"
+                      placeholder="Code postal (optionnel)"
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                     <input
                       type="text"
-                      required
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="Ville"
+                      placeholder="Ville (optionnel)"
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                   </div>
@@ -1253,25 +1301,26 @@ export default function NouvelleListePage() {
                   </p>
                 )}
 
-                  <button
-                    type="submit"
-                    disabled={isPublishing}
-                    className="w-full rounded-sm bg-forest py-3.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {isPublishing
-                      ? "Publication en cours..."
-                      : !signedInProfile && isSupabaseConfigured()
-                        ? publishAuthMode === "signup"
-                          ? "Créer mon compte & publier la liste"
-                          : "Me connecter & publier la liste"
-                        : "Publier et obtenir le lien invité"}
-                  </button>
-                </form>
-              )}
-            </div>
+                <button
+                  type="submit"
+                  disabled={isPublishing}
+                  className="w-full rounded-sm bg-forest py-3.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                >
+                  {isPublishing
+                    ? "Publication en cours..."
+                    : !signedInProfile && isSupabaseConfigured()
+                      ? publishAuthMode === "signup"
+                        ? "Créer mon compte & publier la liste"
+                        : "Me connecter & publier la liste"
+                      : "Publier et obtenir le lien invité"}
+                </button>
+              </form>
+            )}
           </div>
         </div>
-      )}
-    </div>
+        </div>
+  )
+}
+    </div >
   );
 }
