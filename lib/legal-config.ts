@@ -13,19 +13,29 @@ export function getPublicSiteUrl(): string {
 
 const legalName =
   process.env.NEXT_PUBLIC_LEGAL_ENTITY_NAME?.trim() ||
-  "[Raison sociale / Nom de l'exploitant à compléter avant mise en production]";
+  "CadeauBot — [Prénom Nom de l'exploitant à compléter]";
 const legalForm =
-  process.env.NEXT_PUBLIC_LEGAL_FORM?.trim() || "[Forme juridique à compléter]";
+  process.env.NEXT_PUBLIC_LEGAL_FORM?.trim() ||
+  "Raison individuelle (droit suisse)";
 const siret =
-  process.env.NEXT_PUBLIC_LEGAL_SIRET?.trim() || "[SIRET / RCS à compléter]";
+  process.env.NEXT_PUBLIC_LEGAL_SIRET?.trim() ||
+  "Non inscrite au Registre du commerce (sous le seuil légal suisse de CHF 100 000)";
 const registeredAddress =
   process.env.NEXT_PUBLIC_LEGAL_ADDRESS?.trim() ||
-  "[Adresse du siège social à compléter]";
+  "[Adresse postale complète en Suisse à compléter]";
 const directorName =
   process.env.NEXT_PUBLIC_LEGAL_DIRECTOR?.trim() ||
   "[Nom du directeur de la publication]";
 const contactEmail =
-  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "contact@cadeaubot.fr";
+  process.env.NEXT_PUBLIC_LEGAL_CONTACT_EMAIL?.trim() ||
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() ||
+  "contact@cadeaubot.fr";
+const mediatorName =
+  process.env.NEXT_PUBLIC_LEGAL_MEDIATOR_NAME?.trim() ||
+  "[Nom du médiateur français agréé à compléter]";
+const mediatorUrl =
+  process.env.NEXT_PUBLIC_LEGAL_MEDIATOR_URL?.trim() ||
+  "[URL du médiateur à compléter]";
 
 export const LEGAL_ENTITY = {
   brandName: "CadeauBot",
@@ -35,12 +45,15 @@ export const LEGAL_ENTITY = {
   registeredAddress,
   directorName,
   contactEmail,
+  mediatorName,
+  mediatorUrl,
   lastUpdated: "23 novembre 2026",
   hasPlaceholders: [
     legalName,
     legalForm,
-    siret,
     registeredAddress,
     directorName,
+    mediatorName,
+    mediatorUrl,
   ].some((value) => value.includes("[")),
 } as const;

@@ -6,7 +6,7 @@ import { LEGAL_ENTITY } from "@/lib/legal-config";
 export const metadata: Metadata = {
   title: "Mentions légales — CadeauBot",
   description:
-    "Informations légales sur l'éditeur, l'hébergement, la transparence affiliation et le prestataire Stripe de CadeauBot.",
+    "Informations légales sur l'éditeur suisse (Raison individuelle), l'hébergement Zurich/Francfort, la transparence affiliation et Stripe sur CadeauBot.",
 };
 
 export default function MentionsLegalesPage() {
@@ -14,7 +14,7 @@ export default function MentionsLegalesPage() {
     <LegalPageShell
       eyebrow="Informations réglementaires"
       title="Mentions légales"
-      summary="Identité de l'éditeur, directeur de publication, hébergement, transparence d'affiliation et prestataire de paiement de CadeauBot."
+      summary="Identité de l'éditeur (Raison individuelle de droit suisse), directeur de publication, hébergement Zurich / Francfort, transparence d'affiliation et prestataire de paiement."
       currentPath="/mentions-legales"
     >
       <section className="space-y-2">
@@ -30,7 +30,7 @@ export default function MentionsLegalesPage() {
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Raison sociale / Exploitant
+              Exploitant / Raison sociale
             </dt>
             <dd className="font-semibold text-ink">{LEGAL_ENTITY.legalName}</dd>
           </div>
@@ -42,13 +42,13 @@ export default function MentionsLegalesPage() {
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Immatriculation (SIRET / RCS)
+              Registre du commerce / Immatriculation
             </dt>
             <dd className="text-ink">{LEGAL_ENTITY.siret}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Adresse du siège social
+              Adresse professionnelle
             </dt>
             <dd className="text-ink">{LEGAL_ENTITY.registeredAddress}</dd>
           </div>
@@ -76,16 +76,22 @@ export default function MentionsLegalesPage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          2. Hébergement applicatif &amp; base de données
+          2. Hébergement applicatif, base de données &amp; orchestration
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
             <strong>Hébergement web :</strong> Vercel Inc., 440 N Barranca Ave
-            #4133, Covina, CA 91723, États-Unis (infrastructure cloud distribuée).
+            #4133, Covina, CA 91723, États-Unis (certifié EU-U.S. &amp;
+            Swiss-U.S. Data Privacy Framework).
           </li>
           <li>
             <strong>Base de données &amp; authentification :</strong> Supabase
-            Inc. (PostgreSQL géré avec chiffrement et contrôle d&apos;accès RLS).
+            Inc. — région <strong>Zurich (Suisse)</strong>, avec chiffrement et
+            contrôle d&apos;accès Row-Level Security (RLS).
+          </li>
+          <li>
+            <strong>Orchestration IA &amp; notifications :</strong> instance n8n
+            hébergée à <strong>Francfort-sur-le-Main (Allemagne / UE)</strong>.
           </li>
         </ul>
       </section>
@@ -124,9 +130,10 @@ export default function MentionsLegalesPage() {
           {LEGAL_ENTITY.brandName} sont protégés par le droit de la propriété
           intellectuelle. Les marques marchandes citées ou liées depuis une liste
           appartiennent à leurs propriétaires respectifs. Conformément au
-          règlement européen sur l&apos;IA (EU AI Act), les utilisateurs sont
-          informés que les suggestions de cadeaux et comparatifs tarifaires sont
-          assistés par des systèmes d&apos;IA sous le contrôle des Parents.
+          règlement européen sur l&apos;IA (EU AI Act — Art. 50), les
+          utilisateurs sont informés que les suggestions de cadeaux et
+          comparatifs tarifaires sont assistés par des systèmes d&apos;IA sous le
+          contrôle des Parents.
         </p>
         <p>
           Voir aussi :{" "}
@@ -138,7 +145,7 @@ export default function MentionsLegalesPage() {
             href="/confidentialite"
             className="font-semibold text-forest underline"
           >
-            Politique de confidentialité
+            Politique de confidentialité (RGPD &amp; nLPD)
           </Link>
           .
         </p>

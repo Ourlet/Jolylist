@@ -6,7 +6,7 @@ import { LEGAL_ENTITY } from "@/lib/legal-config";
 export const metadata: Metadata = {
   title: "CGU / CGV — Pass Liste Magique & Affiliation — CadeauBot",
   description:
-    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass Liste Magique à 6,90 € TTC, pourboire facultatif, transparence affiliation et comparateur IA.",
+    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass Liste Magique à 6,90 € TTC, pourboire facultatif, transparence affiliation, médiation et comparateur IA.",
 };
 
 export default function CgvPage() {
@@ -14,7 +14,7 @@ export default function CgvPage() {
     <LegalPageShell
       eyebrow="Cadre contractuel & Transparence V2"
       title="Conditions Générales d'Utilisation & de Vente"
-      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot par les Parents et les Invités, la vente du Pass Liste Magique (6,90 € TTC) ainsi que nos liens affiliés marchands."
+      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente du Pass Liste Magique (6,90 € TTC) ainsi que nos liens affiliés marchands."
       currentPath="/cgv"
     >
       <section className="space-y-2">
@@ -23,9 +23,10 @@ export default function CgvPage() {
         </h2>
         <p>
           <strong>{LEGAL_ENTITY.brandName}</strong> (édité par{" "}
-          {LEGAL_ENTITY.legalName}) est un service logiciel en ligne permettant aux
-          Parents de composer des listes de cadeaux assistées par intelligence
-          artificielle, aux Invités de{" "}
+          {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.legalForm}, établi en Suisse à{" "}
+          {LEGAL_ENTITY.registeredAddress}) est un service logiciel en ligne
+          permettant aux Parents de composer des listes de cadeaux assistées par
+          intelligence artificielle, aux Invités de{" "}
           <strong>réserver un cadeau sans doublon</strong> puis d&apos;acheter
           directement auprès des sites marchands tiers via un comparateur de prix.
         </p>
@@ -112,7 +113,7 @@ export default function CgvPage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          5. Liens affiliés &amp; classement du comparateur de prix
+          5. Liens affiliés &amp; classement du comparateur de prix (Art. L111-7)
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
@@ -165,7 +166,7 @@ export default function CgvPage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          7. Transparence IA (EU AI Act), droit applicable &amp; réclamations
+          7. Transparence IA (EU AI Act), médiation &amp; droit applicable
         </h2>
         <p>
           Les suggestions d&apos;idées et comparatifs tarifaires sont assistés
@@ -174,17 +175,26 @@ export default function CgvPage() {
           Parent lors de la sélection des cadeaux.
         </p>
         <p>
-          Les présentes conditions sont soumises au droit français (sous réserve
-          des dispositions impératives applicables au pays de résidence du
-          consommateur dans l&apos;UE/EEE). Pour toute question ou réclamation,
-          contactez :{" "}
+          <strong>Médiation de la consommation (France — Art. L612-1 C. conso) :</strong>{" "}
+          en cas de litige non résolu après réclamation préalable écrite auprès de{" "}
           <a
             href={`mailto:${LEGAL_ENTITY.contactEmail}`}
             className="font-semibold text-forest underline"
           >
             {LEGAL_ENTITY.contactEmail}
           </a>
-          . Consultez également notre{" "}
+          , le consommateur résidant en France peut recourir gratuitement au
+          médiateur de la consommation :{" "}
+          <strong>{LEGAL_ENTITY.mediatorName}</strong> ({LEGAL_ENTITY.mediatorUrl}
+          ), ou saisir la plateforme européenne de règlement en ligne des
+          litiges.
+        </p>
+        <p>
+          Les présentes conditions sont régies par le droit suisse pour
+          l&apos;éditeur, sous réserve des dispositions impératives plus
+          protectrices applicables au pays de résidence du consommateur (notamment
+          le droit français de la consommation pour les résidents en France).
+          Consultez également notre{" "}
           <Link
             href="/confidentialite"
             className="font-semibold text-forest underline"

@@ -4,17 +4,17 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "Politique de confidentialité (RGPD) — CadeauBot",
+  title: "Politique de confidentialité (RGPD & nLPD) — CadeauBot",
   description:
-    "Protection des données personnelles, minimisation dès la conception, protection de l'adresse postale, sécurité Stripe et droits RGPD sur CadeauBot.",
+    "Protection des données personnelles (RGPD et nLPD suisse), hébergement Supabase Zurich et n8n Francfort, sécurité Stripe et opposition Bloctel sur CadeauBot.",
 };
 
 export default function ConfidentialitePage() {
   return (
     <LegalPageShell
-      eyebrow="Protection des données & RGPD"
+      eyebrow="Protection des données (RGPD & nLPD)"
       title="Politique de confidentialité"
-      summary="CadeauBot applique la minimisation des données dès la conception : les invités réservent sans créer de compte et vos coordonnées restent protégées."
+      summary="CadeauBot applique la minimisation des données dès la conception conformément au RGPD européen et à la nouvelle Loi fédérale sur la protection des données (nLPD suisse) : les invités réservent sans compte et vos coordonnées restent protégées."
       currentPath="/confidentialite"
     >
       <section className="space-y-2">
@@ -24,8 +24,9 @@ export default function ConfidentialitePage() {
         <p>
           Le responsable du traitement des données personnelles collectées sur{" "}
           <strong>{LEGAL_ENTITY.brandName}</strong> est{" "}
-          <strong>{LEGAL_ENTITY.legalName}</strong> ({LEGAL_ENTITY.registeredAddress}).
-          Pour toute demande liée à vos données personnelles, vous pouvez écrire à{" "}
+          <strong>{LEGAL_ENTITY.legalName}</strong> ({LEGAL_ENTITY.legalForm},{" "}
+          {LEGAL_ENTITY.registeredAddress}). Pour toute question ou demande
+          d&apos;exercice de droits, vous pouvez écrire à{" "}
           <a
             href={`mailto:${LEGAL_ENTITY.contactEmail}`}
             className="font-semibold text-forest underline"
@@ -38,18 +39,27 @@ export default function ConfidentialitePage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          2. Données collectées et cloisonnement strict
+          2. Données collectées, cloisonnement strict &amp; Bloctel
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
             <strong>Données des Parents :</strong> adresse email, mot de passe
-            chiffré par Supabase Auth, nom de foyer optionnel et adresse postale
-            facultative. Les listes de cadeaux publiques ne sont pas indexées par
-            les moteurs de recherche (<code>noindex</code>). Par défaut, votre
-            adresse postale n&apos;est jamais visible aux visiteurs ; elle ne
-            peut être affichée qu&apos;au proche qui vient de réserver un cadeau,
-            et uniquement si vous avez explicitement activé cette option sur votre
-            liste.
+            chiffré par Supabase Auth, nom de foyer optionnel, téléphone
+            optionnel et adresse postale facultative. Les listes de cadeaux
+            publiques ne sont pas indexées par les moteurs de recherche (
+            <code>noindex</code>). Par défaut, votre adresse postale n&apos;est
+            jamais visible aux visiteurs ; elle ne peut être affichée qu&apos;au
+            proche qui vient de réserver un cadeau, et uniquement si vous avez
+            explicitement activé cette option sur votre liste.
+          </li>
+          <li>
+            <strong>Opposition au démarchage téléphonique (Bloctel — Art. L223-2 C. conso) :</strong>{" "}
+            CadeauBot n&apos;utilise jamais votre numéro de téléphone éventuel à
+            des fins de prospection commerciale. Conformément à l&apos;article
+            L223-2 du Code de la consommation, tout consommateur résidant en
+            France peut s&apos;inscrire gratuitement sur la liste d&apos;opposition
+            au démarchage téléphonique <strong>Bloctel</strong> (
+            <code>www.bloctel.gouv.fr</code>).
           </li>
           <li>
             <strong>Données sur l&apos;enfant :</strong> uniquement un prénom ou
@@ -103,30 +113,41 @@ export default function ConfidentialitePage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          4. Sous-traitants techniques
+          4. Sous-traitants techniques &amp; localisation des données
         </h2>
         <p>
           Les données strictement nécessaires au fonctionnement du service sont
-          traitées par nos prestataires techniques :
+          traitées par nos prestataires techniques dans le respect du RGPD
+          (clauses contractuelles types / décision d&apos;adéquation UE-Suisse /
+          Data Privacy Framework) et de la nLPD suisse :
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            <strong>Supabase</strong> (authentification et base PostgreSQL protégée
-            par politiques Row-Level Security / RLS et privilèges par colonne) ;
+            <strong>Supabase (Zurich, Suisse) :</strong> authentification et base
+            PostgreSQL hébergées en Suisse (pays reconnu adéquat par la
+            Commission européenne), protégées par politiques Row-Level Security
+            (RLS) et privilèges par colonne ;
           </li>
           <li>
-            <strong>Stripe Payments Europe, Ltd.</strong> (traitement des paiements
-            du Pass Liste Magique et des pourboires facultatifs) ;
+            <strong>Orchestration n8n (Francfort-sur-le-Main, Allemagne / UE) :</strong>{" "}
+            hébergement européen de nos workflows d&apos;automatisation et
+            d&apos;e-mails transactionnels ;
           </li>
           <li>
-            <strong>Vercel Inc.</strong> (hébergement applicatif web) ;
-          </li>
-          <li>
-            <strong>Orchestration IA (n8n + Google Gemini)</strong> : utilisés
-            uniquement avec les critères de l&apos;enfant (âge, passions) ou
+            <strong>Google Gemini API (mode payant sans réentraînement) :</strong>{" "}
+            traitement exclusif des critères de l&apos;enfant (âge, passions) ou
             intitulés de jouets pour suggérer des idées et comparer les prix
-            marchands publics, sans transmission d&apos;adresse postale ni de
-            données bancaires.
+            publics, sans utilisation de vos données pour entraîner les modèles
+            et sans transmission d&apos;adresse postale ni de données bancaires ;
+          </li>
+          <li>
+            <strong>Stripe Payments Europe, Ltd. (Irlande / UE) :</strong>{" "}
+            traitement des paiements du Pass Liste Magique et des pourboires
+            facultatifs ;
+          </li>
+          <li>
+            <strong>Vercel Inc. (États-Unis — certifié EU-U.S. &amp; Swiss-U.S. Data Privacy Framework) :</strong>{" "}
+            hébergement applicatif web.
           </li>
         </ul>
       </section>
@@ -156,21 +177,22 @@ export default function ConfidentialitePage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          6. Vos droits RGPD &amp; traceurs / cookies
+          6. Vos droits (RGPD &amp; nLPD) &amp; traceurs / cookies
         </h2>
         <p>
-          Conformément au Règlement Général sur la Protection des Données (RGPD),
-          vous disposez d&apos;un droit d&apos;accès, de rectification,
-          d&apos;effacement, de limitation, de portabilité et d&apos;opposition en
-          contactant{" "}
+          Conformément au RGPD et à la nLPD suisse, vous disposez d&apos;un droit
+          d&apos;accès, de rectification, d&apos;effacement, de limitation, de
+          portabilité et d&apos;opposition en contactant{" "}
           <a
             href={`mailto:${LEGAL_ENTITY.contactEmail}`}
             className="font-semibold text-forest underline"
           >
             {LEGAL_ENTITY.contactEmail}
           </a>
-          . Vous pouvez également introduire une réclamation auprès de la CNIL
-          (www.cnil.fr).
+          . Vous pouvez également introduire une réclamation auprès de la{" "}
+          <strong>CNIL</strong> (<code>www.cnil.fr</code>, France) ou du{" "}
+          <strong>PFPDT</strong> (Préposé fédéral à la protection des données et
+          à la transparence, Suisse).
         </p>
         <p>
           CadeauBot ne dépose aucun cookie publicitaire ni traceur marketing
