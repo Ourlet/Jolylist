@@ -25,6 +25,7 @@ CadeauBot abandonne la collecte de cagnottes et l'achat pour compte de tiers (co
 | Ajout de cadeaux par URL (`/api/extract-gift-url`) | Illimité | Illimité |
 | Comparateur multi-marchands IA (`Agent 2`) | **1 cadeau offert en aperçu** (pour prouver la valeur) | **Tous les cadeaux de la liste** + actualisation manuelle |
 | Veille prix quotidienne 06h00 & alertes baisse/rupture (Cron n8n) | Désactivée | **Activée** (e-mail d'alerte baisse $\ge 10\%$ ou rupture) |
+| Personnalisation de la liste (5 thèmes visuels, mot d'accueil, bannière) | Non (thème Classique Forêt) | **Oui** (`theme_preset`, `welcome_message`, `cover_image_url`) |
 | Lien cagnotte externe optionnel (Twint, PayPal.me, Wero, Lydia) | Non | **Oui** (affiché en bas de liste invité) |
 | Partage conditionnel de l'adresse après réservation (`share_shipping_on_reserve`) | Oui | Oui |
 

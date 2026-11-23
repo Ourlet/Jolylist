@@ -30,6 +30,12 @@ import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { UpgradePassModal } from "@/components/UpgradePassModal";
 import {
+  EDITORIAL_COVER_PRESETS,
+  LIST_THEMES,
+  resolveListTheme,
+  type ListThemePreset,
+} from "@/lib/list-themes";
+import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
   type AgentLog,
@@ -154,6 +160,23 @@ export function ParentListCard({
   const shareShipping = draftShareShipping ?? list.shareShippingOnReserve;
   const externalPotInput =
     draftExternalPotInput ?? (list.externalPotUrl ?? "");
+
+  // Personnalisation visuelle & éditoriale (Pass Liste Magique)
+  const [draftThemePreset, setDraftThemePreset] =
+    useState<ListThemePreset | null>(null);
+  const [draftWelcomeMessage, setDraftWelcomeMessage] = useState<string | null>(
+    null
+  );
+  const [draftCoverImageUrl, setDraftCoverImageUrl] = useState<string | null>(
+    null
+  );
+  const [savingCustomization, setSavingCustomization] = useState(false);
+
+  const selectedThemePreset: ListThemePreset =
+    draftThemePreset ?? list.themePreset ?? "classic";
+  const welcomeMessageInput =
+    draftWelcomeMessage ?? (list.welcomeMessage ?? "");
+  const coverImageInput = draftCoverImageUrl ?? (list.coverImageUrl ?? "");
 
   useEffect(() => {
     if (!initialFocusGiftId) return;
@@ -450,6 +473,55 @@ export function ParentListCard({
         ? "Lien cagnotte externe affiché sur votre liste invité ✓"
         : "Lien cagnotte externe retiré."
     );
+    await onRefresh();
+  };
+
+  const handleSaveCustomization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!list.isPremium) {
+      openUpgradeModal(
+        "Les thèmes visuels, le mot d'accueil personnalisé et la bannière de couverture sont inclus avec le Pass Liste Magique."
+      );
+      return;
+    }
+
+    const cleanWelcome = welcomeMessageInput.trim() || null;
+    const cleanCover = coverImageInput.trim() || null;
+
+    if (isDemo && onDemoChange) {
+      onDemoChange({
+        ...list,
+        themePreset: selectedThemePreset,
+        welcomeMessage: cleanWelcome,
+        coverImageUrl: cleanCover,
+      });
+      setDraftThemePreset(null);
+      setDraftWelcomeMessage(null);
+      setDraftCoverImageUrl(null);
+      onNotice("Personnalisation enregistrée (démo) ✓");
+      return;
+    }
+
+    setSavingCustomization(true);
+    const res = await updateParentListSettings(list.id, {
+      themePreset: selectedThemePreset,
+      welcomeMessage: cleanWelcome,
+      coverImageUrl: cleanCover,
+    });
+    setSavingCustomization(false);
+    if (!res.ok) {
+      if (res.code === "PASS_REQUIRED") {
+        openUpgradeModal(res.error);
+      } else {
+        onNotice(res.error || "Impossible d'enregistrer la personnalisation.");
+      }
+      return;
+    }
+
+    setDraftThemePreset(null);
+    setDraftWelcomeMessage(null);
+    setDraftCoverImageUrl(null);
+    onNotice("Personnalisation de la liste enregistrée ✓");
     await onRefresh();
   };
 
@@ -1034,6 +1106,180 @@ export function ParentListCard({
               </button>
             )}
           </div>
+        </form>
+      </div>
+
+      {/* Personnalisation visuelle & éditoriale (réservée au Pass Liste Magique) */}
+      <div className="rounded-xl border border-cream-dark bg-white p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Sparkles className="h-3.5 w-3.5 text-terracotta" />
+              Personnalisation de la liste (thème, mot d&apos;accueil &amp;
+              bannière)
+            </span>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Thème actif :{" "}
+              <strong className="text-ink">
+                {resolveListTheme(selectedThemePreset).label}
+              </strong>
+            </p>
+          </div>
+
+          {!list.isPremium && (
+            <button
+              type="button"
+              onClick={() =>
+                openUpgradeModal(
+                  "Personnalisez votre liste avec nos 5 thèmes éditoriaux, un mot d'accueil et une bannière de couverture grâce au Pass Liste Magique."
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
+            >
+              <Lock className="h-3 w-3" />
+              Débloquer la personnalisation (6,90 €)
+            </button>
+          )}
+        </div>
+
+        <form
+          onSubmit={handleSaveCustomization}
+          className="mt-3 flex flex-col gap-4 border-t border-cream-dark pt-3"
+        >
+          {/* 1. Thèmes visuels */}
+          <div>
+            <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+              1. Thème visuel
+            </span>
+            <div className="grid gap-2 sm:grid-cols-5">
+              {LIST_THEMES.map((theme) => {
+                const active = selectedThemePreset === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    disabled={!list.isPremium || savingCustomization}
+                    onClick={() => setDraftThemePreset(theme.id)}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg border p-2 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
+                      active
+                        ? "border-2 border-forest bg-forest-soft/60"
+                        : "border-cream-dark bg-cream/40 hover:border-forest/40"
+                    )}
+                  >
+                    <span
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white shadow-2xs"
+                      style={{ backgroundColor: theme.swatchPrimary }}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: theme.swatchAccent }}
+                      />
+                    </span>
+                    <span className="min-w-0 truncate font-semibold text-ink">
+                      {theme.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Mot d'accueil des parents */}
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label
+                  htmlFor={`welcome-msg-${list.id}`}
+                  className="text-[11px] font-semibold uppercase tracking-wider text-muted"
+                >
+                  2. Mot d&apos;accueil aux proches
+                </label>
+                <span className="text-[10px] text-muted">
+                  {welcomeMessageInput.length}/400
+                </span>
+              </div>
+              <textarea
+                id={`welcome-msg-${list.id}`}
+                rows={3}
+                maxLength={400}
+                disabled={!list.isPremium || savingCustomization}
+                value={welcomeMessageInput}
+                onChange={(e) => setDraftWelcomeMessage(e.target.value)}
+                placeholder={
+                  list.isPremium
+                    ? "Ex : Merci à tous de célébrer les 8 ans d'Emma avec nous ! Pensez à réserver votre cadeau avant de commander."
+                    : "Pass Liste Magique requis pour afficher un mot d'accueil personnalisé."
+                }
+                className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
+              />
+            </div>
+
+            {/* 3. Bannière / Photo de couverture */}
+            <div>
+              <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                3. Bannière de couverture (galerie ou URL https://)
+              </span>
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={!list.isPremium || savingCustomization}
+                  onClick={() => setDraftCoverImageUrl("")}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60",
+                    coverImageInput.trim() === ""
+                      ? "border-forest bg-forest-soft text-forest-ink"
+                      : "border-cream-dark bg-white text-muted hover:text-ink"
+                  )}
+                >
+                  Aucune
+                </button>
+                {EDITORIAL_COVER_PRESETS.map((preset) => {
+                  const active = coverImageInput.trim() === preset.url;
+                  return (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      disabled={!list.isPremium || savingCustomization}
+                      onClick={() => setDraftCoverImageUrl(preset.url)}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60",
+                        active
+                          ? "border-forest bg-forest-soft text-forest-ink"
+                          : "border-cream-dark bg-white text-muted hover:text-ink"
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                disabled={!list.isPremium || savingCustomization}
+                value={coverImageInput}
+                onChange={(e) => setDraftCoverImageUrl(e.target.value)}
+                placeholder="https://... ou /images/telescope.svg"
+                aria-label="URL de la bannière de couverture"
+                className="w-full rounded-md border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
+              />
+            </div>
+          </div>
+
+          {list.isPremium && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingCustomization}
+                className="inline-flex items-center gap-1.5 rounded-md bg-forest px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingCustomization
+                  ? "Enregistrement..."
+                  : "Enregistrer la personnalisation"}
+              </button>
+            </div>
+          )}
         </form>
       </div>
 

@@ -23,7 +23,10 @@ INSERT INTO public.lists (
   premium_unlocked_at,
   ai_generations_used,
   external_pot_url,
-  share_shipping_on_reserve
+  share_shipping_on_reserve,
+  theme_preset,
+  welcome_message,
+  cover_image_url
 )
 VALUES
   (
@@ -39,7 +42,10 @@ VALUES
     NULL,
     1,
     NULL,
-    false
+    false,
+    'classic',
+    NULL,
+    NULL
   ),
   (
     '00000000-0000-4000-8000-000000000002',
@@ -54,7 +60,10 @@ VALUES
     now() - interval '2 hours',
     3,
     'https://paypal.me/cadeaubot-uat-demo',
-    true
+    true,
+    'festive',
+    'Merci à toute la famille de célébrer Noël et les 8 ans d''Emma avec nous ✨ Pensez à réserver votre cadeau en 1 clic pour éviter les doublons !',
+    '/images/telescope.svg'
   )
 ON CONFLICT (id) DO UPDATE SET
   slug = EXCLUDED.slug,
@@ -67,7 +76,10 @@ ON CONFLICT (id) DO UPDATE SET
   premium_unlocked_at = EXCLUDED.premium_unlocked_at,
   ai_generations_used = EXCLUDED.ai_generations_used,
   external_pot_url = EXCLUDED.external_pot_url,
-  share_shipping_on_reserve = EXCLUDED.share_shipping_on_reserve;
+  share_shipping_on_reserve = EXCLUDED.share_shipping_on_reserve,
+  theme_preset = EXCLUDED.theme_preset,
+  welcome_message = EXCLUDED.welcome_message,
+  cover_image_url = EXCLUDED.cover_image_url;
 
 -- 2. Cadeaux UAT (3 sur la liste gratuite, 3 sur la liste Premium)
 INSERT INTO public.gifts (

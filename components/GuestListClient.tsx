@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import type { ComparedOffer } from "@/lib/concierge";
+import { resolveListTheme } from "@/lib/list-themes";
 import type { GiftList, GiftSuggestion } from "@/lib/mock-data";
 import { GUEST_TIP_PRESETS_CENTS } from "@/lib/pricing";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -626,11 +627,92 @@ export function GuestListClient({
     typeof initialList.externalPotUrl === "string" &&
     initialList.externalPotUrl.startsWith("https://");
 
+  const activeTheme = resolveListTheme(
+    initialList.isPremium ? initialList.themePreset : "classic"
+  );
+  const customWelcomeMessage = initialList.isPremium
+    ? initialList.welcomeMessage?.trim() || null
+    : null;
+  const customCoverImageUrl = initialList.isPremium
+    ? initialList.coverImageUrl?.trim() || null
+    : null;
+  const showCustomHeroBanner =
+    Boolean(initialList.isPremium) &&
+    (activeTheme.id !== "classic" ||
+      Boolean(customWelcomeMessage) ||
+      Boolean(customCoverImageUrl));
+
   return (
     <div
       id="gift-focus-top"
       className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-3 py-5 sm:px-4 sm:py-10"
     >
+      {showCustomHeroBanner && (
+        <section
+          className={cn(
+            "mb-6 overflow-hidden rounded-2xl border p-5 shadow-editorial sm:p-7",
+            activeTheme.bannerClass
+          )}
+        >
+          <div className="grid items-center gap-5 md:grid-cols-12">
+            <div
+              className={cn(
+                "flex flex-col gap-3",
+                customCoverImageUrl ? "md:col-span-8" : "md:col-span-12"
+              )}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider",
+                    activeTheme.badgeClass
+                  )}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {initialList.occasion} • {initialList.eventDateLabel}
+                </span>
+              </div>
+
+              <h1
+                className={cn(
+                  "font-serif text-2xl font-bold leading-tight sm:text-3xl",
+                  activeTheme.titleClass
+                )}
+              >
+                {initialList.title}
+              </h1>
+
+              {customWelcomeMessage ? (
+                <blockquote
+                  className={cn(
+                    "rounded-xl border px-4 py-3 text-sm leading-relaxed",
+                    activeTheme.quoteBgClass
+                  )}
+                >
+                  « {customWelcomeMessage} »
+                </blockquote>
+              ) : (
+                <p className={cn("text-sm leading-relaxed", activeTheme.textClass)}>
+                  Choisissez un cadeau, réservez-le en un clic pour éviter tout
+                  doublon, puis commandez directement chez le marchand au
+                  meilleur prix.
+                </p>
+              )}
+            </div>
+
+            {customCoverImageUrl && (
+              <div className="relative h-40 w-full overflow-hidden rounded-xl border border-white/25 bg-white/15 md:col-span-4 md:h-44">
+                <SafeGiftImage
+                  src={customCoverImageUrl}
+                  alt={initialList.title}
+                  fill
+                  className="object-cover"
+                />
+              </div>
+            )}
+          </div>
+        </section>
+      )}
       {isOwnerPreview && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/75 px-4 py-2.5 text-xs text-forest-ink">
           <span className="inline-flex items-center gap-2 font-medium">

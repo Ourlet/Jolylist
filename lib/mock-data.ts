@@ -91,6 +91,9 @@ export interface GiftList {
   isPremium?: boolean;
   externalPotUrl?: string | null;
   shareShippingOnReserve?: boolean;
+  themePreset?: "classic" | "starry" | "pastel" | "festive" | "adventure";
+  welcomeMessage?: string | null;
+  coverImageUrl?: string | null;
   gifts: (GiftSuggestion & { fundedAmount: number; agentPurchased?: boolean })[];
   contributions: Contribution[];
 }

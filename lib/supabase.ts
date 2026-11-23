@@ -2,6 +2,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { translateAuthError } from "@/lib/auth-helpers";
 import type { ComparedOffer } from "@/lib/concierge";
 import {
+  isValidCoverImageUrl,
+  isValidListThemePreset,
+  type ListThemePreset,
+} from "@/lib/list-themes";
+import {
   EDITORIAL_IMAGES,
   type AgentLog,
   type GiftList,
@@ -293,6 +298,9 @@ export interface SupabaseParentList {
   aiGenerationsUsed: number;
   externalPotUrl: string | null;
   shareShippingOnReserve: boolean;
+  themePreset: ListThemePreset;
+  welcomeMessage: string | null;
+  coverImageUrl: string | null;
   giftsCount: number;
   gifts: SupabaseGiftItem[];
   reservations: SupabaseReservationItem[];
@@ -413,6 +421,9 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       ai_generations_used,
       external_pot_url,
       share_shipping_on_reserve,
+      theme_preset,
+      welcome_message,
+      cover_image_url,
       gifts (
         id,
         position,
@@ -615,6 +626,15 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         (row as { share_shipping_on_reserve?: boolean })
           .share_shipping_on_reserve
       ),
+      themePreset: isValidListThemePreset(
+        (row as { theme_preset?: unknown }).theme_preset
+      )
+        ? ((row as { theme_preset: ListThemePreset }).theme_preset)
+        : "classic",
+      welcomeMessage:
+        ((row as { welcome_message?: string | null }).welcome_message) ?? null,
+      coverImageUrl:
+        ((row as { cover_image_url?: string | null }).cover_image_url) ?? null,
       giftsCount: gifts.length,
       gifts,
       reservations: activeReservations,
@@ -674,7 +694,7 @@ export async function fetchPublicGiftListBySlug(
   const { data: listRow, error: listErr } = await client
     .from("lists")
     .select(
-      "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve"
+      "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve, theme_preset, welcome_message, cover_image_url"
     )
     .eq("slug", resolvedSlug)
     .eq("status", "active")
@@ -777,6 +797,17 @@ export async function fetchPublicGiftListBySlug(
       (listRow as { share_shipping_on_reserve?: boolean })
         .share_shipping_on_reserve
     ),
+    themePreset: isValidListThemePreset(
+      (listRow as { theme_preset?: unknown }).theme_preset
+    )
+      ? ((listRow as { theme_preset: ListThemePreset }).theme_preset)
+      : "classic",
+    welcomeMessage:
+      ((listRow as { welcome_message?: string | null }).welcome_message) ??
+      null,
+    coverImageUrl:
+      ((listRow as { cover_image_url?: string | null }).cover_image_url) ??
+      null,
     gifts,
     contributions: [],
   };
@@ -958,6 +989,9 @@ export async function updateParentListSettings(
   settings: {
     shareShippingOnReserve?: boolean;
     externalPotUrl?: string | null;
+    themePreset?: ListThemePreset;
+    welcomeMessage?: string | null;
+    coverImageUrl?: string | null;
   }
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
   const client = getSupabaseClient();
@@ -979,6 +1013,27 @@ export async function updateParentListSettings(
     }
     patch.external_pot_url = clean;
   }
+  if (settings.themePreset !== undefined) {
+    if (!isValidListThemePreset(settings.themePreset)) {
+      return { ok: false, error: "Thème visuel invalide." };
+    }
+    patch.theme_preset = settings.themePreset;
+  }
+  if (settings.welcomeMessage !== undefined) {
+    const cleanMsg = settings.welcomeMessage?.trim().slice(0, 400) || null;
+    patch.welcome_message = cleanMsg;
+  }
+  if (settings.coverImageUrl !== undefined) {
+    const cleanCover = settings.coverImageUrl?.trim() || null;
+    if (cleanCover && !isValidCoverImageUrl(cleanCover)) {
+      return {
+        ok: false,
+        error:
+          "La bannière de couverture doit commencer par https:// ou /images/.",
+      };
+    }
+    patch.cover_image_url = cleanCover;
+  }
 
   const { error } = await client.from("lists").update(patch).eq("id", listId);
   if (error) {
@@ -987,7 +1042,7 @@ export async function updateParentListSettings(
         ok: false,
         code: "PASS_REQUIRED",
         error:
-          "Le lien cagnotte externe est réservé aux listes équipées du Pass Liste Magique.",
+          "Cette option de personnalisation est réservée aux listes équipées du Pass Liste Magique.",
       };
     }
     return { ok: false, error: error.message };

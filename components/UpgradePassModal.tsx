@@ -20,6 +20,7 @@ interface UpgradePassModalProps {
 const PASS_FEATURES = [
   "Générations d'idées IA étendues avec recherche sur-mesure (jusqu'à 20/jour)",
   "Comparateur multi-marchands IA débloqué sur tous les cadeaux de la liste",
+  "Personnalisation de la liste : 5 thèmes visuels, mot d'accueil & bannière",
   "Veille prix quotidienne à 06h00 (e-mail si baisse ≥ 10 % ou rupture de stock)",
   "Lien cagnotte externe optionnel (Twint, PayPal.me, Wero, Lydia)",
 ];

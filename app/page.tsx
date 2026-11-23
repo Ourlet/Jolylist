@@ -37,6 +37,7 @@ const FREE_PLAN_FEATURES = [
 const PASS_PLAN_FEATURES = [
   "Générations d'idées IA étendues avec recherche sur-mesure",
   "Comparateur multi-marchands activé sur toute la liste",
+  "Personnalisation : 5 thèmes visuels, mot d'accueil & bannière",
   "Veille prix quotidienne à 06h (alertes baisse ≥ 10 % & rupture)",
   "Lien cagnotte externe optionnel (Twint, PayPal.me, Wero, Lydia)",
 ];
