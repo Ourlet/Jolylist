@@ -1,4 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
+import {
+  isValidCoverImageUrl,
+  isValidListThemePreset,
+} from "@/lib/list-themes";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import {
   isValidGuestTipCents,
@@ -25,6 +29,11 @@ interface CheckoutRequestBody {
   amountCents?: number;
   amountEuros?: number;
   waivedWithdrawalRight?: boolean;
+  customization?: {
+    themePreset?: string;
+    welcomeMessage?: string | null;
+    coverImageUrl?: string | null;
+  };
 }
 
 const CHECKOUT_RATE_LIMIT = 15;
@@ -136,12 +145,30 @@ export async function POST(request: Request) {
 
       const listTitle =
         sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+      const customTheme = isValidListThemePreset(body.customization?.themePreset)
+        ? body.customization.themePreset
+        : null;
+      const customWelcome = sanitizePromptText(
+        body.customization?.welcomeMessage,
+        400
+      );
+      const rawCustomCover = body.customization?.coverImageUrl?.trim() ?? "";
+      const customCover =
+        rawCustomCover && isValidCoverImageUrl(rawCustomCover)
+          ? rawCustomCover
+          : null;
+
       const metadata: Record<string, string> = {
         checkoutType: "list_pass",
         listId: String(listRow.id),
         parentId: auth.userId,
         waivedWithdrawalRight: "true",
         source: "cadeaubot_v2",
+        ...(customTheme && customTheme !== "classic"
+          ? { themePreset: customTheme }
+          : {}),
+        ...(customWelcome ? { welcomeMessage: customWelcome } : {}),
+        ...(customCover ? { coverImageUrl: customCover } : {}),
       };
 
       const session = await stripe.checkout.sessions.create({

@@ -25,6 +25,7 @@ import {
   Undo2,
   Wallet,
 } from "lucide-react";
+import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import type { ComparedOffer } from "@/lib/concierge";
 import { resolveListTheme } from "@/lib/list-themes";
@@ -644,127 +645,84 @@ export function GuestListClient({
 
   return (
     <div
-      id="gift-focus-top"
-      className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-3 py-5 sm:px-4 sm:py-10"
+      className={cn(
+        "w-full flex-1",
+        initialList.isPremium && activeTheme.pageSurfaceClass
+      )}
     >
-      {showCustomHeroBanner && (
-        <section
-          className={cn(
-            "mb-6 overflow-hidden rounded-2xl border p-5 shadow-editorial sm:p-7",
-            activeTheme.bannerClass
-          )}
-        >
-          <div className="grid items-center gap-5 md:grid-cols-12">
-            <div
-              className={cn(
-                "flex flex-col gap-3",
-                customCoverImageUrl ? "md:col-span-8" : "md:col-span-12"
-              )}
+      <div
+        id="gift-focus-top"
+        className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-3 py-5 sm:px-4 sm:py-10"
+      >
+        {showCustomHeroBanner && (
+          <ListThemeBanner
+            title={initialList.title}
+            occasion={initialList.occasion}
+            eventDateLabel={initialList.eventDateLabel}
+            themePreset={activeTheme.id}
+            welcomeMessage={customWelcomeMessage}
+            coverImageUrl={customCoverImageUrl}
+          />
+        )}
+        {isOwnerPreview && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/75 px-4 py-2.5 text-xs text-forest-ink">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Eye className="h-4 w-4 shrink-0 text-forest" />
+              Aperçu Vue Invité — Vous voyez cette liste exactement comme vos
+              proches.
+            </span>
+            <Link
+              href={`/dashboard#list-${initialList.id}`}
+              className="inline-flex items-center gap-1 font-bold text-forest hover:underline"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider",
-                    activeTheme.badgeClass
-                  )}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {initialList.occasion} • {initialList.eventDateLabel}
-                </span>
-              </div>
-
-              <h1
-                className={cn(
-                  "font-serif text-2xl font-bold leading-tight sm:text-3xl",
-                  activeTheme.titleClass
-                )}
-              >
-                {initialList.title}
-              </h1>
-
-              {customWelcomeMessage ? (
-                <blockquote
-                  className={cn(
-                    "rounded-xl border px-4 py-3 text-sm leading-relaxed",
-                    activeTheme.quoteBgClass
-                  )}
-                >
-                  « {customWelcomeMessage} »
-                </blockquote>
-              ) : (
-                <p className={cn("text-sm leading-relaxed", activeTheme.textClass)}>
-                  Choisissez un cadeau, réservez-le en un clic pour éviter tout
-                  doublon, puis commandez directement chez le marchand au
-                  meilleur prix.
-                </p>
-              )}
-            </div>
-
-            {customCoverImageUrl && (
-              <div className="relative h-40 w-full overflow-hidden rounded-xl border border-white/25 bg-white/15 md:col-span-4 md:h-44">
-                <SafeGiftImage
-                  src={customCoverImageUrl}
-                  alt={initialList.title}
-                  fill
-                  className="object-cover"
-                />
-              </div>
-            )}
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Retour au Dashboard Parent
+            </Link>
           </div>
-        </section>
-      )}
-      {isOwnerPreview && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/75 px-4 py-2.5 text-xs text-forest-ink">
-          <span className="inline-flex items-center gap-2 font-medium">
-            <Eye className="h-4 w-4 shrink-0 text-forest" />
-            Aperçu Vue Invité — Vous voyez cette liste exactement comme vos
-            proches.
-          </span>
-          <Link
-            href={`/dashboard#list-${initialList.id}`}
-            className="inline-flex items-center gap-1 font-bold text-forest hover:underline"
+        )}
+
+        {tipBanner === "success" && (
+          <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
+            <p className="font-semibold">
+              Merci infiniment pour votre soutien à CadeauBot ✓
+            </p>
+            <p className="mt-0.5 opacity-90">
+              Votre pourboire facultatif aide à maintenir la plateforme 100 %
+              gratuite et sans publicité intrusive pour les familles.
+            </p>
+          </div>
+        )}
+
+        {tipBanner === "demo_success" && (
+          <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
+            <p className="font-semibold">
+              Merci pour votre test de soutien (mode démonstration) ✓
+            </p>
+            <p className="mt-0.5 opacity-90">
+              Sur une liste réelle, ce clic ouvre un paiement Stripe facultatif et
+              sécurisé.
+            </p>
+          </div>
+        )}
+
+        {tipBanner === "cancelled" && (
+          <div className="mb-4 rounded-xl border border-cream-dark bg-white px-4 py-2.5 text-xs text-muted">
+            Soutien annulé : aucun montant n&apos;a été débité. Votre réservation
+            reste bien enregistrée.
+          </div>
+        )}
+
+        {/* ZONE HAUTE : Focus cadeau + Comparateur IA (gauche) | Réservation anti-doublon (droite) */}
+        <div className="grid min-w-0 gap-5 sm:gap-6 lg:grid-cols-12 lg:items-stretch">
+          {/* COLONNE GAUCHE */}
+          <section
+            className={cn(
+              "flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-editorial lg:col-span-7",
+              initialList.isPremium
+                ? activeTheme.cardAccentBorderClass
+                : "border-cream-dark"
+            )}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Retour au Dashboard Parent
-          </Link>
-        </div>
-      )}
-
-      {tipBanner === "success" && (
-        <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
-          <p className="font-semibold">
-            Merci infiniment pour votre soutien à CadeauBot ✓
-          </p>
-          <p className="mt-0.5 opacity-90">
-            Votre pourboire facultatif aide à maintenir la plateforme 100 %
-            gratuite et sans publicité intrusive pour les familles.
-          </p>
-        </div>
-      )}
-
-      {tipBanner === "demo_success" && (
-        <div className="mb-4 rounded-xl border border-forest/30 bg-forest-soft/80 px-4 py-3 text-xs text-forest-ink">
-          <p className="font-semibold">
-            Merci pour votre test de soutien (mode démonstration) ✓
-          </p>
-          <p className="mt-0.5 opacity-90">
-            Sur une liste réelle, ce clic ouvre un paiement Stripe facultatif et
-            sécurisé.
-          </p>
-        </div>
-      )}
-
-      {tipBanner === "cancelled" && (
-        <div className="mb-4 rounded-xl border border-cream-dark bg-white px-4 py-2.5 text-xs text-muted">
-          Soutien annulé : aucun montant n&apos;a été débité. Votre réservation
-          reste bien enregistrée.
-        </div>
-      )}
-
-      {/* ZONE HAUTE : Focus cadeau + Comparateur IA (gauche) | Réservation anti-doublon (droite) */}
-      <div className="grid min-w-0 gap-5 sm:gap-6 lg:grid-cols-12 lg:items-stretch">
-        {/* COLONNE GAUCHE */}
-        <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-cream-dark bg-white shadow-editorial lg:col-span-7">
           {/* Visuel + badges statut */}
           <div className="relative h-56 w-full bg-cream sm:h-72 md:h-80">
             <SafeGiftImage
@@ -968,7 +926,12 @@ export function GuestListClient({
         </section>
 
         {/* COLONNE DROITE : Réservation anti-doublon sans compte + pourboire facultatif */}
-        <section className="flex min-w-0 flex-col rounded-2xl border border-cream-dark bg-white p-4 shadow-editorial sm:p-7 lg:col-span-5">
+        <section
+          className={cn(
+            "flex min-w-0 flex-col rounded-2xl border bg-white p-4 shadow-editorial sm:p-7 lg:col-span-5",
+            initialList.isPremium ? activeTheme.cardAccentBorderClass : "border-cream-dark",
+          )}
+        >
           {activeStatus === "available" ? (
             <>
               <div className="mb-4">
@@ -1085,7 +1048,12 @@ export function GuestListClient({
                   <button
                     type="submit"
                     disabled={submitting || !guestName.trim()}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                    className={cn(
+                      "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60",
+                      initialList.isPremium
+                        ? activeTheme.primaryButtonClass
+                        : "bg-terracotta text-white hover:opacity-95",
+                    )}
                   >
                     <GiftIcon className="h-4 w-4" />
                     {submitting
@@ -1690,6 +1658,7 @@ export function GuestListClient({
           </div>
         </section>
       )}
+    </div>
     </div>
   );
 }

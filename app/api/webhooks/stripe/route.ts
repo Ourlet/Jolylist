@@ -1,6 +1,10 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import {
+  isValidCoverImageUrl,
+  isValidListThemePreset,
+} from "@/lib/list-themes";
 import { notifyParentPassActivated } from "@/lib/notifications";
 import { compareAvailableListGifts } from "@/lib/price-comparator";
 import { isUuid, sanitizePromptText } from "@/lib/security";
@@ -360,6 +364,27 @@ export async function POST(request: Request) {
     }
 
     const rpcData = (rpcRaw as { ok?: boolean; duplicate?: boolean } | null) ?? {};
+
+    if (rpcData.ok) {
+      const customPatch: Record<string, unknown> = {};
+      if (isValidListThemePreset(meta.themePreset)) {
+        customPatch.theme_preset = meta.themePreset;
+      }
+      const cleanWelcome = sanitizePromptText(meta.welcomeMessage, 400);
+      if (cleanWelcome) {
+        customPatch.welcome_message = cleanWelcome;
+      }
+      const rawCover = meta.coverImageUrl?.trim() ?? "";
+      if (rawCover && isValidCoverImageUrl(rawCover)) {
+        customPatch.cover_image_url = rawCover;
+      }
+      if (Object.keys(customPatch).length > 0) {
+        await supabaseAdmin
+          .from("lists")
+          .update({ ...customPatch, updated_at: new Date().toISOString() })
+          .eq("id", listId);
+      }
+    }
 
     if (rpcData.ok && !rpcData.duplicate) {
       after(async () => {

@@ -27,10 +27,12 @@ import {
 } from "lucide-react";
 import { GiftAgentStepper } from "@/components/GiftAgentStepper";
 import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
+import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { UpgradePassModal } from "@/components/UpgradePassModal";
 import {
   EDITORIAL_COVER_PRESETS,
+  hasCustomListAppearance,
   LIST_THEMES,
   resolveListTheme,
   type ListThemePreset,
@@ -1109,7 +1111,7 @@ export function ParentListCard({
         </form>
       </div>
 
-      {/* Personnalisation visuelle & éditoriale (réservée au Pass Liste Magique) */}
+      {/* Personnalisation visuelle & éditoriale (aperçu gratuit en direct, activation avec le Pass) */}
       <div className="rounded-xl border border-cream-dark bg-white p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1119,10 +1121,26 @@ export function ParentListCard({
               bannière)
             </span>
             <p className="mt-0.5 text-[11px] text-muted">
-              Thème actif :{" "}
-              <strong className="text-ink">
-                {resolveListTheme(selectedThemePreset).label}
-              </strong>
+              {list.isPremium ? (
+                <>
+                  Thème actif :{" "}
+                  <strong className="text-ink">
+                    {resolveListTheme(selectedThemePreset).label}
+                  </strong>{" "}
+                  •{" "}
+                  <Link
+                    href={`/liste/${list.slug}`}
+                    className="font-semibold text-forest underline"
+                  >
+                    Voir sur la liste invité →
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Testez les thèmes, le mot d&apos;accueil et la bannière
+                  ci-dessous : l&apos;aperçu s&apos;actualise en direct.
+                </>
+              )}
             </p>
           </div>
 
@@ -1131,15 +1149,41 @@ export function ParentListCard({
               type="button"
               onClick={() =>
                 openUpgradeModal(
-                  "Personnalisez votre liste avec nos 5 thèmes éditoriaux, un mot d'accueil et une bannière de couverture grâce au Pass Liste Magique."
+                  "Activez cette personnalisation sur votre Vue Invité ainsi que tous les avantages du Pass Liste Magique."
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
             >
               <Lock className="h-3 w-3" />
-              Débloquer la personnalisation (6,90 €)
+              Pass Liste Magique (6,90 €)
             </button>
           )}
+        </div>
+
+        {/* Aperçu en direct du rendu sur la Vue Invité */}
+        <div className="mt-3">
+          <ListThemeBanner
+            title={list.title}
+            occasion={list.occasion}
+            eventDateLabel={
+              list.eventDate
+                ? new Date(list.eventDate).toLocaleDateString("fr-FR", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })
+                : undefined
+            }
+            themePreset={selectedThemePreset}
+            welcomeMessage={welcomeMessageInput}
+            coverImageUrl={coverImageInput}
+            previewLabel={
+              list.isPremium
+                ? "Aperçu en direct • Vue Invité"
+                : "Prévisualisation (Pass requis pour publier)"
+            }
+            compact
+          />
         </div>
 
         <form
@@ -1158,10 +1202,10 @@ export function ParentListCard({
                   <button
                     key={theme.id}
                     type="button"
-                    disabled={!list.isPremium || savingCustomization}
+                    disabled={savingCustomization}
                     onClick={() => setDraftThemePreset(theme.id)}
                     className={cn(
-                      "flex items-center gap-2 rounded-lg border p-2 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
+                      "flex items-center gap-2 rounded-lg border p-2 text-left transition disabled:opacity-60",
                       active
                         ? "border-2 border-forest bg-forest-soft/60"
                         : "border-cream-dark bg-cream/40 hover:border-forest/40"
@@ -1203,15 +1247,11 @@ export function ParentListCard({
                 id={`welcome-msg-${list.id}`}
                 rows={3}
                 maxLength={400}
-                disabled={!list.isPremium || savingCustomization}
+                disabled={savingCustomization}
                 value={welcomeMessageInput}
                 onChange={(e) => setDraftWelcomeMessage(e.target.value)}
-                placeholder={
-                  list.isPremium
-                    ? "Ex : Merci à tous de célébrer les 8 ans d'Emma avec nous ! Pensez à réserver votre cadeau avant de commander."
-                    : "Pass Liste Magique requis pour afficher un mot d'accueil personnalisé."
-                }
-                className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
+                placeholder="Ex : Merci à tous de célébrer les 8 ans d'Emma avec nous ! Pensez à réserver votre cadeau avant de commander."
+                className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest disabled:opacity-60"
               />
             </div>
 
@@ -1223,10 +1263,10 @@ export function ParentListCard({
               <div className="mb-2 flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  disabled={!list.isPremium || savingCustomization}
+                  disabled={savingCustomization}
                   onClick={() => setDraftCoverImageUrl("")}
                   className={cn(
-                    "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60",
+                    "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60",
                     coverImageInput.trim() === ""
                       ? "border-forest bg-forest-soft text-forest-ink"
                       : "border-cream-dark bg-white text-muted hover:text-ink"
@@ -1240,10 +1280,10 @@ export function ParentListCard({
                     <button
                       key={preset.url}
                       type="button"
-                      disabled={!list.isPremium || savingCustomization}
+                      disabled={savingCustomization}
                       onClick={() => setDraftCoverImageUrl(preset.url)}
                       className={cn(
-                        "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60",
+                        "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60",
                         active
                           ? "border-forest bg-forest-soft text-forest-ink"
                           : "border-cream-dark bg-white text-muted hover:text-ink"
@@ -1256,18 +1296,18 @@ export function ParentListCard({
               </div>
               <input
                 type="text"
-                disabled={!list.isPremium || savingCustomization}
+                disabled={savingCustomization}
                 value={coverImageInput}
                 onChange={(e) => setDraftCoverImageUrl(e.target.value)}
                 placeholder="https://... ou /images/telescope.svg"
                 aria-label="URL de la bannière de couverture"
-                className="w-full rounded-md border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
+                className="w-full rounded-md border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest disabled:opacity-60"
               />
             </div>
           </div>
 
-          {list.isPremium && (
-            <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {list.isPremium ? (
               <button
                 type="submit"
                 disabled={savingCustomization}
@@ -1278,8 +1318,27 @@ export function ParentListCard({
                   ? "Enregistrement..."
                   : "Enregistrer la personnalisation"}
               </button>
-            </div>
-          )}
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  openUpgradeModal(
+                    hasCustomListAppearance({
+                      themePreset: selectedThemePreset,
+                      welcomeMessage: welcomeMessageInput,
+                      coverImageUrl: coverImageInput,
+                    })
+                      ? `Activez votre thème « ${resolveListTheme(selectedThemePreset).label} » et toute votre personnalisation dès le paiement du Pass Liste Magique.`
+                      : "Débloquez la personnalisation complète de votre liste en activant le Pass Liste Magique."
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-md bg-terracotta px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                Activer cette personnalisation avec le Pass (6,90 €)
+              </button>
+            )}
+          </div>
         </form>
       </div>
 
@@ -1844,14 +1903,29 @@ export function ParentListCard({
         listTitle={list.title}
         reasonMessage={upgradeReason}
         isDemo={isDemo}
+        pendingCustomization={{
+          themePreset: selectedThemePreset,
+          welcomeMessage: welcomeMessageInput.trim() || null,
+          coverImageUrl: coverImageInput.trim() || null,
+        }}
         onClose={() => setUpgradeModalOpen(false)}
-        onDemoUnlock={() => {
+        onDemoUnlock={(custom) => {
           if (isDemo && onDemoChange) {
             onDemoChange({
               ...list,
               isPremium: true,
               premiumUnlockedAt: new Date().toISOString(),
+              ...(custom?.themePreset ? { themePreset: custom.themePreset } : {}),
+              ...(custom?.welcomeMessage !== undefined
+                ? { welcomeMessage: custom.welcomeMessage }
+                : {}),
+              ...(custom?.coverImageUrl !== undefined
+                ? { coverImageUrl: custom.coverImageUrl }
+                : {}),
             });
+            setDraftThemePreset(null);
+            setDraftWelcomeMessage(null);
+            setDraftCoverImageUrl(null);
             onNotice("Pass Liste Magique débloqué (mode démonstration) ✓");
           }
         }}

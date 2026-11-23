@@ -4,6 +4,7 @@ import type { ComparedOffer } from "@/lib/concierge";
 import {
   isValidCoverImageUrl,
   isValidListThemePreset,
+  type ListCustomizationDraft,
   type ListThemePreset,
 } from "@/lib/list-themes";
 import {
@@ -75,7 +76,7 @@ export function getSupabaseClient(): SupabaseClient | null {
  */
 export async function savePublishedList(
   payload: PublishedListPayload
-): Promise<{ mode: "supabase" | "local"; slug: string; error?: string }> {
+): Promise<{ mode: "supabase" | "local"; slug: string; listId?: string; error?: string }> {
   const client = getSupabaseClient();
 
   if (client) {
@@ -135,10 +136,11 @@ export async function savePublishedList(
           return {
             mode: "supabase",
             slug: insertedList.slug,
+            listId: insertedList.id,
             error: `La liste a été créée, mais certains cadeaux n'ont pas pu être enregistrés (${giftsError.message}).`,
           };
         }
-        return { mode: "supabase", slug: insertedList.slug };
+        return { mode: "supabase", slug: insertedList.slug, listId: insertedList.id };
       }
     }
   }
@@ -406,10 +408,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
   const { data: userRes } = await client.auth.getUser();
   if (!userRes.user) return [];
 
-  const { data, error } = await client
-    .from("lists")
-    .select(
-      `
+  const baseSelect = `
       id,
       slug,
       title,
@@ -420,10 +419,9 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       premium_unlocked_at,
       ai_generations_used,
       external_pot_url,
-      share_shipping_on_reserve,
-      theme_preset,
-      welcome_message,
-      cover_image_url,
+      share_shipping_on_reserve,`;
+
+  const relationsSelect = `
       gifts (
         id,
         position,
@@ -458,11 +456,32 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         detail,
         badge,
         created_at
-      )
-      `
+      )`;
+
+  let { data, error } = await client
+    .from("lists")
+    .select(
+      `${baseSelect}
+      theme_preset,
+      welcome_message,
+      cover_image_url,
+      ${relationsSelect}`
     )
     .eq("parent_id", userRes.user.id)
     .order("created_at", { ascending: false });
+
+  if (
+    error &&
+    (error.code === "42703" || /does not exist|column/i.test(error.message))
+  ) {
+    const fallback = await client
+      .from("lists")
+      .select(`${baseSelect}\n${relationsSelect}`)
+      .eq("parent_id", userRes.user.id)
+      .order("created_at", { ascending: false });
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
 
   if (error || !Array.isArray(data)) return [];
 
@@ -691,14 +710,31 @@ export async function fetchPublicGiftListBySlug(
   const resolvedSlug = LEGACY_SLUG_ALIASES[slug] ?? slug;
 
   const client = createClient(url, anonKey);
-  const { data: listRow, error: listErr } = await client
+  const publicBaseSelect =
+    "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve";
+  let { data: listRow, error: listErr } = await client
     .from("lists")
     .select(
-      "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve, theme_preset, welcome_message, cover_image_url"
+      `${publicBaseSelect}, theme_preset, welcome_message, cover_image_url`
     )
     .eq("slug", resolvedSlug)
     .eq("status", "active")
     .maybeSingle();
+
+  if (
+    listErr &&
+    (listErr.code === "42703" ||
+      /does not exist|column/i.test(listErr.message))
+  ) {
+    const fallback = await client
+      .from("lists")
+      .select(publicBaseSelect)
+      .eq("slug", resolvedSlug)
+      .eq("status", "active")
+      .maybeSingle();
+    listRow = fallback.data as typeof listRow;
+    listErr = fallback.error;
+  }
 
   if (listErr || !listRow) return null;
 
@@ -1051,7 +1087,8 @@ export async function updateParentListSettings(
 }
 
 export async function startListPassCheckout(
-  listId: string
+  listId: string,
+  customization?: Partial<ListCustomizationDraft>
 ): Promise<{ ok: boolean; code?: string; checkoutUrl?: string; error?: string }> {
   const res = await postAuthenticatedParentApi<{
     ok?: boolean;
@@ -1064,6 +1101,7 @@ export async function startListPassCheckout(
       checkoutType: "list_pass",
       listId,
       waivedWithdrawalRight: true,
+      ...(customization ? { customization } : {}),
     },
     "Impossible d'ouvrir le paiement Stripe du Pass Liste Magique."
   );

@@ -6,8 +6,10 @@ import Link from "next/link";
 import {
   ArrowLeft,
   CheckCircle2,
+  Crown,
   Link2,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   RefreshCw,
@@ -16,7 +18,15 @@ import {
   X,
 } from "lucide-react";
 import { GiftCard } from "@/components/GiftCard";
+import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { translateAuthError } from "@/lib/auth-helpers";
+import {
+  EDITORIAL_COVER_PRESETS,
+  LIST_THEMES,
+  resolveListTheme,
+  type ListThemePreset,
+} from "@/lib/list-themes";
+import { LIST_PASS_PRICE_EUROS } from "@/lib/pricing";
 import {
   EDITORIAL_IMAGES,
   LIST_OCCASIONS,
@@ -31,6 +41,7 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
   savePublishedList,
+  startListPassCheckout,
   type ParentProfile,
 } from "@/lib/supabase";
 import { cn, formatEuro, slugifyFrench } from "@/lib/utils";
@@ -93,6 +104,13 @@ export default function NouvelleListePage() {
   const [city, setCity] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null);
+
+  // Personnalisation & activation optionnelle du Pass Liste Magique (6,90 €)
+  const [themePreset, setThemePreset] = useState<ListThemePreset>("classic");
+  const [welcomeMessage, setWelcomeMessage] = useState("");
+  const [coverImageUrl, setCoverImageUrl] = useState("");
+  const [enablePassAtPublish, setEnablePassAtPublish] = useState(false);
+  const [waivedWithdrawal, setWaivedWithdrawal] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -284,6 +302,14 @@ export default function NouvelleListePage() {
     e.preventDefault();
     setPublishError(null);
     setPendingEmailConfirm(false);
+
+    if (enablePassAtPublish && !waivedWithdrawal) {
+      setPublishError(
+        "Veuillez accepter l'activation immédiate du Pass Liste Magique (Art. L221-28 13°) ou publier gratuitement."
+      );
+      return;
+    }
+
     setIsPublishing(true);
     try {
       const client = getSupabaseClient();
@@ -396,9 +422,27 @@ export default function NouvelleListePage() {
         gifts: selectedGifts,
         createdAt: new Date().toISOString(),
       });
+
       if (result.error) {
         setPublishError(result.error);
       }
+
+      if (enablePassAtPublish && result.mode === "supabase" && result.listId) {
+        const checkout = await startListPassCheckout(result.listId, {
+          themePreset,
+          welcomeMessage: welcomeMessage.trim() || null,
+          coverImageUrl: coverImageUrl.trim() || null,
+        });
+        if (checkout.ok && checkout.checkoutUrl) {
+          window.location.assign(checkout.checkoutUrl);
+          return;
+        }
+        setPublishError(
+          checkout.error ||
+            "Votre liste est publiée, mais le paiement Stripe n'a pas pu s'ouvrir : activez votre Pass depuis le Dashboard."
+        );
+      }
+
       setPublishedSlug(result.slug);
     } finally {
       setIsPublishing(false);
@@ -919,6 +963,169 @@ export default function NouvelleListePage() {
           </div>
         )}
 
+        {/* Personnalisation visuelle & aperçu en direct (Option Pass Liste Magique) */}
+        <section className="space-y-4 rounded-xl border border-gold/40 bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-forest">
+                <Crown className="h-3.5 w-3.5 text-gold" />
+                Personnaliser votre liste (Option Pass Liste Magique — {formatEuro(LIST_PASS_PRICE_EUROS)})
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Testez les thèmes, le mot d&apos;accueil et la bannière en direct ci-dessous avant de publier.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEnablePassAtPublish((prev) => {
+                  const next = !prev;
+                  if (!next) setWaivedWithdrawal(false);
+                  return next;
+                });
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-[11px] font-semibold transition",
+                enablePassAtPublish
+                  ? "border-gold bg-gold/15 text-ink"
+                  : "border-cream-dark bg-cream text-forest hover:border-gold/60",
+              )}
+            >
+              {enablePassAtPublish ? "✓ Option Pass activée à la publication" : "Activer le Pass à la publication"}
+            </button>
+          </div>
+
+          {/* Aperçu en direct du rendu invité */}
+          <ListThemeBanner
+            compact
+            title={
+              profile.childName?.trim()
+                ? `Liste de ${profile.childName.trim()}`
+                : "Aperçu de votre liste"
+            }
+            occasion={profile.occasion || "Cadeaux"}
+            eventDateLabel={
+              eventDate && !Number.isNaN(Date.parse(eventDate))
+                ? new Date(eventDate).toLocaleDateString("fr-FR", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })
+                : undefined
+            }
+            themePreset={themePreset}
+            welcomeMessage={welcomeMessage}
+            coverImageUrl={coverImageUrl}
+            previewLabel={
+              enablePassAtPublish
+                ? "Aperçu en direct • Pass Liste Magique activé"
+                : "Prévisualisation en direct • Activez le Pass (6,90 €) pour publier avec ce style"
+            }
+          />
+
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Thème visuel de la page invité
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {LIST_THEMES.map((t) => {
+                  const active = themePreset === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setThemePreset(t.id);
+                        if (t.id !== "classic") setEnablePassAtPublish(true);
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition",
+                        active
+                          ? "border-forest bg-forest text-white"
+                          : "border-cream-dark bg-cream/60 text-ink hover:border-forest/50",
+                      )}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-black/15"
+                        style={{ backgroundColor: t.swatchPrimary }}
+                      />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Mot d&apos;accueil pour vos proches (max 400 caractères)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={welcomeMessage}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setWelcomeMessage(val);
+                  if (val.trim().length > 0) setEnablePassAtPublish(true);
+                }}
+                placeholder="Ex : Merci de participer à cette jolie journée !"
+                className="w-full rounded-lg border border-cream-dark bg-cream/40 px-3 py-2 text-xs text-ink outline-none focus:border-forest"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Image de bannière (vignette éditoriale ou URL HTTPS)
+              </label>
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCoverImageUrl("")}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                    !coverImageUrl
+                      ? "border-forest bg-forest text-white"
+                      : "border-cream-dark bg-cream/60 text-muted hover:text-ink",
+                  )}
+                >
+                  Aucune
+                </button>
+                {EDITORIAL_COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.url}
+                    type="button"
+                    onClick={() => {
+                      setCoverImageUrl(preset.url);
+                      setEnablePassAtPublish(true);
+                    }}
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                      coverImageUrl === preset.url
+                        ? "border-forest bg-forest text-white"
+                        : "border-cream-dark bg-cream/60 text-ink hover:border-forest/50",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="url"
+                value={coverImageUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCoverImageUrl(val);
+                  if (val.trim().length > 0) setEnablePassAtPublish(true);
+                }}
+                placeholder="https://images.unsplash.com/..."
+                className="w-full rounded-lg border border-cream-dark bg-cream/40 px-3 py-1.5 text-xs text-ink outline-none focus:border-forest"
+              />
+            </div>
+          </div>
+        </section>
+
         {/* Récapitulatif compact des cadeaux ajoutés (IA + URLs parent) */}
         {selectedGifts.length > 0 && (
           <div className="rounded-xl border border-cream-dark bg-cream/60 p-4">
@@ -1225,6 +1432,90 @@ export default function NouvelleListePage() {
                   </div>
                 </div>
 
+                {/* Choix de la formule à la publication : Gratuite ou Pass Liste Magique */}
+                <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-forest">
+                    Formule de publication
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnablePassAtPublish(false);
+                        setWaivedWithdrawal(false);
+                      }}
+                      className={cn(
+                        "rounded-lg border p-2.5 text-left transition",
+                        !enablePassAtPublish
+                          ? "border-forest bg-white shadow-sm"
+                          : "border-cream-dark bg-white/60 text-muted hover:border-forest/40",
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-ink">Formule Gratuite</span>
+                        <span className="text-xs font-bold text-forest">0 €</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted">
+                        Liste classique, cagnotte &amp; anti-doublon inclus.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setEnablePassAtPublish(true)}
+                      className={cn(
+                        "rounded-lg border p-2.5 text-left transition",
+                        enablePassAtPublish
+                          ? "border-gold bg-white shadow-sm ring-1 ring-gold/40"
+                          : "border-cream-dark bg-white/60 text-muted hover:border-gold/60",
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
+                          <Crown className="h-3.5 w-3.5 text-gold" />
+                          Pass Liste Magique
+                        </span>
+                        <span className="text-xs font-bold text-ink">
+                          {formatEuro(LIST_PASS_PRICE_EUROS)} TTC
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted">
+                        Thème, mot d&apos;accueil, bannière, tri &amp; exports.
+                      </p>
+                    </button>
+                  </div>
+
+                  {enablePassAtPublish && (
+                    <div className="space-y-2.5 rounded-lg border border-gold/40 bg-white p-3">
+                      <p className="text-[11px] text-ink">
+                        Style appliqué après paiement :{" "}
+                        <span className="font-semibold">
+                          {resolveListTheme(themePreset).label}
+                        </span>
+                        {welcomeMessage.trim() ? " • Mot d'accueil inclus" : ""}
+                        {coverImageUrl.trim() ? " • Bannière incluse" : ""}
+                      </p>
+                      <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-ink">
+                        <input
+                          type="checkbox"
+                          checked={waivedWithdrawal}
+                          onChange={(e) => setWaivedWithdrawal(e.target.checked)}
+                          className="mt-0.5 h-3.5 w-3.5 rounded border-forest text-forest focus:ring-forest"
+                        />
+                        <span>
+                          Je souhaite l&apos;activation immédiate du Pass après paiement et je
+                          renonce expressément à mon droit de rétractation de 14 jours conformément
+                          à l&apos;art. L221-28 13° du Code de la consommation (
+                          <Link href="/cgv" className="underline hover:text-forest">
+                            voir les CGV
+                          </Link>
+                          ).
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
                 {publishError && (
                   <p className="rounded-lg bg-terracotta-soft px-3.5 py-2.5 text-xs font-semibold text-terracotta-ink">
                     {publishError}
@@ -1233,16 +1524,26 @@ export default function NouvelleListePage() {
 
                 <button
                   type="submit"
-                  disabled={isPublishing}
-                  className="w-full rounded-sm bg-forest py-3.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                  disabled={isPublishing || (enablePassAtPublish && !waivedWithdrawal)}
+                  className={cn(
+                    "inline-flex w-full items-center justify-center gap-2 rounded-sm py-3.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60",
+                    enablePassAtPublish ? "bg-terracotta" : "bg-forest",
+                  )}
                 >
+                  {enablePassAtPublish && <Lock className="h-4 w-4" />}
                   {isPublishing
                     ? "Publication en cours..."
-                    : !signedInProfile && isSupabaseConfigured()
-                      ? publishAuthMode === "signup"
-                        ? "Créer mon compte & publier la liste"
-                        : "Me connecter & publier la liste"
-                      : "Publier et obtenir le lien invité"}
+                    : enablePassAtPublish && isSupabaseConfigured()
+                      ? !signedInProfile
+                        ? publishAuthMode === "signup"
+                          ? `Créer mon compte, publier & payer (${formatEuro(LIST_PASS_PRICE_EUROS)})`
+                          : `Me connecter, publier & payer (${formatEuro(LIST_PASS_PRICE_EUROS)})`
+                        : `Publier & payer le Pass (${formatEuro(LIST_PASS_PRICE_EUROS)})`
+                      : !signedInProfile && isSupabaseConfigured()
+                        ? publishAuthMode === "signup"
+                          ? "Créer mon compte & publier la liste"
+                          : "Me connecter & publier la liste"
+                        : "Publier et obtenir le lien invité"}
                 </button>
               </form>
             )}

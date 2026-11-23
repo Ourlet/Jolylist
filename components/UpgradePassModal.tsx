@@ -3,6 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Check, Lock, Sparkles, X } from "lucide-react";
+import {
+  hasCustomListAppearance,
+  resolveListTheme,
+  type ListCustomizationDraft,
+} from "@/lib/list-themes";
 import { LIST_PASS_PRICE_EUROS } from "@/lib/pricing";
 import { startListPassCheckout } from "@/lib/supabase";
 import { formatEuro } from "@/lib/utils";
@@ -13,8 +18,9 @@ interface UpgradePassModalProps {
   listTitle: string;
   reasonMessage?: string | null;
   isDemo?: boolean;
+  pendingCustomization?: Partial<ListCustomizationDraft> | null;
   onClose: () => void;
-  onDemoUnlock?: () => void;
+  onDemoUnlock?: (customization?: Partial<ListCustomizationDraft> | null) => void;
 }
 
 const PASS_FEATURES = [
@@ -35,6 +41,7 @@ export function UpgradePassModal({
   listTitle,
   reasonMessage,
   isDemo = false,
+  pendingCustomization = null,
   onClose,
   onDemoUnlock,
 }: UpgradePassModalProps) {
@@ -43,6 +50,8 @@ export function UpgradePassModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const hasPendingCustomization = hasCustomListAppearance(pendingCustomization);
 
   async function handleCheckout() {
     if (!waivedWithdrawal) {
@@ -57,12 +66,15 @@ export function UpgradePassModal({
 
     try {
       if (isDemo) {
-        onDemoUnlock?.();
+        onDemoUnlock?.(pendingCustomization);
         onClose();
         return;
       }
 
-      const res = await startListPassCheckout(listId);
+      const res = await startListPassCheckout(
+        listId,
+        pendingCustomization ?? undefined
+      );
       if (!res.ok || !res.checkoutUrl) {
         setErrorMsg(
           res.error ||
@@ -115,6 +127,16 @@ export function UpgradePassModal({
         {reasonMessage && (
           <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-xs font-medium text-amber-950">
             {reasonMessage}
+          </div>
+        )}
+
+        {hasPendingCustomization && pendingCustomization && (
+          <div className="mt-3 rounded-xl border border-forest/25 bg-forest-soft/60 px-3.5 py-2.5 text-xs text-forest-ink">
+            <strong>Personnalisation prête à être activée :</strong> thème «{" "}
+            {resolveListTheme(pendingCustomization.themePreset).label} »
+            {pendingCustomization.welcomeMessage ? " + mot d'accueil" : ""}
+            {pendingCustomization.coverImageUrl ? " + bannière" : ""}. Elle
+            sera appliquée automatiquement dès la confirmation du paiement.
           </div>
         )}
 
