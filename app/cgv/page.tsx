@@ -4,9 +4,9 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "CGU / CGV — Pass Liste Magique & Affiliation — CadeauBot",
+  title: "CGU / CGV — Pass Numériques & Affiliation — CadeauBot",
   description:
-    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass Liste Magique à 6,90 € TTC, pourboire facultatif, transparence affiliation, médiation et comparateur IA.",
+    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass numériques (Radar Prix IA 4,90 € TTC, Pack Fête 7,90 € TTC, Pack Complet 9,90 € TTC), paiement direct entre proches (0 % frais), transparence affiliation et médiation.",
 };
 
 export default function CgvPage() {
@@ -14,7 +14,7 @@ export default function CgvPage() {
     <LegalPageShell
       eyebrow="Cadre contractuel & Transparence V2"
       title="Conditions Générales d'Utilisation & de Vente"
-      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente du Pass Liste Magique (6,90 € TTC) ainsi que nos liens affiliés marchands."
+      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente des Pass numériques (4,90 €, 7,90 € et 9,90 € TTC), le paiement direct entre proches sans frais ainsi que nos liens affiliés marchands."
       currentPath="/cgv"
     >
       <section className="space-y-2">
@@ -28,7 +28,8 @@ export default function CgvPage() {
           permettant aux Parents de composer des listes de cadeaux assistées par
           intelligence artificielle, aux Invités de{" "}
           <strong>réserver un cadeau sans doublon</strong> puis d&apos;acheter
-          directement auprès des sites marchands tiers via un comparateur de prix.
+          directement auprès des sites marchands tiers via un comparateur de prix,
+          ou de participer directement auprès des Parents sans frais.
         </p>
         <p>
           <strong>
@@ -38,39 +39,51 @@ export default function CgvPage() {
             de paiement.
           </strong>{" "}
           Les seuls paiements traités sur CadeauBot via{" "}
-          <strong>Stripe</strong> concernent exclusivement des services
-          numériques fournis directement par {LEGAL_ENTITY.brandName} (le{" "}
-          <strong>Pass Liste Magique</strong> et les éventuels{" "}
-          <strong>pourboires facultatifs</strong>).
+          <strong>Stripe</strong> concernent exclusivement les{" "}
+          <strong>Pass numériques facultatifs</strong> fournis directement par{" "}
+          {LEGAL_ENTITY.brandName} (<strong>Radar Prix IA</strong>,{" "}
+          <strong>Pack Fête</strong> et <strong>Pack Complet</strong>).
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          2. Offre Gratuite (Freemium) &amp; Pass Liste Magique (6,90 € TTC)
+          2. Offre Gratuite (Freemium) &amp; Pass Numériques (4,90 € / 7,90 € / 9,90 € TTC)
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            <strong>Offre Gratuite :</strong> la création de compte Parent, la
-            création et le partage de listes, la réservation anti-doublon par les
-            proches, l&apos;ajout d&apos;articles par URL, 2 générations de
-            suggestions IA par liste et 1 aperçu du comparateur de prix sont
-            accessibles gratuitement.
+            <strong>Offre Gratuite (0 €) :</strong> la création de compte Parent,
+            la création et le partage de listes, la réservation anti-doublon par
+            les proches, la participation partielle directe entre proches (0 % de
+            frais via IBAN / QR-facture suisse SIX / QR SEPA / Twint / Wero ou
+            cagnotte externe), l&apos;ajout d&apos;articles manuellement ou par
+            URL, les générations de suggestions IA découverte et un aperçu du
+            comparateur de prix sont accessibles gratuitement.
           </li>
           <li>
-            <strong>Pass Liste Magique (6,90 € TTC par liste) :</strong> paiement
+            <strong>Radar Prix IA (4,90 € TTC par liste) :</strong> paiement
+            numérique unique débloquant immédiatement pour la liste concernée les
+            générations IA étendues, l&apos;accès complet au comparateur
+            multi-marchands pour tous les cadeaux disponibles et la veille
+            quotidienne des baisses de prix.
+          </li>
+          <li>
+            <strong>Pack Fête (7,90 € TTC par liste) :</strong> paiement
+            numérique unique débloquant immédiatement pour la liste concernée les
+            5 thèmes visuels, le mot d&apos;accueil, la bannière de couverture,
+            les invitations IA avec QR code imprimable, le suivi RSVP &amp;
+            allergies et les remerciements IA.
+          </li>
+          <li>
+            <strong>Pack Complet (9,90 € TTC par liste) :</strong> paiement
             numérique unique, sans abonnement ni renouvellement automatique,
-            débloquant immédiatement pour la liste concernée : les générations IA
-            avancées (jusqu&apos;à 20 par jour), l&apos;accès complet au
-            comparateur multi-marchands pour tous les cadeaux disponibles, la
-            veille quotidienne des baisses de prix (≥ 10 %) avec alertes e-mail,
-            et l&apos;affichage facultatif d&apos;un lien de cagnotte externe
-            personnel.
+            réunissant l&apos;ensemble des avantages du Pack Fête et du Radar
+            Prix IA pour une même liste.
           </li>
           <li>
-            Le paiement du Pass s&apos;effectue par carte bancaire, Apple Pay ou
-            Google Pay via <strong>Stripe Checkout</strong>. La facture ou le
-            justificatif Stripe fait foi.
+            Le paiement d&apos;un Pass s&apos;effectue par carte bancaire, Apple
+            Pay ou Google Pay via <strong>Stripe Checkout</strong>. La facture ou
+            le justificatif Stripe fait foi.
           </li>
         </ul>
       </section>
@@ -80,14 +93,15 @@ export default function CgvPage() {
           3. Exécution immédiate &amp; droit de rétractation (Art. L221-28)
         </h2>
         <p>
-          Le Pass Liste Magique constitue la fourniture d&apos;un contenu ou
-          service numérique non fourni sur support matériel, activé immédiatement
-          sur la liste dès confirmation du paiement Stripe.
+          Les Pass numériques (4,90 €, 7,90 € ou 9,90 € TTC) constituent la
+          fourniture d&apos;un contenu ou service numérique non fourni sur support
+          matériel, activé immédiatement sur la liste dès confirmation du paiement
+          Stripe.
         </p>
         <p>
           Conformément à l&apos;article{" "}
           <strong>L221-28 13° du Code de la consommation</strong>, avant de
-          régler les 6,90 € TTC, le Parent donne son{" "}
+          régler un Pass (4,90 €, 7,90 € ou 9,90 € TTC), le Parent donne son{" "}
           <strong>
             accord préalable exprès pour l&apos;exécution immédiate du service
           </strong>{" "}
@@ -98,16 +112,18 @@ export default function CgvPage() {
 
       <section className="space-y-2">
         <h2 className="font-serif text-xl font-bold text-ink">
-          4. Pourboire facultatif invité
+          4. Participation partielle directe entre proches (0 % de frais)
         </h2>
         <p>
-          Les Invités peuvent réserver un cadeau et consulter les liens
-          marchands gratuitement et sans création de compte. S&apos;ils le
-          souhaitent, ils ont la possibilité de verser un{" "}
-          <strong>pourboire libre et facultatif</strong> (de 1,00 € à 50,00 €)
-          pour soutenir l&apos;hébergement et l&apos;accès gratuit de
-          CadeauBot. Ce pourboire rémunère exclusivement l&apos;éditeur et n&apos;est
-          jamais reversé ni affecté au financement d&apos;un cadeau.
+          Les Invités peuvent réserver un cadeau, consulter les liens marchands
+          et participer à un cadeau gratuitement et sans création de compte.
+          Lorsque le Parent active la participation directe, les virements
+          bancaires (IBAN, QR-facture suisse SIX, QR SEPA EPC), paiements
+          instantanés (Twint, Wero) ou transferts vers une cagnotte externe
+          (PayPal, Lydia/Sumeria, Leetchi…) s&apos;effectuent{" "}
+          <strong>directement entre l&apos;Invité et le Parent</strong>, sans
+          aucun transit de fonds par CadeauBot ni aucune commission prélevée par
+          l&apos;éditeur.
         </p>
       </section>
 
@@ -156,11 +172,13 @@ export default function CgvPage() {
           vendeur.
         </p>
         <p>
-          Dans le cadre du Pass Liste Magique, un Parent peut choisir d&apos;afficher
-          un lien vers une solution de cagnotte ou de paiement entre proches
-          externe (Twint, PayPal.me, Wero, Lydia…). Ce lien est configuré sous
-          la seule responsabilité du Parent ; CadeauBot n&apos;intervient pas
-          dans ces transferts et n&apos;y prélève aucune commission.
+          Un Parent peut choisir d&apos;activer la participation partielle
+          directe (virement IBAN / QR-facture suisse SIX / QR SEPA / Twint /
+          Wero) ou d&apos;afficher un lien vers une solution de cagnotte externe
+          (PayPal.me, Lydia/Sumeria, Leetchi…). Ces moyens de réception sont
+          configurés sous la seule responsabilité du Parent ; CadeauBot
+          n&apos;intervient pas dans ces transferts et n&apos;y prélève aucune
+          commission.
         </p>
       </section>
 

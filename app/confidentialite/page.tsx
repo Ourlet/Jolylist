@@ -45,12 +45,16 @@ export default function ConfidentialitePage() {
           <li>
             <strong>Données des Parents :</strong> adresse email, mot de passe
             chiffré par Supabase Auth, nom de foyer optionnel, téléphone
-            optionnel et adresse postale facultative. Les listes de cadeaux
-            publiques ne sont pas indexées par les moteurs de recherche (
-            <code>noindex</code>). Par défaut, votre adresse postale n&apos;est
-            jamais visible aux visiteurs ; elle ne peut être affichée qu&apos;au
-            proche qui vient de réserver un cadeau, et uniquement si vous avez
-            explicitement activé cette option sur votre liste.
+            optionnel et adresse postale facultative, ainsi que les éventuelles
+            coordonnées de paiement direct (IBAN, BIC, Twint, Wero ou lien de
+            cagnotte externe) lorsque la participation directe est activée. Les
+            listes de cadeaux publiques ne sont pas indexées par les moteurs de
+            recherche (<code>noindex</code>). Par défaut, votre adresse postale
+            et vos coordonnées de paiement direct ne sont jamais exposées sur la
+            page publique : elles ne sont transmises qu&apos;au proche qui vient
+            de valider une réservation ou une promesse de participation (et pour
+            l&apos;adresse postale, uniquement si vous avez activé cette option
+            sur votre liste).
           </li>
           <li>
             <strong>Opposition au démarchage téléphonique (Bloctel — Art. L223-2 C. conso) :</strong>{" "}
@@ -69,13 +73,15 @@ export default function ConfidentialitePage() {
           </li>
           <li>
             <strong>Données des Invités :</strong> prénom et message optionnel
-            lors d&apos;une réservation anti-doublon (sans création de compte).
-            Un jeton secret d&apos;annulation est généré côté navigateur et seul
-            son condensat cryptographique (<code>SHA-256</code>) est stocké en
-            base. Lors d&apos;un paiement facultatif (Pass ou pourboire), les
-            données de carte sont saisies exclusivement sur{" "}
-            <strong>Stripe</strong> ; CadeauBot ne collecte ni ne stocke jamais de
-            numéro de carte bancaire.
+            lors d&apos;une réservation anti-doublon ou promesse de participation
+            (sans création de compte), ainsi que les réponses RSVP / allergies
+            optionnelles si le module Fête est activé. Un jeton secret
+            d&apos;annulation est généré pour le proche et seul son condensat
+            cryptographique (<code>SHA-256</code>) est stocké en base. Lors de
+            l&apos;achat d&apos;un Pass numérique par le Parent, les données de
+            carte sont saisies exclusivement sur <strong>Stripe</strong> ;
+            CadeauBot ne collecte ni ne stocke jamais de numéro de carte
+            bancaire.
           </li>
           <li>
             <strong>Clics sortants vers les marchands :</strong> lorsque vous
@@ -94,14 +100,16 @@ export default function ConfidentialitePage() {
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
             <strong>Exécution du contrat / service :</strong> gestion du compte
-            Parent, hébergement et partage des listes, réservations anti-doublon,
-            comparateur multi-marchands, alertes e-mail transactionnelles (Pass
-            activé, cadeau réservé, baisse de prix).
+            Parent, hébergement et partage des listes, réservations anti-doublon
+            et participations directes, comparateur multi-marchands, alertes
+            e-mail transactionnelles (Pass activé, cadeau réservé, baisse de
+            prix).
           </li>
           <li>
             <strong>Obligations légales :</strong> conservation des pièces
-            justificatives relatives aux ventes numériques (Pass Liste Magique et
-            pourboires) conformément aux obligations fiscales et comptables.
+            justificatives relatives aux ventes numériques (Pass numériques
+            Radar Prix IA, Pack Fête et Pack Complet) conformément aux
+            obligations fiscales et comptables.
           </li>
           <li>
             <strong>Sécurité et prévention des abus :</strong> limitation de débit
@@ -142,8 +150,8 @@ export default function ConfidentialitePage() {
           </li>
           <li>
             <strong>Stripe Payments Europe, Ltd. (Irlande / UE) :</strong>{" "}
-            traitement des paiements du Pass Liste Magique et des pourboires
-            facultatifs ;
+            traitement des paiements des Pass numériques (Radar Prix IA, Pack
+            Fête, Pack Complet) ;
           </li>
           <li>
             <strong>Vercel Inc. (États-Unis — certifié EU-U.S. &amp; Swiss-U.S. Data Privacy Framework) :</strong>{" "}

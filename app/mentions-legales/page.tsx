@@ -101,8 +101,9 @@ export default function MentionsLegalesPage() {
           3. Services de paiement numériques (Stripe)
         </h2>
         <p>
-          Les paiements liés aux services numériques de CadeauBot (Pass Liste
-          Magique à 6,90 € TTC et pourboires facultatifs) sont traités par{" "}
+          Les paiements liés aux services numériques de CadeauBot (Pass
+          numériques Radar Prix IA à 4,90 € TTC, Pack Fête à 7,90 € TTC et Pack
+          Complet à 9,90 € TTC) sont traités par{" "}
           <strong>Stripe Payments Europe, Ltd.</strong> (1 Grand Canal Street
           Lower, Grand Canal Dock, Dublin, Irlande), établissement de monnaie
           électronique agréé. CadeauBot ne réalise aucune opération de collecte ni

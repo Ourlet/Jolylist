@@ -4,7 +4,7 @@ import { AdminBackofficeClient } from "@/components/AdminBackofficeClient";
 export const metadata: Metadata = {
   title: "Back-Office Analytics — CadeauBot",
   description:
-    "Revenus Pass Liste Magique & pourboires, clics affiliés et audit des notifications CadeauBot.",
+    "Revenus des Pass Premium (Radar Prix IA, Pack Fête, Pack Complet), clics affiliés et audit des notifications CadeauBot.",
   robots: {
     index: false,
     follow: false,
