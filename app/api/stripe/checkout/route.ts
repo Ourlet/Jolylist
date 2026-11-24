@@ -172,14 +172,14 @@ export async function POST(request: Request) {
         description: `CadeauBot ${passDef.name} | ${listTitle}`.slice(0, 300),
         metadata,
       },
-      success_url: `${origin}/dashboard?list=${encodeURIComponent(
+      success_url: `${origin}/dashboard/liste/${encodeURIComponent(
         String(listRow.id)
-      )}&upgrade=success&tier=${encodeURIComponent(
+      )}?upgrade=success&tier=${encodeURIComponent(
         tier
       )}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/dashboard?list=${encodeURIComponent(
+      cancel_url: `${origin}/dashboard/liste/${encodeURIComponent(
         String(listRow.id)
-      )}&upgrade=cancelled`,
+      )}?upgrade=cancelled`,
     });
 
     if (!session.url) {

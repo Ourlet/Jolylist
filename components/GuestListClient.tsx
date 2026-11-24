@@ -423,8 +423,8 @@ export function GuestListClient({
 
   const activeSavingsEuros =
     activeGift &&
-    bestOfferPrice !== null &&
-    bestOfferPrice < activeGift.price - 0.01
+      bestOfferPrice !== null &&
+      bestOfferPrice < activeGift.price - 0.01
       ? Math.round((activeGift.price - bestOfferPrice) * 100) / 100
       : 0;
 
@@ -789,39 +789,39 @@ export function GuestListClient({
       const demoInstructions: DirectPaymentInstructions = {
         ...(initialList.hasBankTransfer
           ? {
-              bankTransfer: {
-                beneficiary: `${initialList.parentName} (Démo)`,
-                iban: "FR7630006000011234567890189",
-                ibanFormatted: "FR76 3000 6000 0112 3456 7890 189",
-                bic: "AGRIFRPPXXX",
-                sepaQrPayload: sepaQr,
-              },
-            }
+            bankTransfer: {
+              beneficiary: `${initialList.parentName} (Démo)`,
+              iban: "FR7630006000011234567890189",
+              ibanFormatted: "FR76 3000 6000 0112 3456 7890 189",
+              bic: "AGRIFRPPXXX",
+              sepaQrPayload: sepaQr,
+            },
+          }
           : {}),
         ...(initialList.hasTwintWero
           ? {
-              twintPhone: "+41 79 000 00 00 (Démo)",
-              weroContact: "+33 6 00 00 00 00 (Démo)",
-            }
+            twintPhone: "+41 79 000 00 00 (Démo)",
+            weroContact: "+33 6 00 00 00 00 (Démo)",
+          }
           : {}),
         ...(initialList.hasExternalPot
           ? {
-              externalPot: {
-                url: "https://paypal.me/",
-                label: initialList.externalPotLabel || "Cagnotte PayPal (Démo)",
-              },
-            }
+            externalPot: {
+              url: "https://paypal.me/",
+              label: initialList.externalPotLabel || "Cagnotte PayPal (Démo)",
+            },
+          }
           : {}),
         ...(activeEffectiveTab === "full" && initialList.shareShippingOnReserve
           ? {
-              shippingAddress: {
-                fullName: "Famille de Léo",
-                street: "12 rue des Lilas",
-                postalCode: "69003",
-                city: "Lyon",
-                country: "France",
-              },
-            }
+            shippingAddress: {
+              fullName: "Famille de Léo",
+              street: "12 rue des Lilas",
+              postalCode: "69003",
+              city: "Lyon",
+              country: "France",
+            },
+          }
           : {}),
       };
 
@@ -903,15 +903,15 @@ export function GuestListClient({
           : "/api/participations";
         const payload = activeMyParticipation.isLegacyReservation
           ? {
-              giftId: activeGift.id,
-              action: action === "purchased" ? "mark_purchased" : "cancel",
-              cancelToken: activeMyParticipation.cancelToken,
-            }
+            giftId: activeGift.id,
+            action: action === "purchased" ? "mark_purchased" : "cancel",
+            cancelToken: activeMyParticipation.cancelToken,
+          }
           : {
-              participationId: activeMyParticipation.participationId,
-              status: action === "purchased" ? "purchased" : "cancelled",
-              cancelToken: activeMyParticipation.cancelToken,
-            };
+            participationId: activeMyParticipation.participationId,
+            status: action === "purchased" ? "purchased" : "cancelled",
+            cancelToken: activeMyParticipation.cancelToken,
+          };
 
         const res = await fetch(endpoint, {
           method: "PATCH",
@@ -1058,9 +1058,9 @@ export function GuestListClient({
   const parsedPledge = Number(pledgeAmountStr);
   const draftOverflowEuros =
     activeEffectiveTab === "partial" &&
-    Number.isFinite(parsedPledge) &&
-    parsedPledge > activeRemainingEuros &&
-    activeRemainingEuros > 0
+      Number.isFinite(parsedPledge) &&
+      parsedPledge > activeRemainingEuros &&
+      activeRemainingEuros > 0
       ? Math.round((parsedPledge - activeRemainingEuros) * 100) / 100
       : 0;
 
@@ -1100,11 +1100,11 @@ export function GuestListClient({
               proches.
             </span>
             <Link
-              href={`/dashboard#list-${initialList.id}`}
+              href={`/dashboard/liste/${encodeURIComponent(initialList.id)}`}
               className="inline-flex items-center gap-1 font-bold text-forest hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Retour au Dashboard Parent
+              Retour à la gestion de liste
             </Link>
           </div>
         )}
@@ -1449,27 +1449,27 @@ export function GuestListClient({
                 {(activeFundedCents > 0 ||
                   activeStatus === "funding" ||
                   activeStatus === "funded") && (
-                  <div className="mt-4 rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-forest-ink">
-                        Participations directes enregistrées :{" "}
-                        {formatEuro(activeFundedEuros)} /{" "}
-                        {formatEuro(activeGift.price)}
-                      </span>
-                      <span className="font-semibold tabular-nums text-forest">
-                        {activeRemainingEuros > 0
-                          ? `Reste ${formatEuro(activeRemainingEuros)}`
-                          : "Objectif atteint (100 %) ✓"}
-                      </span>
+                    <div className="mt-4 rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-forest-ink">
+                          Participations directes enregistrées :{" "}
+                          {formatEuro(activeFundedEuros)} /{" "}
+                          {formatEuro(activeGift.price)}
+                        </span>
+                        <span className="font-semibold tabular-nums text-forest">
+                          {activeRemainingEuros > 0
+                            ? `Reste ${formatEuro(activeRemainingEuros)}`
+                            : "Objectif atteint (100 %) ✓"}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+                        <div
+                          className="h-full rounded-full bg-forest transition-all duration-300"
+                          style={{ width: `${activeFundedPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
-                      <div
-                        className="h-full rounded-full bg-forest transition-all duration-300"
-                        style={{ width: `${activeFundedPct}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
+                  )}
 
                 {/* Bloc Comparateur IA & Achat Direct chez les marchands */}
                 <div className="mt-6 rounded-xl border border-cream-dark bg-cream/55 p-4">
@@ -1594,7 +1594,7 @@ export function GuestListClient({
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-xs font-bold text-forest-ink">
                       <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
                       {activeMyParticipation.participationType ===
-                      "full_reservation"
+                        "full_reservation"
                         ? activeStatus === "purchased"
                           ? "Achat confirmé — merci !"
                           : "Réservé par vous — zéro doublon"
@@ -1602,7 +1602,7 @@ export function GuestListClient({
                     </span>
                     <h2 className="mt-3 font-serif text-2xl font-bold text-ink">
                       {activeMyParticipation.participationType ===
-                      "full_reservation"
+                        "full_reservation"
                         ? activeStatus === "purchased"
                           ? "Merci pour votre cadeau ✓"
                           : "Cadeau bloqué pour vous !"
@@ -1619,92 +1619,92 @@ export function GuestListClient({
                   </div>
 
                   {activeMyParticipation.participationType ===
-                  "full_reservation" ? (
+                    "full_reservation" ? (
                     <>
                       {/* Adresse postale conditionnelle (si activée par les parents) */}
                       {activeMyParticipation.directPaymentInstructions
                         ?.shippingAddress && (
-                        <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
-                              <MapPin className="h-3.5 w-3.5 text-forest" />
-                              Adresse de livraison des parents
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyAddress(
-                                  activeMyParticipation
-                                    .directPaymentInstructions!.shippingAddress!
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-forest/30 bg-white px-2 py-1 text-[11px] font-semibold text-forest-ink hover:bg-forest-soft"
-                            >
-                              {copiedField === "address" ? (
-                                <>
-                                  <Check className="h-3 w-3" />
-                                  Copiée
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  Copier
-                                </>
-                              )}
-                            </button>
-                          </div>
-                          <p className="mt-2 leading-relaxed text-ink">
-                            {activeMyParticipation.directPaymentInstructions
-                              .shippingAddress.fullName && (
-                              <>
-                                <strong>
-                                  {
+                          <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
+                                <MapPin className="h-3.5 w-3.5 text-forest" />
+                                Adresse de livraison des parents
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyAddress(
                                     activeMyParticipation
-                                      .directPaymentInstructions.shippingAddress
-                                      .fullName
-                                  }
-                                </strong>
-                                <br />
-                              </>
-                            )}
-                            {activeMyParticipation.directPaymentInstructions
-                              .shippingAddress.street && (
-                              <>
-                                {
-                                  activeMyParticipation
-                                    .directPaymentInstructions.shippingAddress
-                                    .street
+                                      .directPaymentInstructions!.shippingAddress!
+                                  )
                                 }
-                                <br />
-                              </>
-                            )}
-                            {[
-                              activeMyParticipation.directPaymentInstructions
-                                .shippingAddress.postalCode,
-                              activeMyParticipation.directPaymentInstructions
-                                .shippingAddress.city,
-                            ]
-                              .filter(Boolean)
-                              .join(" ")}{" "}
-                            {
-                              activeMyParticipation.directPaymentInstructions
-                                .shippingAddress.country
-                            }
-                            {activeMyParticipation.directPaymentInstructions
-                              .shippingAddress.phone && (
-                              <>
-                                <br />
-                                Tél :{" "}
-                                {
-                                  activeMyParticipation
-                                    .directPaymentInstructions.shippingAddress
-                                    .phone
-                                }
-                              </>
-                            )}
-                          </p>
-                        </div>
-                      )}
+                                className="inline-flex items-center gap-1 rounded-md border border-forest/30 bg-white px-2 py-1 text-[11px] font-semibold text-forest-ink hover:bg-forest-soft"
+                              >
+                                {copiedField === "address" ? (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    Copiée
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    Copier
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <p className="mt-2 leading-relaxed text-ink">
+                              {activeMyParticipation.directPaymentInstructions
+                                .shippingAddress.fullName && (
+                                  <>
+                                    <strong>
+                                      {
+                                        activeMyParticipation
+                                          .directPaymentInstructions.shippingAddress
+                                          .fullName
+                                      }
+                                    </strong>
+                                    <br />
+                                  </>
+                                )}
+                              {activeMyParticipation.directPaymentInstructions
+                                .shippingAddress.street && (
+                                  <>
+                                    {
+                                      activeMyParticipation
+                                        .directPaymentInstructions.shippingAddress
+                                        .street
+                                    }
+                                    <br />
+                                  </>
+                                )}
+                              {[
+                                activeMyParticipation.directPaymentInstructions
+                                  .shippingAddress.postalCode,
+                                activeMyParticipation.directPaymentInstructions
+                                  .shippingAddress.city,
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}{" "}
+                              {
+                                activeMyParticipation.directPaymentInstructions
+                                  .shippingAddress.country
+                              }
+                              {activeMyParticipation.directPaymentInstructions
+                                .shippingAddress.phone && (
+                                  <>
+                                    <br />
+                                    Tél :{" "}
+                                    {
+                                      activeMyParticipation
+                                        .directPaymentInstructions.shippingAddress
+                                        .phone
+                                    }
+                                  </>
+                                )}
+                            </p>
+                          </div>
+                        )}
 
                       {/* Rappel lien d'achat direct /api/out */}
                       {(() => {
@@ -1743,260 +1743,260 @@ export function GuestListClient({
                       {/* Détail Waterfall si surplus reporté */}
                       {((activeMyParticipation.allocations?.length ?? 0) > 1 ||
                         (activeMyParticipation.overflowCents ?? 0) > 0) && (
-                        <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3 text-xs text-forest-ink">
-                          <p className="font-bold">
-                            Répartition automatique (report Waterfall) :
-                          </p>
-                          <ul className="mt-1 space-y-0.5">
-                            {(activeMyParticipation.allocations ?? []).map(
-                              (alloc) => (
-                                <li
-                                  key={`${alloc.giftId}-${alloc.participationId}`}
-                                  className="flex items-center justify-between gap-2"
-                                >
-                                  <span className="truncate">
-                                    • {alloc.giftTitle}
-                                  </span>
-                                  <strong className="tabular-nums">
-                                    {formatEuro(alloc.allocatedEuros)}
-                                  </strong>
-                                </li>
-                              )
-                            )}
-                          </ul>
-                        </div>
-                      )}
+                          <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3 text-xs text-forest-ink">
+                            <p className="font-bold">
+                              Répartition automatique (report Waterfall) :
+                            </p>
+                            <ul className="mt-1 space-y-0.5">
+                              {(activeMyParticipation.allocations ?? []).map(
+                                (alloc) => (
+                                  <li
+                                    key={`${alloc.giftId}-${alloc.participationId}`}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span className="truncate">
+                                      • {alloc.giftTitle}
+                                    </span>
+                                    <strong className="tabular-nums">
+                                      {formatEuro(alloc.allocatedEuros)}
+                                    </strong>
+                                  </li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+                        )}
 
                       {/* Scénario 1 : IBAN + QR Code SEPA EPC */}
                       {activeMyParticipation.directPaymentInstructions
                         ?.bankTransfer && (
-                        <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-                              <QrCode className="h-4 w-4 text-forest" />
-                              Virement direct SEPA (0 % frais)
-                            </span>
-                            <span className="font-mono font-bold text-forest">
-                              {formatEuro(activeMyParticipation.amountEuros)}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
-                            <div>
-                              <span className="text-[10px] uppercase tracking-wider text-muted">
-                                Bénéficiaire
+                          <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                                <QrCode className="h-4 w-4 text-forest" />
+                                Virement direct SEPA (0 % frais)
                               </span>
-                              <p className="font-semibold text-ink">
-                                {
-                                  activeMyParticipation
-                                    .directPaymentInstructions.bankTransfer
-                                    .beneficiary
-                                }
-                              </p>
+                              <span className="font-mono font-bold text-forest">
+                                {formatEuro(activeMyParticipation.amountEuros)}
+                              </span>
                             </div>
 
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  IBAN
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyValue(
-                                      "iban",
-                                      activeMyParticipation
-                                        .directPaymentInstructions!
-                                        .bankTransfer!.iban
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
-                                >
-                                  {copiedField === "iban" ? (
-                                    <>
-                                      <Check className="h-3 w-3" />
-                                      IBAN copié
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3 w-3" />
-                                      Copier l&apos;IBAN
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                              <p className="mt-0.5 break-all font-mono text-[11px] font-bold text-ink">
-                                {
-                                  activeMyParticipation
-                                    .directPaymentInstructions.bankTransfer
-                                    .ibanFormatted
-                                }
-                              </p>
-                            </div>
-
-                            {activeMyParticipation.directPaymentInstructions
-                              .bankTransfer.bic && (
+                            <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
                               <div>
                                 <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  BIC
+                                  Bénéficiaire
                                 </span>
-                                <p className="font-mono text-[11px] font-semibold text-ink">
+                                <p className="font-semibold text-ink">
                                   {
                                     activeMyParticipation
                                       .directPaymentInstructions.bankTransfer
-                                      .bic
+                                      .beneficiary
                                   }
                                 </p>
                               </div>
-                            )}
 
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  Libellé / Référence à indiquer
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyValue(
-                                      "ref",
-                                      activeMyParticipation.paymentReference
-                                    )
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] uppercase tracking-wider text-muted">
+                                    IBAN
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "iban",
+                                        activeMyParticipation
+                                          .directPaymentInstructions!
+                                          .bankTransfer!.iban
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "iban" ? (
+                                      <>
+                                        <Check className="h-3 w-3" />
+                                        IBAN copié
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        Copier l&apos;IBAN
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                                <p className="mt-0.5 break-all font-mono text-[11px] font-bold text-ink">
+                                  {
+                                    activeMyParticipation
+                                      .directPaymentInstructions.bankTransfer
+                                      .ibanFormatted
                                   }
-                                  className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
-                                >
-                                  {copiedField === "ref" ? (
-                                    <>
-                                      <Check className="h-3 w-3" />
-                                      Copiée
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3 w-3" />
-                                      Copier
-                                    </>
-                                  )}
-                                </button>
+                                </p>
                               </div>
-                              <p className="font-mono text-xs font-bold text-terracotta">
-                                {activeMyParticipation.paymentReference}
+
+                              {activeMyParticipation.directPaymentInstructions
+                                .bankTransfer.bic && (
+                                  <div>
+                                    <span className="text-[10px] uppercase tracking-wider text-muted">
+                                      BIC
+                                    </span>
+                                    <p className="font-mono text-[11px] font-semibold text-ink">
+                                      {
+                                        activeMyParticipation
+                                          .directPaymentInstructions.bankTransfer
+                                          .bic
+                                      }
+                                    </p>
+                                  </div>
+                                )}
+
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] uppercase tracking-wider text-muted">
+                                    Libellé / Référence à indiquer
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "ref",
+                                        activeMyParticipation.paymentReference
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "ref" ? (
+                                      <>
+                                        <Check className="h-3 w-3" />
+                                        Copiée
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        Copier
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                                <p className="font-mono text-xs font-bold text-terracotta">
+                                  {activeMyParticipation.paymentReference}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3 text-center">
+                              <QrCodeSvg
+                                value={
+                                  activeMyParticipation.directPaymentInstructions
+                                    .bankTransfer.sepaQrPayload
+                                }
+                                size={156}
+                                label="QR Code virement SEPA EPC"
+                              />
+                              <p className="mt-2 text-[11px] text-muted">
+                                Scannez depuis votre appli bancaire (montant et
+                                référence pré-remplis).
                               </p>
                             </div>
                           </div>
-
-                          <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3 text-center">
-                            <QrCodeSvg
-                              value={
-                                activeMyParticipation.directPaymentInstructions
-                                  .bankTransfer.sepaQrPayload
-                              }
-                              size={156}
-                              label="QR Code virement SEPA EPC"
-                            />
-                            <p className="mt-2 text-[11px] text-muted">
-                              Scannez depuis votre appli bancaire (montant et
-                              référence pré-remplis).
-                            </p>
-                          </div>
-                        </div>
-                      )}
+                        )}
 
                       {/* Scénario 1 bis : Twint / Wero */}
                       {(activeMyParticipation.directPaymentInstructions
                         ?.twintPhone ||
                         activeMyParticipation.directPaymentInstructions
                           ?.weroContact) && (
-                        <div className="space-y-2 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
-                          <p className="font-bold text-ink">
-                            Paiement instantané Twint / Wero
-                          </p>
-                          {activeMyParticipation.directPaymentInstructions
-                            .twintPhone && (
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
-                              <span>
-                                Twint :{" "}
-                                <strong className="font-mono text-ink">
-                                  {
-                                    activeMyParticipation
-                                      .directPaymentInstructions.twintPhone
-                                  }
-                                </strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyValue(
-                                    "twint",
-                                    activeMyParticipation
-                                      .directPaymentInstructions!.twintPhone!
-                                  )
-                                }
-                                className="font-semibold text-forest hover:underline"
-                              >
-                                {copiedField === "twint" ? "Copié ✓" : "Copier"}
-                              </button>
-                            </div>
-                          )}
-                          {activeMyParticipation.directPaymentInstructions
-                            .weroContact && (
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
-                              <span>
-                                Wero :{" "}
-                                <strong className="font-mono text-ink">
-                                  {
-                                    activeMyParticipation
-                                      .directPaymentInstructions.weroContact
-                                  }
-                                </strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyValue(
-                                    "wero",
-                                    activeMyParticipation
-                                      .directPaymentInstructions!.weroContact!
-                                  )
-                                }
-                                className="font-semibold text-forest hover:underline"
-                              >
-                                {copiedField === "wero" ? "Copié ✓" : "Copier"}
-                              </button>
-                            </div>
-                          )}
-                          <p className="text-[11px] text-muted">
-                            Ajoutez la référence{" "}
-                            <strong className="font-mono text-ink">
-                              {activeMyParticipation.paymentReference}
-                            </strong>{" "}
-                            dans le message du transfert.
-                          </p>
-                        </div>
-                      )}
+                          <div className="space-y-2 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
+                            <p className="font-bold text-ink">
+                              Paiement instantané Twint / Wero
+                            </p>
+                            {activeMyParticipation.directPaymentInstructions
+                              .twintPhone && (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
+                                  <span>
+                                    Twint :{" "}
+                                    <strong className="font-mono text-ink">
+                                      {
+                                        activeMyParticipation
+                                          .directPaymentInstructions.twintPhone
+                                      }
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "twint",
+                                        activeMyParticipation
+                                          .directPaymentInstructions!.twintPhone!
+                                      )
+                                    }
+                                    className="font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "twint" ? "Copié ✓" : "Copier"}
+                                  </button>
+                                </div>
+                              )}
+                            {activeMyParticipation.directPaymentInstructions
+                              .weroContact && (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
+                                  <span>
+                                    Wero :{" "}
+                                    <strong className="font-mono text-ink">
+                                      {
+                                        activeMyParticipation
+                                          .directPaymentInstructions.weroContact
+                                      }
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "wero",
+                                        activeMyParticipation
+                                          .directPaymentInstructions!.weroContact!
+                                      )
+                                    }
+                                    className="font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "wero" ? "Copié ✓" : "Copier"}
+                                  </button>
+                                </div>
+                              )}
+                            <p className="text-[11px] text-muted">
+                              Ajoutez la référence{" "}
+                              <strong className="font-mono text-ink">
+                                {activeMyParticipation.paymentReference}
+                              </strong>{" "}
+                              dans le message du transfert.
+                            </p>
+                          </div>
+                        )}
 
                       {/* Scénario 2 : Cagnotte externe */}
                       {activeMyParticipation.directPaymentInstructions
                         ?.externalPot && (
-                        <a
-                          href={
-                            activeMyParticipation.directPaymentInstructions
-                              .externalPot.url
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
-                        >
-                          <span>
-                            Envoyer{" "}
-                            {formatEuro(activeMyParticipation.amountEuros)} via{" "}
-                            {
+                          <a
+                            href={
                               activeMyParticipation.directPaymentInstructions
-                                .externalPot.label
+                                .externalPot.url
                             }
-                          </span>
-                          <ExternalLink className="h-4 w-4 shrink-0" />
-                        </a>
-                      )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                          >
+                            <span>
+                              Envoyer{" "}
+                              {formatEuro(activeMyParticipation.amountEuros)} via{" "}
+                              {
+                                activeMyParticipation.directPaymentInstructions
+                                  .externalPot.label
+                              }
+                            </span>
+                            <ExternalLink className="h-4 w-4 shrink-0" />
+                          </a>
+                        )}
                     </div>
                   )}
 
@@ -2052,7 +2052,7 @@ export function GuestListClient({
                   >
                     <Undo2 className="h-3.5 w-3.5" />
                     {activeMyParticipation.participationType ===
-                    "full_reservation"
+                      "full_reservation"
                       ? "Annuler ma réservation (libérer pour un autre proche)"
                       : "Annuler ma participation"}
                   </button>
@@ -2253,7 +2253,7 @@ export function GuestListClient({
                                   : method === "twint_wero"
                                     ? "Twint / Wero (paiement instantané)"
                                     : initialList.externalPotLabel ||
-                                      "Cagnotte externe des parents";
+                                    "Cagnotte externe des parents";
                               return (
                                 <label
                                   key={method}
@@ -2682,14 +2682,14 @@ export function GuestListClient({
                   const gPct =
                     gPriceCents > 0
                       ? Math.min(
-                          100,
-                          Math.round((gFundedCents / gPriceCents) * 100)
-                        )
+                        100,
+                        Math.round((gFundedCents / gPriceCents) * 100)
+                      )
                       : 0;
                   const gOffers = buildDisplayOffers(gift);
                   const gBest =
                     typeof gift.bestPriceEuros === "number" &&
-                    gift.bestPriceEuros > 0
+                      gift.bestPriceEuros > 0
                       ? gift.bestPriceEuros
                       : gOffers[0]?.priceEuros ?? gift.price;
                   const gSaved =

@@ -34,10 +34,15 @@ export function SafeGiftImage({
   const isFallbackActive =
     !normalizedSrc || (srcKey !== "" && erroredSrc === srcKey);
   const resolvedSrc = isFallbackActive ? fallbackSrc : normalizedSrc;
+  const resolvedSizes =
+    rest.fill && !rest.sizes
+      ? "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+      : rest.sizes;
 
   return (
     <Image
       {...rest}
+      sizes={resolvedSizes}
       src={resolvedSrc}
       alt={alt}
       unoptimized={unoptimized}

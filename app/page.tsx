@@ -41,7 +41,7 @@ const RADAR_FEATURES = [
 ];
 
 const EVENT_PACK_FEATURES = [
-  "4 thèmes visuels & bannière de couverture",
+  "5 thèmes visuels & bannière de couverture",
   "Invitations IA prêtes à copier sur WhatsApp",
   "Carte imprimable PDF avec QR code & suivi RSVP / allergies",
   "Remerciements IA personnalisés par proche",
@@ -112,8 +112,9 @@ export default function HomePage() {
               src={EDITORIAL_IMAGES.heroGiftBox}
               alt="Coffret cadeaux curaté"
               fill
+              sizes="(max-width: 1024px) 100vw, 50vw"
               unoptimized
-              priority
+              preload
               className="object-cover"
             />
           </div>
@@ -335,6 +336,7 @@ export default function HomePage() {
                     src={col.imageUrl}
                     alt={col.title}
                     fill
+                    sizes="(max-width: 768px) 100vw, 33vw"
                     unoptimized
                     className="object-cover"
                   />

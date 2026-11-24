@@ -118,11 +118,17 @@ export function EventPackStudio({
   );
   const [thankYouBusyId, setThankYouBusyId] = useState<string | null>(null);
   const [copiedThankId, setCopiedThankId] = useState<string | null>(null);
+  const [origin, setOrigin] = useState("https://cadeaubot.fr");
 
-  const publicListUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/liste/${list.slug}`
-      : `https://cadeaubot.fr/liste/${list.slug}`;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const frameId = window.requestAnimationFrame(() => {
+      setOrigin(window.location.origin);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, []);
+
+  const publicListUrl = `${origin}/liste/${list.slug}`;
 
   useEffect(() => {
     if (isDemo || !hasEventPack) return;
@@ -325,7 +331,7 @@ export function EventPackStudio({
   );
 
   return (
-    <div className="space-y-5 rounded-xl border border-gold/40 bg-cream/35 p-4 text-xs sm:p-5">
+    <div className="space-y-5 rounded-xl border border-amber-300/70 bg-cream/35 p-4 text-xs sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-dark pb-3">
         <div>
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-forest-ink">

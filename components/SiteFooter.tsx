@@ -78,9 +78,6 @@ export function SiteFooter() {
               <span className="font-serif text-xl font-bold tracking-tight text-forest">
                 CadeauBot
               </span>
-              <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
-                Thoughtfully Éditorial
-              </span>
             </div>
             <p className="text-xs leading-relaxed text-muted">
               Le premier Personal Shopper IA pour créer des listes de cadeaux
