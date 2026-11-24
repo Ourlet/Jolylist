@@ -11,10 +11,11 @@ const DELETE_ACCOUNT_WINDOW_MS = 15 * 60_000;
 
 /**
  * Supprime définitivement le compte parent (RGPD), immédiatement et sans blocage.
- * V2 : CadeauBot ne détient plus de fonds tiers. Les cascades SQL suppriment
- * profil, listes, cadeaux et réservations ; les écritures comptables
- * (`digital_sales`, ancien `ledger_entries`) sont conservées avec leurs clés
- * étrangères passées à NULL (ON DELETE SET NULL) pour l'obligation légale.
+ * CadeauBot ne détient aucun fonds tiers : aucun refus HTTP 409 lié à des cagnottes,
+ * bonus ou commandes n'est appliqué. Les cascades SQL suppriment profil, listes,
+ * cadeaux, `gift_reservations`, `gift_participations` et `event_rsvps` ; les traces
+ * comptables/analytiques (`digital_sales`, `outbound_clicks`, ancien `ledger_entries`)
+ * sont conservées avec leurs clés étrangères passées à NULL (`ON DELETE SET NULL`).
  */
 export async function POST(request: Request) {
   try {
