@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -163,11 +163,53 @@ export default function NouvelleListePage() {
     selectedTierAtPublish === "event_pack" ||
     selectedTierAtPublish === "full_pack";
 
-  const scrollToPageTop = () => {
+  const scrollToPageTop = useCallback(() => {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-  };
+  }, []);
+
+  const resetWizard = useCallback(() => {
+    setStep(1);
+    setPublishedSlug(null);
+    setPendingEmailConfirm(false);
+    setCopiedShareLink(false);
+    setSuggestions([]);
+    setSelectedGifts([]);
+    setAiEngineLabel(null);
+    setAiReasoningSummary(null);
+    setAiError(null);
+    setPublishError(null);
+    setShowUrlModal(false);
+    setUrlDraft(null);
+    setExternalUrlInput("");
+    setUrlError(null);
+    setUrlImageNotice(null);
+    setSelectedTierAtPublish("free");
+    setWaivedWithdrawal(false);
+    setThemePreset("classic");
+    setWelcomeMessage("");
+    setCoverImageUrl("");
+    setPartialFundingEnabled(false);
+    setEventDate(defaultFutureDateIso());
+    scrollToPageTop();
+  }, [scrollToPageTop]);
+
+  const hasPublishedRef = useRef(false);
+  useEffect(() => {
+    hasPublishedRef.current = Boolean(publishedSlug);
+  }, [publishedSlug]);
+
+  useEffect(() => {
+    const handleReset = () => resetWizard();
+    window.addEventListener("cadeaubot:new-list-reset", handleReset);
+    return () => {
+      window.removeEventListener("cadeaubot:new-list-reset", handleReset);
+      if (hasPublishedRef.current) {
+        resetWizard();
+      }
+    };
+  }, [resetWizard]);
 
   const goToStep = (nextStep: 1 | 2 | 3) => {
     setStep(nextStep);
@@ -206,11 +248,11 @@ export default function NouvelleListePage() {
     try {
       const excludeTitles = regenerateWithExclusions
         ? Array.from(
-            new Set([
-              ...suggestions.map((s) => s.title),
-              ...selectedGifts.map((g) => g.title),
-            ])
-          )
+          new Set([
+            ...suggestions.map((s) => s.title),
+            ...selectedGifts.map((g) => g.title),
+          ])
+        )
         : [];
 
       const res = await fetch("/api/mock-n8n", {
@@ -236,7 +278,7 @@ export default function NouvelleListePage() {
       ) {
         setAiError(
           data.error ||
-            `Limite gratuite atteinte : publiez votre liste puis activez ${PREMIUM_PASSES.radar_pack.name} (${formatEuro(PREMIUM_PASSES.radar_pack.priceEuros)}) ou ${PREMIUM_PASSES.full_pack.name} (${formatEuro(PREMIUM_PASSES.full_pack.priceEuros)}).`
+          `Limite gratuite atteinte : publiez votre liste puis activez ${PREMIUM_PASSES.radar_pack.name} (${formatEuro(PREMIUM_PASSES.radar_pack.priceEuros)}) ou ${PREMIUM_PASSES.full_pack.name} (${formatEuro(PREMIUM_PASSES.full_pack.priceEuros)}).`
         );
         return;
       }
@@ -558,7 +600,7 @@ export default function NouvelleListePage() {
         }
         setPublishError(
           checkout.error ||
-            "Votre liste est publiée, mais le paiement Stripe n'a pas pu s'ouvrir : activez votre Pass depuis le Dashboard."
+          "Votre liste est publiée, mais le paiement Stripe n'a pas pu s'ouvrir : activez votre Pass depuis le Dashboard."
         );
       }
 
@@ -594,8 +636,8 @@ export default function NouvelleListePage() {
 
   const whatsappShareHref = publicListUrl
     ? `https://wa.me/?text=${encodeURIComponent(
-        `Voici la liste de cadeaux pour ${profile.childName || "notre enfant"} (${profile.occasion}) : ${publicListUrl}`
-      )}`
+      `Voici la liste de cadeaux pour ${profile.childName || "notre enfant"} (${profile.occasion}) : ${publicListUrl}`
+    )}`
     : "#";
 
   const stepLabels = [
@@ -723,6 +765,14 @@ export default function NouvelleListePage() {
             >
               <span>Aller au Dashboard Parent</span>
             </Link>
+            <button
+              type="button"
+              onClick={resetWizard}
+              className="inline-flex items-center gap-1.5 text-ink hover:text-forest hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Créer une autre liste</span>
+            </button>
           </div>
         </section>
       ) : (
@@ -1593,10 +1643,10 @@ export default function NouvelleListePage() {
                           eventDateLabel={
                             eventDate && !Number.isNaN(Date.parse(eventDate))
                               ? new Date(eventDate).toLocaleDateString("fr-FR", {
-                                  day: "numeric",
-                                  month: "long",
-                                  year: "numeric",
-                                })
+                                day: "numeric",
+                                month: "long",
+                                year: "numeric",
+                              })
                               : undefined
                           }
                           themePreset={themePreset}
@@ -1770,9 +1820,9 @@ export default function NouvelleListePage() {
                   ? "Publication en cours..."
                   : isPaidPassSelected
                     ? `Activer le Pass & publier (${formatEuro(
-                        PREMIUM_PASSES[selectedTierAtPublish as PaidPremiumTier]
-                          .priceEuros
-                      )})`
+                      PREMIUM_PASSES[selectedTierAtPublish as PaidPremiumTier]
+                        .priceEuros
+                    )})`
                     : "Publier la liste gratuitement"}
               </button>
             </form>

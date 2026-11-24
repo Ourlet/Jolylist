@@ -169,6 +169,10 @@ export function Navbar() {
 
             <Link
               href="/dashboard/nouvelle-liste"
+              onClick={() => {
+                setMobileOpen(false);
+                window.dispatchEvent(new Event("cadeaubot:new-list-reset"));
+              }}
               className="whitespace-nowrap rounded-sm bg-terracotta px-2.5 py-1.5 text-xs font-semibold text-white transition-opacity duration-state-change hover:opacity-90 sm:px-5 sm:py-2.5 sm:text-sm"
             >
               Composer une liste

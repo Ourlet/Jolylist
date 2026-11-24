@@ -215,6 +215,9 @@ export default function DashboardPage() {
 
           <Link
             href="/dashboard/nouvelle-liste"
+            onClick={() =>
+              window.dispatchEvent(new Event("cadeaubot:new-list-reset"))
+            }
             className="inline-flex items-center gap-2 rounded-sm bg-forest px-6 py-3 text-sm font-semibold text-white transition-opacity duration-state-change hover:opacity-95"
           >
             <Plus className="h-4 w-4" />
@@ -431,6 +434,9 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <Link
                 href="/dashboard/nouvelle-liste"
+                onClick={() =>
+                  window.dispatchEvent(new Event("cadeaubot:new-list-reset"))
+                }
                 className="inline-flex items-center gap-2 rounded-sm bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95"
               >
                 <Plus className="h-4 w-4" />
