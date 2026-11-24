@@ -409,6 +409,310 @@ Dashboard : ${dashboardUrl}`;
   });
 }
 
+export interface DirectPaymentEmailInstructions {
+  bankTransfer?: {
+    beneficiary: string;
+    ibanFormatted: string;
+    bic: string | null;
+  } | null;
+  twintPhone?: string | null;
+  weroContact?: string | null;
+  externalPot?: {
+    url: string;
+    label: string;
+  } | null;
+  shippingAddress?: {
+    fullName: string;
+    street: string;
+    postalCode: string;
+    city: string;
+    country: string;
+    phone: string;
+  } | null;
+}
+
+export async function notifyParentParticipationReceived(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    listId: string;
+    listTitle: string;
+    parentId: string | null;
+    primaryParticipationId: string;
+    primaryGiftId: string;
+    guestName: string;
+    guestEmail?: string | null;
+    guestMessage?: string | null;
+    participationType: "full_reservation" | "partial_pledge";
+    totalAmountEuros: number;
+    paymentMethod:
+      | "direct_purchase"
+      | "bank_transfer"
+      | "twint_wero"
+      | "external_pot";
+    paymentReference: string;
+    allocations: Array<{
+      giftId: string;
+      giftTitle: string;
+      allocatedEuros: number;
+    }>;
+    idempotencyKey?: string;
+  }
+): Promise<void> {
+  if (!params.parentId) return;
+  const parent = await resolveParentContact(supabaseAdmin, params.parentId);
+  if (!parent.email) return;
+
+  const baseUrl = getAppBaseUrl();
+  const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
+    params.listId
+  )}&gift=${encodeURIComponent(params.primaryGiftId)}`;
+
+  const cleanGuest = sanitizePromptText(params.guestName, 80) || "Un proche";
+  const cleanGuestEmail = params.guestEmail?.trim() || null;
+  const cleanMessage = sanitizePromptText(params.guestMessage, 500);
+  const methodLabels: Record<typeof params.paymentMethod, string> = {
+    direct_purchase: "Achat direct chez le marchand",
+    bank_transfer: "Virement bancaire direct (IBAN / QR SEPA)",
+    twint_wero: "Paiement mobile direct (Twint / Wero)",
+    external_pot: "Lien cagnotte externe des parents",
+  };
+  const methodLabel = methodLabels[params.paymentMethod];
+  const isFull = params.participationType === "full_reservation";
+  const primaryTitle = params.allocations[0]?.giftTitle || "Cadeau";
+
+  const subject = isFull
+    ? `Cadeau réservé : ${primaryTitle} (par ${cleanGuest})`
+    : `Nouvelle participation (${formatEur(params.totalAmountEuros)}) sur « ${params.listTitle} »`;
+
+  const allocationsHtml = params.allocations
+    .map(
+      (a) =>
+        `<li><strong>${escapeHtml(a.giftTitle)}</strong> — ${escapeHtml(formatEur(a.allocatedEuros))}</li>`
+    )
+    .join("");
+
+  const allocationsText = params.allocations
+    .map((a) => `- ${a.giftTitle} : ${formatEur(a.allocatedEuros)}`)
+    .join("\n");
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+    <p style="margin:0 0 14px 0;">
+      <strong>${escapeHtml(cleanGuest)}</strong>${cleanGuestEmail ? ` (${escapeHtml(cleanGuestEmail)})` : ""} vient d&apos;enregistrer
+      ${
+        isFull
+          ? `la réservation complète du cadeau <strong>« ${escapeHtml(primaryTitle)} »</strong>`
+          : `une promesse de participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`
+      } sur votre liste <em>${escapeHtml(params.listTitle)}</em>.
+    </p>
+    <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:12px;color:#1F4D36;font-weight:700;text-transform:uppercase;">
+        Référence : ${escapeHtml(params.paymentReference)}
+      </div>
+      <div style="font-size:13px;color:#1C241E;margin-top:6px;">
+        Moyen choisi : <strong>${escapeHtml(methodLabel)}</strong>
+      </div>
+      <ul style="margin:8px 0 0 18px;padding:0;font-size:13px;color:#1C241E;">
+        ${allocationsHtml}
+      </ul>
+      ${
+        cleanMessage
+          ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #CFE3D7;font-size:13px;color:#273129;">« ${escapeHtml(cleanMessage)} »</div>`
+          : ""
+      }
+    </div>
+    <p style="margin:0 0 14px 0;font-size:12px;color:#525C54;">
+      ${
+        isFull
+          ? "Le cadeau est désormais bloqué pour les autres invités afin d'éviter tout doublon."
+          : "Pensez à confirmer la réception du règlement sur votre Dashboard une fois reçu sur votre compte."
+      }
+    </p>
+    <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+      Gérer sur mon Dashboard →
+    </a>
+  `;
+
+  const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+${cleanGuest}${cleanGuestEmail ? ` (${cleanGuestEmail})` : ""} a enregistré ${
+    isFull
+      ? `la réservation de "${primaryTitle}"`
+      : `une participation de ${formatEur(params.totalAmountEuros)}`
+  } sur votre liste "${params.listTitle}".
+Référence : ${params.paymentReference}
+Moyen : ${methodLabel}
+Répartition :
+${allocationsText}${cleanMessage ? `\nMot privé : "${cleanMessage}"` : ""}
+Dashboard : ${dashboardUrl}`;
+
+  await dispatchAndAuditEmail(supabaseAdmin, {
+    idempotencyKey:
+      params.idempotencyKey ??
+      `parent_participation:${params.primaryParticipationId}`,
+    eventType: "parent_gift_reserved",
+    recipientRole: "parent",
+    recipientEmail: parent.email,
+    subject,
+    html: wrapEmailLayout(
+      isFull ? "Cadeau réservé sans doublon" : "Nouvelle participation directe",
+      "Participation invité",
+      bodyHtml
+    ),
+    text,
+    listId: params.listId,
+    giftId: params.primaryGiftId,
+    metadata: {
+      participation_id: params.primaryParticipationId,
+      participation_type: params.participationType,
+      payment_method: params.paymentMethod,
+      payment_reference: params.paymentReference,
+      amount_euros: params.totalAmountEuros,
+      guest_name: cleanGuest,
+    },
+  });
+}
+
+export async function notifyGuestParticipationRecap(params: {
+  toEmail: string;
+  listSlug: string;
+  listTitle: string;
+  childName: string;
+  participationId: string;
+  cancelToken: string;
+  paymentReference: string;
+  participationType: "full_reservation" | "partial_pledge";
+  totalAmountEuros: number;
+  paymentMethod:
+    | "direct_purchase"
+    | "bank_transfer"
+    | "twint_wero"
+    | "external_pot";
+  allocations: Array<{ giftTitle: string; allocatedEuros: number }>;
+  instructions: DirectPaymentEmailInstructions;
+}): Promise<void> {
+  const baseUrl = getAppBaseUrl();
+  const manageUrl = `${baseUrl}/liste/${encodeURIComponent(
+    params.listSlug
+  )}?participation=${encodeURIComponent(
+    params.participationId
+  )}&cancelToken=${encodeURIComponent(params.cancelToken)}`;
+
+  const isFull = params.participationType === "full_reservation";
+  const allocationsHtml = params.allocations
+    .map(
+      (a) =>
+        `<li><strong>${escapeHtml(a.giftTitle)}</strong> (${escapeHtml(formatEur(a.allocatedEuros))})</li>`
+    )
+    .join("");
+
+  const instructionBlocks: string[] = [];
+  const textBlocks: string[] = [];
+
+  if (params.instructions.bankTransfer) {
+    const bt = params.instructions.bankTransfer;
+    instructionBlocks.push(`
+      <div style="margin-top:10px;">
+        <strong>Virement bancaire direct :</strong><br/>
+        Bénéficiaire : ${escapeHtml(bt.beneficiary)}<br/>
+        IBAN : <code>${escapeHtml(bt.ibanFormatted)}</code>
+        ${bt.bic ? `<br/>BIC : <code>${escapeHtml(bt.bic)}</code>` : ""}
+        <br/>Référence à indiquer : <strong>${escapeHtml(params.paymentReference)}</strong>
+      </div>
+    `);
+    textBlocks.push(
+      `Virement direct :\n- Bénéficiaire : ${bt.beneficiary}\n- IBAN : ${bt.ibanFormatted}${bt.bic ? `\n- BIC : ${bt.bic}` : ""}\n- Référence : ${params.paymentReference}`
+    );
+  }
+
+  if (params.instructions.twintPhone) {
+    instructionBlocks.push(
+      `<div style="margin-top:10px;"><strong>Twint :</strong> ${escapeHtml(params.instructions.twintPhone)} (réf. ${escapeHtml(params.paymentReference)})</div>`
+    );
+    textBlocks.push(
+      `Twint : ${params.instructions.twintPhone} (réf. ${params.paymentReference})`
+    );
+  }
+
+  if (params.instructions.weroContact) {
+    instructionBlocks.push(
+      `<div style="margin-top:10px;"><strong>Wero :</strong> ${escapeHtml(params.instructions.weroContact)} (réf. ${escapeHtml(params.paymentReference)})</div>`
+    );
+    textBlocks.push(
+      `Wero : ${params.instructions.weroContact} (réf. ${params.paymentReference})`
+    );
+  }
+
+  if (params.instructions.externalPot) {
+    instructionBlocks.push(
+      `<div style="margin-top:10px;"><strong>${escapeHtml(params.instructions.externalPot.label)} :</strong> <a href="${escapeHtml(params.instructions.externalPot.url)}">${escapeHtml(params.instructions.externalPot.url)}</a></div>`
+    );
+    textBlocks.push(
+      `${params.instructions.externalPot.label} : ${params.instructions.externalPot.url}`
+    );
+  }
+
+  if (params.instructions.shippingAddress) {
+    const addr = params.instructions.shippingAddress;
+    const addrLines = [
+      addr.fullName,
+      addr.street,
+      `${addr.postalCode} ${addr.city}`.trim(),
+      addr.country,
+      addr.phone ? `Tél : ${addr.phone}` : "",
+    ]
+      .filter(Boolean)
+      .map((l) => escapeHtml(l))
+      .join("<br/>");
+    instructionBlocks.push(
+      `<div style="margin-top:10px;"><strong>Adresse de livraison des parents :</strong><br/>${addrLines}</div>`
+    );
+    textBlocks.push(
+      `Adresse de livraison : ${[addr.fullName, addr.street, `${addr.postalCode} ${addr.city}`.trim(), addr.country].filter(Boolean).join(", ")}`
+    );
+  }
+
+  const subject = isFull
+    ? `Récapitulatif de votre réservation — ${params.listTitle}`
+    : `Récapitulatif de votre participation (${formatEur(params.totalAmountEuros)}) — ${params.listTitle}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Merci pour ${escapeHtml(params.childName || "cette fête")} !</p>
+    <p style="margin:0 0 14px 0;">
+      Votre ${isFull ? "réservation" : `promesse de participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`} sur la liste
+      <em>${escapeHtml(params.listTitle)}</em> est bien enregistrée (référence <strong>${escapeHtml(params.paymentReference)}</strong>).
+    </p>
+    <div style="background:#FAF8F5;border:1px solid #EAE4DC;border-radius:12px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#1F4D36;">Détails</div>
+      <ul style="margin:8px 0 0 18px;padding:0;font-size:13px;">
+        ${allocationsHtml}
+      </ul>
+      ${instructionBlocks.join("")}
+    </div>
+    <p style="margin:0 0 14px 0;font-size:12px;color:#525C54;">
+      Besoin de modifier ou d&apos;annuler votre engagement ? Utilisez votre lien personnel ci-dessous :
+    </p>
+    <a href="${escapeHtml(manageUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+      Gérer ou annuler ma participation →
+    </a>
+  `;
+
+  const text = `Votre participation sur "${params.listTitle}" est enregistrée (réf. ${params.paymentReference}).
+Montant : ${formatEur(params.totalAmountEuros)}
+${textBlocks.join("\n")}
+Gérer ou annuler : ${manageUrl}`;
+
+  await sendEmailViaConfiguredProvider({
+    to: params.toEmail,
+    subject,
+    html: wrapEmailLayout(
+      isFull ? "Réservation confirmée" : "Participation enregistrée",
+      "Récapitulatif invité",
+      bodyHtml
+    ),
+    text,
+  });
+}
+
 export async function notifyParentPassActivated(
   supabaseAdmin: SupabaseClient,
   params: {
@@ -417,6 +721,7 @@ export async function notifyParentPassActivated(
     parentId: string | null;
     amountEuros: number;
     giftsCount?: number;
+    tierName?: string;
     idempotencyKey?: string;
   }
 ): Promise<void> {
@@ -428,21 +733,21 @@ export async function notifyParentPassActivated(
   const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
     params.listId
   )}`;
-  const subject = `Pass Liste Magique activé : ${params.listTitle} ✓`;
+  const passTitle = params.tierName?.trim() || "Pass Premium";
+  const subject = `${passTitle} activé : ${params.listTitle} ✓`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
     <p style="margin:0 0 14px 0;">
-      Votre <strong>Pass Liste Magique</strong> (${escapeHtml(formatEur(params.amountEuros))} TTC, paiement unique) est désormais actif sur la liste
+      Votre <strong>${escapeHtml(passTitle)}</strong> (${escapeHtml(formatEur(params.amountEuros))} TTC, paiement unique) est désormais actif sur la liste
       <em>${escapeHtml(params.listTitle)}</em>.
     </p>
     <div style="background:#FAF8F5;border:1px solid #EAE4DC;border-radius:12px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:13px;font-weight:700;color:#1F4D36;">Fonctionnalités débloquées</div>
       <ul style="margin:8px 0 0 18px;padding:0;font-size:13px;color:#273129;">
-        <li>Générations d'idées IA étendues avec recherche sur-mesure</li>
-        <li>Comparateur multi-marchands lancé sur vos cadeaux disponibles${typeof params.giftsCount === "number" ? ` (${params.giftsCount} article(s))` : ""}</li>
-        <li>Veille prix quotidienne à 06h00 avec alertes baisse de prix (&ge; 10 %) et rupture</li>
-        <li>Lien cagnotte externe personnel configurable sur votre liste</li>
+        <li>Options personnalisées activées sur votre liste (${typeof params.giftsCount === "number" ? `${params.giftsCount} cadeau(x) ouvert(s)` : "accès immédiat"})</li>
+        <li>Comparateur multi-marchands &amp; veille prix (selon votre formule Radar Prix)</li>
+        <li>Invitations IA, thèmes, QR code &amp; RSVP allergies (selon votre formule Pack Fête)</li>
       </ul>
     </div>
     <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#C65D3B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
@@ -451,19 +756,18 @@ export async function notifyParentPassActivated(
   `;
 
   const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
-Votre Pass Liste Magique (${formatEur(params.amountEuros)} TTC) est actif pour la liste "${params.listTitle}".
-Le comparateur multi-marchands et la veille prix quotidienne 06h sont activés.
+Votre ${passTitle} (${formatEur(params.amountEuros)} TTC) est actif pour la liste "${params.listTitle}".
 Dashboard : ${dashboardUrl}`;
 
   await dispatchAndAuditEmail(supabaseAdmin, {
     idempotencyKey:
-      params.idempotencyKey ?? `parent_pass_activated:${params.listId}`,
+      params.idempotencyKey ?? `parent_pass_activated:${params.listId}:${passTitle}`,
     eventType: "parent_pass_activated",
     recipientRole: "parent",
     recipientEmail: parent.email,
     subject,
     html: wrapEmailLayout(
-      "Pass Liste Magique activé",
+      `${passTitle} activé`,
       "Confirmation de service",
       bodyHtml
     ),
@@ -473,6 +777,7 @@ Dashboard : ${dashboardUrl}`;
     metadata: {
       amount_euros: params.amountEuros,
       gifts_count: params.giftsCount ?? null,
+      tier_name: passTitle,
     },
   });
 }

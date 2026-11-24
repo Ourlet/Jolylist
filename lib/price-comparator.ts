@@ -289,7 +289,8 @@ export async function compareGiftPricesWithCache(
 }
 
 /**
- * Lance la comparaison multi-marchands (avec cache 24h) sur tous les cadeaux `available` d'une liste.
+ * Lance la comparaison multi-marchands (avec cache 24h) sur tous les cadeaux
+ * ouverts (`available` ou `funding`) d'une liste.
  */
 export async function compareAvailableListGifts(
   supabaseAdmin: SupabaseClient,
@@ -300,7 +301,7 @@ export async function compareAvailableListGifts(
     .from("gifts")
     .select("id, title, merchant, price_cents, external_url")
     .eq("list_id", listId)
-    .eq("status", "available")
+    .in("status", ["available", "funding"])
     .order("position", { ascending: true });
 
   const rows = gifts ?? [];

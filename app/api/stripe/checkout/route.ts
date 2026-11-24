@@ -1,49 +1,35 @@
-import { createClient } from "@supabase/supabase-js";
-import {
-  isValidCoverImageUrl,
-  isValidListThemePreset,
-} from "@/lib/list-themes";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import {
-  isValidGuestTipCents,
-  LIST_PASS_PRICE_CENTS,
-} from "@/lib/pricing";
+  isPaidPremiumTier,
+  normalizePremiumTier,
+  PREMIUM_PASS_PRICES_CENTS,
+  PREMIUM_PASSES,
+  resolveUpgradedTier,
+} from "@/lib/payment-direct";
 import {
   checkRateLimit,
   getClientIp,
   isUuid,
   sanitizePromptText,
 } from "@/lib/security";
-import {
-  getStripeClient,
-  getSupabaseAdminClient,
-  resolvePublicOrigin,
-} from "@/lib/stripe";
+import { getStripeClient, resolvePublicOrigin } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
-interface CheckoutRequestBody {
-  checkoutType?: "list_pass" | "guest_tip" | string;
+interface PremiumCheckoutBody {
   listId?: string;
-  listSlug?: string;
-  giftId?: string | null;
-  amountCents?: number;
-  amountEuros?: number;
+  tier?: string;
   waivedWithdrawalRight?: boolean;
-  customization?: {
-    themePreset?: string;
-    welcomeMessage?: string | null;
-    coverImageUrl?: string | null;
-  };
 }
 
 const CHECKOUT_RATE_LIMIT = 15;
 const CHECKOUT_WINDOW_MS = 5 * 60_000;
 
 /**
- * POST /api/stripe/checkout (V2)
- * Uniquement dédié aux services numériques propres CadeauBot :
- * 1. `list_pass` (6,90 € TTC paiement unique par liste, JWT Parent + renoncement rétractation)
- * 2. `guest_tip` (pourboire facultatif invité 1 € à 50 €)
+ * POST /api/stripe/checkout
+ * Exclusivement réservé à l'achat par le Parent d'un Pass Premium pour sa liste :
+ * - `radar_pack` (4,90 € TTC)
+ * - `event_pack` (7,90 € TTC)
+ * - `full_pack`  (9,90 € TTC)
  */
 export async function POST(request: Request) {
   try {
@@ -54,7 +40,10 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        {
+          ok: false,
+          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+        },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -62,15 +51,39 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await readJsonUtf8<CheckoutRequestBody>(request);
-    const checkoutType = (body.checkoutType ?? "").trim();
+    const auth = await requireAuthenticatedParent(request);
+    if (!auth.ok) return auth.response;
 
-    if (checkoutType !== "list_pass" && checkoutType !== "guest_tip") {
+    const body = await readJsonUtf8<PremiumCheckoutBody>(request);
+    const listId = (body.listId ?? "").trim();
+    const rawTier = (body.tier ?? "").trim();
+
+    if (!isUuid(listId)) {
+      return jsonUtf8(
+        { ok: false, error: "Identifiant de liste invalide." },
+        400
+      );
+    }
+
+    if (!isPaidPremiumTier(rawTier)) {
       return jsonUtf8(
         {
           ok: false,
           error:
-            "Type de paiement invalide (list_pass ou guest_tip attendu).",
+            "Formule Pass invalide (radar_pack, event_pack ou full_pack attendu).",
+        },
+        400
+      );
+    }
+    const tier = rawTier;
+
+    if (body.waivedWithdrawalRight === false) {
+      return jsonUtf8(
+        {
+          ok: false,
+          code: "WITHDRAWAL_WAIVER_REQUIRED",
+          error:
+            "Vous devez accepter l'activation immédiate et le renoncement au droit de rétractation (Art. L221-28 13°) avant de régler le Pass.",
         },
         400
       );
@@ -89,268 +102,84 @@ export async function POST(request: Request) {
       );
     }
 
-    const origin = resolvePublicOrigin(request);
-
-    // ------------------------------------------------------------------------
-    // Mode 1 : Pass Liste Magique (6,90 € TTC) — Parent authentifié requis
-    // ------------------------------------------------------------------------
-    if (checkoutType === "list_pass") {
-      const auth = await requireAuthenticatedParent(request);
-      if (!auth.ok) return auth.response;
-
-      const listId = (body.listId ?? "").trim();
-      if (!isUuid(listId)) {
-        return jsonUtf8(
-          { ok: false, error: "Identifiant de liste invalide." },
-          400
-        );
-      }
-
-      if (body.waivedWithdrawalRight !== true) {
-        return jsonUtf8(
-          {
-            ok: false,
-            code: "WITHDRAWAL_WAIVER_REQUIRED",
-            error:
-              "Vous devez accepter l'activation immédiate et le renoncement au droit de rétractation (Art. L221-28 13°) avant de régler le Pass.",
-          },
-          400
-        );
-      }
-
-      const { data: listRow, error: listErr } = await auth.supabaseAdmin
-        .from("lists")
-        .select("id, parent_id, title, slug, is_premium")
-        .eq("id", listId)
-        .eq("parent_id", auth.userId)
-        .maybeSingle();
-
-      if (listErr || !listRow) {
-        return jsonUtf8(
-          { ok: false, error: "Liste introuvable ou accès refusé." },
-          404
-        );
-      }
-
-      if (listRow.is_premium) {
-        return jsonUtf8(
-          {
-            ok: false,
-            code: "ALREADY_PREMIUM",
-            error: "Le Pass Liste Magique est déjà actif sur cette liste.",
-          },
-          409
-        );
-      }
-
-      const listTitle =
-        sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
-      const customTheme = isValidListThemePreset(body.customization?.themePreset)
-        ? body.customization.themePreset
-        : null;
-      const customWelcome = sanitizePromptText(
-        body.customization?.welcomeMessage,
-        400
-      );
-      const rawCustomCover = body.customization?.coverImageUrl?.trim() ?? "";
-      const customCover =
-        rawCustomCover && isValidCoverImageUrl(rawCustomCover)
-          ? rawCustomCover
-          : null;
-
-      const metadata: Record<string, string> = {
-        checkoutType: "list_pass",
-        listId: String(listRow.id),
-        parentId: auth.userId,
-        waivedWithdrawalRight: "true",
-        source: "cadeaubot_v2",
-        ...(customTheme && customTheme !== "classic"
-          ? { themePreset: customTheme }
-          : {}),
-        ...(customWelcome ? { welcomeMessage: customWelcome } : {}),
-        ...(customCover ? { coverImageUrl: customCover } : {}),
-      };
-
-      const session = await stripe.checkout.sessions.create({
-        mode: "payment",
-        client_reference_id: String(listRow.id),
-        ...(auth.userEmail ? { customer_email: auth.userEmail } : {}),
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: "eur",
-              unit_amount: LIST_PASS_PRICE_CENTS,
-              product_data: {
-                name: "Pass Liste Magique — CadeauBot",
-                description:
-                  `Liste « ${listTitle} » : IA illimitée, comparateur multi-marchands complet, veille prix 06h et cagnotte externe.`.slice(
-                    0,
-                    220
-                  ),
-              },
-            },
-          },
-        ],
-        metadata,
-        payment_intent_data: {
-          description: `CadeauBot Pass Liste Magique | ${listTitle}`.slice(
-            0,
-            300
-          ),
-          metadata,
-        },
-        success_url: `${origin}/dashboard?pass=success&list=${encodeURIComponent(
-          String(listRow.id)
-        )}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/dashboard?pass=cancelled&list=${encodeURIComponent(
-          String(listRow.id)
-        )}`,
-      });
-
-      if (!session.url) {
-        return jsonUtf8(
-          { ok: false, error: "URL de paiement Stripe indisponible." },
-          502
-        );
-      }
-
-      return jsonUtf8({
-        ok: true,
-        checkoutType: "list_pass",
-        sessionId: session.id,
-        checkoutUrl: session.url,
-      });
-    }
-
-    // ------------------------------------------------------------------------
-    // Mode 2 : Pourboire facultatif Invité (1 € à 50 €)
-    // ------------------------------------------------------------------------
-    const rawAmountCents =
-      typeof body.amountCents === "number" && Number.isFinite(body.amountCents)
-        ? Math.round(body.amountCents)
-        : Math.round(Number(body.amountEuros ?? 0) * 100);
-
-    if (!isValidGuestTipCents(rawAmountCents)) {
-      return jsonUtf8(
-        {
-          ok: false,
-          error: "Montant de soutien invalide (entre 1,00 € et 50,00 €).",
-        },
-        400
-      );
-    }
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-    if (
-      !supabaseUrl ||
-      !supabaseAnonKey ||
-      supabaseUrl.includes("votre-projet") ||
-      supabaseAnonKey.includes("votre-cle")
-    ) {
-      return jsonUtf8(
-        { ok: false, error: "Supabase n'est pas configuré." },
-        503
-      );
-    }
-
-    const supabaseAdmin = getSupabaseAdminClient();
-    const supabase = supabaseAdmin ?? createClient(supabaseUrl, supabaseAnonKey);
-
-    const listIdInput = (body.listId ?? "").trim();
-    const listSlugInput = (body.listSlug ?? "").trim().slice(0, 100);
-
-    if (!isUuid(listIdInput) && !listSlugInput) {
-      return jsonUtf8(
-        { ok: false, error: "Identifiant ou slug de liste requis." },
-        400
-      );
-    }
-
-    let listQuery = supabase
+    const { data: listRow, error: listErr } = await auth.supabaseAdmin
       .from("lists")
-      .select("id, slug, title, status")
-      .eq("status", "active");
-
-    listQuery = isUuid(listIdInput)
-      ? listQuery.eq("id", listIdInput)
-      : listQuery.eq("slug", listSlugInput);
-
-    const { data: listRow, error: listErr } = await listQuery.maybeSingle();
+      .select("id, parent_id, title, is_premium, premium_tier")
+      .eq("id", listId)
+      .eq("parent_id", auth.userId)
+      .maybeSingle();
 
     if (listErr || !listRow) {
       return jsonUtf8(
-        { ok: false, error: "Liste introuvable ou inactive." },
+        { ok: false, error: "Liste introuvable ou accès refusé." },
         404
       );
     }
 
-    const giftIdInput = body.giftId?.trim() || "";
-    let validGiftId: string | null = null;
-    if (giftIdInput) {
-      if (!isUuid(giftIdInput)) {
-        return jsonUtf8(
-          { ok: false, error: "Identifiant de cadeau invalide." },
-          400
-        );
-      }
-      const { data: giftRow } = await supabase
-        .from("gifts")
-        .select("id")
-        .eq("id", giftIdInput)
-        .eq("list_id", listRow.id)
-        .maybeSingle();
-      if (!giftRow) {
-        return jsonUtf8(
-          { ok: false, error: "Cadeau introuvable sur cette liste." },
-          404
-        );
-      }
-      validGiftId = String(giftRow.id);
+    const currentTier = normalizePremiumTier(
+      listRow.premium_tier,
+      Boolean(listRow.is_premium)
+    );
+    const targetAfterUpgrade = resolveUpgradedTier(currentTier, tier);
+
+    if (currentTier === "full_pack" || currentTier === tier || targetAfterUpgrade === currentTier) {
+      return jsonUtf8(
+        {
+          ok: false,
+          code: "ALREADY_PREMIUM",
+          error: "Cette formule est déjà active sur votre liste.",
+        },
+        409
+      );
     }
 
+    const passDef = PREMIUM_PASSES[tier];
+    const unitAmount = PREMIUM_PASS_PRICES_CENTS[tier];
     const listTitle =
       sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
-    const metadata: Record<string, string> = {
-      checkoutType: "guest_tip",
-      listId: String(listRow.id),
-      ...(validGiftId ? { giftId: validGiftId } : {}),
-      source: "cadeaubot_v2",
-    };
+    const origin = resolvePublicOrigin(request);
 
-    const encodedSlug = encodeURIComponent(String(listRow.slug));
-    const giftParam = validGiftId
-      ? `&gift=${encodeURIComponent(validGiftId)}`
-      : "";
+    const metadata: Record<string, string> = {
+      type: "list_premium_pass",
+      list_id: String(listRow.id),
+      parent_id: auth.userId,
+      tier,
+      waived_withdrawal_right: "true",
+    };
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       client_reference_id: String(listRow.id),
+      ...(auth.userEmail ? { customer_email: auth.userEmail } : {}),
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency: "eur",
-            unit_amount: rawAmountCents,
+            unit_amount: unitAmount,
             product_data: {
-              name: "Soutien CadeauBot",
-              description:
-                `Contribution facultative de soutien au comparateur CadeauBot (${listTitle})`.slice(
-                  0,
-                  200
-                ),
+              name: `${passDef.name} — CadeauBot`,
+              description: `Liste « ${listTitle} » : ${passDef.description}`.slice(
+                0,
+                220
+              ),
             },
           },
         },
       ],
       metadata,
       payment_intent_data: {
-        description: `Soutien CadeauBot | ${listTitle}`.slice(0, 300),
+        description: `CadeauBot ${passDef.name} | ${listTitle}`.slice(0, 300),
         metadata,
       },
-      success_url: `${origin}/liste/${encodedSlug}?tip=success${giftParam}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/liste/${encodedSlug}?tip=cancelled${giftParam}`,
+      success_url: `${origin}/dashboard?list=${encodeURIComponent(
+        String(listRow.id)
+      )}&upgrade=success&tier=${encodeURIComponent(
+        tier
+      )}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/dashboard?list=${encodeURIComponent(
+        String(listRow.id)
+      )}&upgrade=cancelled`,
     });
 
     if (!session.url) {
@@ -362,7 +191,7 @@ export async function POST(request: Request) {
 
     return jsonUtf8({
       ok: true,
-      checkoutType: "guest_tip",
+      tier,
       sessionId: session.id,
       checkoutUrl: session.url,
     });

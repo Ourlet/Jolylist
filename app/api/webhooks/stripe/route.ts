@@ -1,11 +1,13 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import {
-  isValidCoverImageUrl,
-  isValidListThemePreset,
-} from "@/lib/list-themes";
 import { notifyParentPassActivated } from "@/lib/notifications";
+import {
+  hasRadarAccess,
+  isPaidPremiumTier,
+  PREMIUM_PASSES,
+  resolveUpgradedTier,
+} from "@/lib/payment-direct";
 import { compareAvailableListGifts } from "@/lib/price-comparator";
 import { isUuid, sanitizePromptText } from "@/lib/security";
 import { getStripeClient, getSupabaseAdminClient } from "@/lib/stripe";
@@ -116,17 +118,10 @@ async function handleChargeSettlement(
   return { updated: !error };
 }
 
-async function handleRefundEvent(
+async function revokePremiumForPaymentIntent(
   supabaseAdmin: SupabaseClient,
-  charge: Stripe.Charge
+  piId: string
 ): Promise<boolean> {
-  const piId =
-    typeof charge.payment_intent === "string"
-      ? charge.payment_intent
-      : charge.payment_intent?.id ?? null;
-
-  if (!piId) return false;
-
   const { data: salesRows } = await supabaseAdmin
     .from("digital_sales")
     .select("id, sale_type, list_id")
@@ -149,7 +144,11 @@ async function handleRefundEvent(
   if (listIdsToRevoke.length > 0) {
     await supabaseAdmin
       .from("lists")
-      .update({ is_premium: false, updated_at: nowIso })
+      .update({
+        premium_tier: "free",
+        is_premium: false,
+        updated_at: nowIso,
+      })
       .in("id", listIdsToRevoke);
   }
 
@@ -168,8 +167,6 @@ async function handleDisputeEvent(
 
   if (!piId) return;
 
-  const nowIso = new Date().toISOString();
-
   if (eventType === "charge.dispute.created") {
     await supabaseAdmin
       .from("digital_sales")
@@ -178,8 +175,7 @@ async function handleDisputeEvent(
     return;
   }
 
-  const won = dispute.status === "won";
-  if (won) {
+  if (dispute.status === "won") {
     await supabaseAdmin
       .from("digital_sales")
       .update({ status: "paid" })
@@ -187,32 +183,13 @@ async function handleDisputeEvent(
     return;
   }
 
-  const { data: salesRows } = await supabaseAdmin
-    .from("digital_sales")
-    .select("sale_type, list_id")
-    .eq("stripe_payment_intent_id", piId);
-
-  await supabaseAdmin
-    .from("digital_sales")
-    .update({ status: "refunded", refunded_at: nowIso })
-    .eq("stripe_payment_intent_id", piId);
-
-  const listIdsToRevoke = (salesRows ?? [])
-    .filter((row) => row.sale_type === "list_pass" && row.list_id)
-    .map((row) => String(row.list_id));
-
-  if (listIdsToRevoke.length > 0) {
-    await supabaseAdmin
-      .from("lists")
-      .update({ is_premium: false, updated_at: nowIso })
-      .in("id", listIdsToRevoke);
-  }
+  await revokePremiumForPaymentIntent(supabaseAdmin, piId);
 }
 
 /**
- * POST /api/webhooks/stripe (V2)
- * Gère exclusivement les ventes numériques CadeauBot (`list_pass` et `guest_tip`),
- * leurs frais Stripe, remboursements et litiges.
+ * POST /api/webhooks/stripe
+ * Gère exclusivement l'activation des Pass Premium Parent (`list_premium_pass`),
+ * la traçabilité de leurs frais Stripe, remboursements et litiges.
  */
 export async function POST(request: Request) {
   const stripe = getStripeClient();
@@ -267,10 +244,14 @@ export async function POST(request: Request) {
   }
 
   if (event.type === "charge.refunded") {
-    const processed = await handleRefundEvent(
-      supabaseAdmin,
-      event.data.object as Stripe.Charge
-    );
+    const charge = event.data.object as Stripe.Charge;
+    const piId =
+      typeof charge.payment_intent === "string"
+        ? charge.payment_intent
+        : charge.payment_intent?.id ?? null;
+    const processed = piId
+      ? await revokePremiumForPaymentIntent(supabaseAdmin, piId)
+      : false;
     return Response.json({
       received: true,
       event: "charge.refunded",
@@ -303,146 +284,95 @@ export async function POST(request: Request) {
   }
 
   const meta = session.metadata ?? {};
-  const checkoutType = (meta.checkoutType ?? meta.checkout_type ?? "").trim();
+  const metaType = (meta.type ?? "").trim();
 
-  if (checkoutType !== "list_pass" && checkoutType !== "guest_tip") {
+  if (metaType !== "list_premium_pass") {
     return Response.json({
       received: true,
       ignored: "unsupported_checkout_type",
     });
   }
 
-  const settlement = await extractSettlementFromSession(stripe, session);
+  const listId = (meta.list_id ?? "").trim();
+  const parentId = (meta.parent_id ?? "").trim();
+  const purchasedTierRaw = (meta.tier ?? "").trim();
+  const waivedWithdrawal = meta.waived_withdrawal_right === "true";
+
+  if (!isUuid(listId) || !isUuid(parentId) || !isPaidPremiumTier(purchasedTierRaw)) {
+    return Response.json({
+      received: true,
+      skipped: "invalid_premium_pass_metadata",
+    });
+  }
+  const purchasedTier = purchasedTierRaw;
+
   const amountCents =
     typeof session.amount_total === "number" && session.amount_total > 0
       ? session.amount_total
-      : Number.parseInt(meta.amountCents ?? meta.amount_cents ?? "0", 10);
+      : PREMIUM_PASSES[purchasedTier].priceCents;
 
-  // --------------------------------------------------------------------------
-  // Cas 1 : Pass Liste Magique (6,90 € TTC)
-  // --------------------------------------------------------------------------
-  if (checkoutType === "list_pass") {
-    const listId = (meta.listId ?? meta.list_id ?? "").trim();
-    const parentId = (meta.parentId ?? meta.parent_id ?? "").trim();
-    const waivedWithdrawal =
-      (meta.waivedWithdrawalRight ?? meta.waived_withdrawal_right) === "true";
+  const settlement = await extractSettlementFromSession(stripe, session);
 
-    if (!isUuid(listId) || !isUuid(parentId) || amountCents <= 0) {
-      return Response.json({
-        received: true,
-        skipped: "invalid_list_pass_metadata",
-      });
-    }
+  // Vérifier l'idempotence via digital_sales (`stripe_session_id`)
+  const { data: existingSale } = await supabaseAdmin
+    .from("digital_sales")
+    .select("id")
+    .eq("stripe_session_id", session.id)
+    .maybeSingle();
 
-    const { data: rpcRaw, error: rpcErr } = await supabaseAdmin.rpc(
-      "activate_list_pass_atomic",
-      {
-        p_list_id: listId,
-        p_parent_id: parentId,
-        p_stripe_session_id: session.id,
-        p_payment_intent_id: settlement.stripePaymentIntentId,
-        p_amount_cents: amountCents,
-        p_waived_withdrawal: waivedWithdrawal,
-      }
-    );
-
-    if (rpcErr) {
-      return Response.json(
-        { ok: false, error: rpcErr.message },
-        { status: 500 }
-      );
-    }
-
-    if (settlement.hasBalanceTransaction) {
-      await supabaseAdmin
-        .from("digital_sales")
-        .update({
-          stripe_fee_cents: settlement.stripeFeeCents,
-          net_cents: settlement.netCents,
-        })
-        .eq("stripe_session_id", session.id);
-    }
-
-    const rpcData = (rpcRaw as { ok?: boolean; duplicate?: boolean } | null) ?? {};
-
-    if (rpcData.ok) {
-      const customPatch: Record<string, unknown> = {};
-      if (isValidListThemePreset(meta.themePreset)) {
-        customPatch.theme_preset = meta.themePreset;
-      }
-      const cleanWelcome = sanitizePromptText(meta.welcomeMessage, 400);
-      if (cleanWelcome) {
-        customPatch.welcome_message = cleanWelcome;
-      }
-      const rawCover = meta.coverImageUrl?.trim() ?? "";
-      if (rawCover && isValidCoverImageUrl(rawCover)) {
-        customPatch.cover_image_url = rawCover;
-      }
-      if (Object.keys(customPatch).length > 0) {
-        await supabaseAdmin
-          .from("lists")
-          .update({ ...customPatch, updated_at: new Date().toISOString() })
-          .eq("id", listId);
-      }
-    }
-
-    if (rpcData.ok && !rpcData.duplicate) {
-      after(async () => {
-        const [{ data: listRow }, { count: availableCount }] = await Promise.all([
-          supabaseAdmin
-            .from("lists")
-            .select("id, title")
-            .eq("id", listId)
-            .maybeSingle(),
-          supabaseAdmin
-            .from("gifts")
-            .select("id", { count: "exact", head: true })
-            .eq("list_id", listId)
-            .eq("status", "available"),
-        ]);
-
-        const listTitle =
-          sanitizePromptText(listRow?.title, 120) || "Liste CadeauBot";
-
-        await notifyParentPassActivated(supabaseAdmin, {
-          listId,
-          listTitle,
-          parentId,
-          amountEuros: amountCents / 100,
-          giftsCount: Number(availableCount ?? 0),
-        });
-
-        await compareAvailableListGifts(supabaseAdmin, listId, listTitle);
-      });
-    }
-
+  if (existingSale) {
     return Response.json({
       received: true,
-      checkoutType: "list_pass",
-      result: rpcData,
+      type: "list_premium_pass",
+      duplicate: true,
     });
   }
 
-  // --------------------------------------------------------------------------
-  // Cas 2 : Pourboire facultatif Invité (guest_tip)
-  // --------------------------------------------------------------------------
-  const listId = isUuid(meta.listId ?? meta.list_id ?? "")
-    ? (meta.listId ?? meta.list_id ?? "").trim()
-    : null;
-  const giftId = isUuid(meta.giftId ?? meta.gift_id ?? "")
-    ? (meta.giftId ?? meta.gift_id ?? "").trim()
-    : null;
+  const { data: listRow, error: listErr } = await supabaseAdmin
+    .from("lists")
+    .select(
+      "id, parent_id, title, is_premium, premium_tier, premium_unlocked_at, premium_paid_at, premium_stripe_session_id"
+    )
+    .eq("id", listId)
+    .maybeSingle();
 
-  if (amountCents <= 0) {
-    return Response.json({ received: true, skipped: "invalid_tip_amount" });
+  if (listErr || !listRow || listRow.parent_id !== parentId) {
+    // Paiement encaissé mais liste introuvable/incohérente : on trace quand même en comptabilité
+    await supabaseAdmin.from("digital_sales").upsert(
+      {
+        sale_type: "list_pass",
+        parent_id: null,
+        list_id: null,
+        amount_cents: amountCents,
+        currency: (session.currency || "eur").toLowerCase(),
+        stripe_session_id: session.id,
+        stripe_payment_intent_id: settlement.stripePaymentIntentId,
+        stripe_fee_cents: settlement.hasBalanceTransaction
+          ? settlement.stripeFeeCents
+          : null,
+        net_cents: settlement.hasBalanceTransaction ? settlement.netCents : null,
+        status: "paid",
+        waived_withdrawal_right: waivedWithdrawal,
+      },
+      { onConflict: "stripe_session_id", ignoreDuplicates: true }
+    );
+
+    return Response.json({
+      received: true,
+      type: "list_premium_pass",
+      skipped: "list_or_parent_mismatch",
+    });
   }
 
-  const { error: insertErr } = await supabaseAdmin.from("digital_sales").upsert(
-    {
-      sale_type: "guest_tip",
-      parent_id: null,
+  const nextTier = resolveUpgradedTier(listRow.premium_tier, purchasedTier);
+  const nowIso = new Date().toISOString();
+
+  const { error: saleInsertErr } = await supabaseAdmin
+    .from("digital_sales")
+    .insert({
+      sale_type: "list_pass",
+      parent_id: parentId,
       list_id: listId,
-      gift_id: giftId,
       amount_cents: amountCents,
       currency: (session.currency || "eur").toLowerCase(),
       stripe_session_id: session.id,
@@ -452,22 +382,72 @@ export async function POST(request: Request) {
         : null,
       net_cents: settlement.hasBalanceTransaction ? settlement.netCents : null,
       status: "paid",
-      waived_withdrawal_right: false,
-    },
-    { onConflict: "stripe_session_id", ignoreDuplicates: true }
-  );
+      waived_withdrawal_right: waivedWithdrawal,
+    });
 
-  if (insertErr) {
+  if (saleInsertErr) {
+    if (saleInsertErr.code === "23505") {
+      return Response.json({
+        received: true,
+        type: "list_premium_pass",
+        duplicate: true,
+      });
+    }
     return Response.json(
-      { ok: false, error: insertErr.message },
+      { ok: false, error: saleInsertErr.message },
       { status: 500 }
     );
   }
 
+  const { error: updateListErr } = await supabaseAdmin
+    .from("lists")
+    .update({
+      premium_tier: nextTier,
+      premium_paid_at: listRow.premium_paid_at ?? nowIso,
+      premium_stripe_session_id: session.id,
+      is_premium: true,
+      premium_unlocked_at: listRow.premium_unlocked_at ?? nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", listId)
+    .eq("parent_id", parentId);
+
+  if (updateListErr) {
+    return Response.json(
+      { ok: false, error: updateListErr.message },
+      { status: 500 }
+    );
+  }
+
+  const listTitle =
+    sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+
+  after(async () => {
+    const { count: openGiftsCount } = await supabaseAdmin
+      .from("gifts")
+      .select("id", { count: "exact", head: true })
+      .eq("list_id", listId)
+      .in("status", ["available", "funding"]);
+
+    await notifyParentPassActivated(supabaseAdmin, {
+      listId,
+      listTitle,
+      parentId,
+      amountEuros: amountCents / 100,
+      giftsCount: Number(openGiftsCount ?? 0),
+      tierName: PREMIUM_PASSES[nextTier].name,
+      idempotencyKey: `parent_pass_activated:${session.id}`,
+    });
+
+    if (hasRadarAccess(nextTier)) {
+      await compareAvailableListGifts(supabaseAdmin, listId, listTitle);
+    }
+  });
+
   return Response.json({
     received: true,
-    checkoutType: "guest_tip",
+    type: "list_premium_pass",
     listId,
-    giftId,
+    tier: nextTier,
   });
 }

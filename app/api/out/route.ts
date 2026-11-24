@@ -41,6 +41,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const giftId = searchParams.get("giftId")?.trim() ?? "";
   const rawOfferIndex = searchParams.get("offerIndex");
+  const rawRole = searchParams.get("role")?.trim().toLowerCase();
+  const actorRole: "guest" | "parent" = rawRole === "parent" ? "parent" : "guest";
 
   if (!isUuid(giftId)) {
     return jsonUtf8({ ok: false, error: "Identifiant de cadeau invalide." }, 400);
@@ -136,13 +138,26 @@ export async function GET(request: Request) {
 
   after(async () => {
     try {
-      await supabaseAdmin.from("outbound_clicks").insert({
-        list_id: giftRow.list_id,
-        gift_id: giftRow.id,
-        merchant: resolvedMerchant,
-        target_url: affiliate.url,
-        affiliate_network: affiliate.network,
-      });
+      const { error: insertErr } = await supabaseAdmin
+        .from("outbound_clicks")
+        .insert({
+          list_id: giftRow.list_id,
+          gift_id: giftRow.id,
+          actor_role: actorRole,
+          merchant: resolvedMerchant,
+          target_url: affiliate.url,
+          affiliate_network: affiliate.network,
+        });
+
+      if (insertErr && insertErr.message.includes("actor_role")) {
+        await supabaseAdmin.from("outbound_clicks").insert({
+          list_id: giftRow.list_id,
+          gift_id: giftRow.id,
+          merchant: resolvedMerchant,
+          target_url: affiliate.url,
+          affiliate_network: affiliate.network,
+        });
+      }
     } catch {
       // Journalisation best-effort : ne jamais bloquer la redirection
     }

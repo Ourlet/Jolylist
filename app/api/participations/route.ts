@@ -1,0 +1,729 @@
+import { createHash, randomBytes } from "node:crypto";
+import { after } from "next/server";
+import {
+  type DirectPaymentEmailInstructions,
+  notifyGuestParticipationRecap,
+  notifyParentParticipationReceived,
+} from "@/lib/notifications";
+import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
+import {
+  buildSepaEpcQrPayload,
+  formatIban,
+  isValidBic,
+  isValidIban,
+  normalizeBic,
+  normalizeIban,
+} from "@/lib/payment-direct";
+import {
+  checkRateLimit,
+  getClientIp,
+  isUuid,
+  parseSafePublicUrl,
+  sanitizePromptText,
+} from "@/lib/security";
+import { getSupabaseAdminClient } from "@/lib/stripe";
+import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
+
+const POST_RATE_LIMIT = 15;
+const PATCH_RATE_LIMIT = 20;
+const RATE_WINDOW_MS = 5 * 60_000;
+const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+type ParticipationType = "full_reservation" | "partial_pledge";
+type PaymentMethod =
+  | "direct_purchase"
+  | "bank_transfer"
+  | "twint_wero"
+  | "external_pot";
+type TargetParticipationStatus =
+  | "confirmed_by_parent"
+  | "purchased"
+  | "cancelled";
+
+interface CreateParticipationBody {
+  listSlug?: string;
+  listId?: string;
+  giftId?: string;
+  participationType?: string;
+  amountEuros?: number;
+  guestName?: string;
+  guestEmail?: string;
+  guestMessage?: string;
+  paymentMethod?: string;
+}
+
+interface UpdateParticipationBody {
+  participationId?: string;
+  status?: string;
+  cancelToken?: string;
+}
+
+interface ShippingAddressPayload {
+  fullName: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  country: string;
+  phone: string;
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function generateShortReference(): string {
+  const bytes = randomBytes(6);
+  let code = "";
+  for (let i = 0; i < 6; i += 1) {
+    code += REF_ALPHABET[bytes[i]! % REF_ALPHABET.length];
+  }
+  return `CB-${code}`;
+}
+
+function normalizeShippingAddress(
+  rawAddr: Record<string, unknown> | null | undefined,
+  profile: Record<string, unknown> | null | undefined
+): ShippingAddressPayload | null {
+  const addr = rawAddr ?? {};
+  const prof = profile ?? {};
+
+  const fullName = String(addr.fullName || prof.full_name || "").trim();
+  const street = String(addr.street || prof.shipping_street || "").trim();
+  const postalCode = String(
+    addr.postalCode || prof.shipping_postal_code || ""
+  ).trim();
+  const city = String(addr.city || prof.shipping_city || "").trim();
+  const country = String(
+    addr.country || prof.shipping_country || "France"
+  ).trim();
+  const phone = String(addr.phone || prof.phone || "").trim();
+
+  if (!street && !postalCode && !city) {
+    return null;
+  }
+
+  return { fullName, street, postalCode, city, country, phone };
+}
+
+/**
+ * POST /api/participations
+ * Enregistre une réservation complète ou une promesse de participation directe au parent.
+ * Retourne les instructions de paiement direct uniquement après validation atomique.
+ */
+export async function POST(request: Request) {
+  try {
+    const rate = checkRateLimit(
+      `participations-post:${getClientIp(request)}`,
+      POST_RATE_LIMIT,
+      RATE_WINDOW_MS
+    );
+    if (!rate.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const body = await readJsonUtf8<CreateParticipationBody>(request);
+    const listSlugInput = (body.listSlug ?? "").trim().slice(0, 120);
+    const listIdInput = (body.listId ?? "").trim();
+    const giftId = (body.giftId ?? "").trim();
+    const rawType = (body.participationType ?? "").trim();
+    const guestName = sanitizePromptText(body.guestName, 80);
+    const rawGuestEmail = body.guestEmail?.trim() ?? "";
+    const guestMessage = sanitizePromptText(body.guestMessage, 500) || null;
+    const rawMethod = (body.paymentMethod ?? "").trim();
+
+    if (!isUuid(giftId)) {
+      return jsonUtf8(
+        { ok: false, error: "Identifiant de cadeau invalide." },
+        400
+      );
+    }
+
+    if (
+      rawType !== "full_reservation" &&
+      rawType !== "partial_pledge"
+    ) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Type de participation invalide (full_reservation ou partial_pledge requis).",
+        },
+        400
+      );
+    }
+    const participationType: ParticipationType = rawType;
+
+    const paymentMethod: PaymentMethod =
+      rawMethod === "direct_purchase" ||
+      rawMethod === "bank_transfer" ||
+      rawMethod === "twint_wero" ||
+      rawMethod === "external_pot"
+        ? rawMethod
+        : participationType === "full_reservation"
+          ? "direct_purchase"
+          : ("" as PaymentMethod);
+
+    if (!paymentMethod) {
+      return jsonUtf8(
+        { ok: false, error: "Mode de paiement invalide." },
+        400
+      );
+    }
+
+    if (guestName.length < 1) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error: "Veuillez saisir votre prénom (1 à 80 caractères).",
+        },
+        400
+      );
+    }
+
+    let guestEmail: string | null = null;
+    if (rawGuestEmail) {
+      if (rawGuestEmail.length > 254 || !EMAIL_RE.test(rawGuestEmail)) {
+        return jsonUtf8(
+          { ok: false, error: "Adresse e-mail invalide." },
+          400
+        );
+      }
+      guestEmail = rawGuestEmail.toLowerCase();
+    }
+
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      return jsonUtf8(
+        { ok: false, error: "Service Supabase Admin indisponible." },
+        503
+      );
+    }
+
+    // Charger le cadeau et sa liste parente
+    const { data: giftRow, error: giftErr } = await supabaseAdmin
+      .from("gifts")
+      .select("id, list_id, title, price_cents, status")
+      .eq("id", giftId)
+      .maybeSingle();
+
+    if (giftErr || !giftRow) {
+      return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
+    }
+
+    const { data: listRow, error: listErr } = await supabaseAdmin
+      .from("lists")
+      .select(
+        "id, slug, parent_id, title, status, partial_funding_enabled, payment_beneficiary, payment_iban, payment_bic, payment_twint_phone, payment_wero_contact, external_pot_url, external_pot_label, share_shipping_on_reserve, shipping_address_json"
+      )
+      .eq("id", giftRow.list_id)
+      .maybeSingle();
+
+    if (listErr || !listRow) {
+      return jsonUtf8({ ok: false, error: "Liste introuvable." }, 404);
+    }
+
+    if (listIdInput && isUuid(listIdInput) && listIdInput !== listRow.id) {
+      return jsonUtf8(
+        { ok: false, error: "Ce cadeau n'appartient pas à cette liste." },
+        400
+      );
+    }
+
+    if (listSlugInput && listSlugInput !== listRow.slug) {
+      return jsonUtf8(
+        { ok: false, error: "Cette liste ne correspond pas au cadeau choisi." },
+        400
+      );
+    }
+
+    if (listRow.status !== "active") {
+      return jsonUtf8(
+        { ok: false, error: "Cette liste n'est pas ouverte aux participations." },
+        403
+      );
+    }
+
+    let amountCents = Number(giftRow.price_cents ?? 0);
+    if (participationType === "partial_pledge") {
+      if (listRow.partial_funding_enabled !== true) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "PARTIAL_FUNDING_DISABLED",
+            error:
+              "La participation partielle n'est pas activée sur cette liste.",
+          },
+          403
+        );
+      }
+
+      const euros = Number(body.amountEuros);
+      if (!Number.isFinite(euros) || euros < 1 || euros > 50_000) {
+        return jsonUtf8(
+          {
+            ok: false,
+            error: "Montant de participation invalide (minimum 1,00 €).",
+          },
+          400
+        );
+      }
+      amountCents = Math.round(euros * 100);
+    } else if (
+      typeof body.amountEuros === "number" &&
+      Number.isFinite(body.amountEuros) &&
+      body.amountEuros > 0
+    ) {
+      amountCents = Math.round(body.amountEuros * 100);
+    }
+
+    const hasIbanConfigured = isValidIban(listRow.payment_iban as string | null);
+    const cleanTwint = sanitizePromptText(listRow.payment_twint_phone, 30) || null;
+    const cleanWero = sanitizePromptText(listRow.payment_wero_contact, 120) || null;
+    const rawPotUrl =
+      typeof listRow.external_pot_url === "string"
+        ? listRow.external_pot_url.trim()
+        : "";
+    const parsedPotUrl = rawPotUrl ? parseSafePublicUrl(rawPotUrl) : null;
+    const safePotUrl =
+      parsedPotUrl && parsedPotUrl.protocol === "https:"
+        ? parsedPotUrl.toString()
+        : null;
+
+    if (paymentMethod === "bank_transfer" && !hasIbanConfigured) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Le virement IBAN n'est pas activé par les parents sur cette liste.",
+        },
+        400
+      );
+    }
+    if (paymentMethod === "twint_wero" && !cleanTwint && !cleanWero) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Aucun numéro Twint ou contact Wero n'est configuré sur cette liste.",
+        },
+        400
+      );
+    }
+    if (paymentMethod === "external_pot" && !safePotUrl) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Aucune cagnotte externe valide n'est configurée sur cette liste.",
+        },
+        400
+      );
+    }
+
+    const paymentReference = generateShortReference();
+    const cancelToken = randomBytes(16).toString("hex");
+    const cancelTokenHash = sha256Hex(cancelToken);
+
+    const { data: rpcRaw, error: rpcErr } = await supabaseAdmin.rpc(
+      "record_direct_participation_atomic",
+      {
+        p_list_id: listRow.id,
+        p_gift_id: giftRow.id,
+        p_participation_type: participationType,
+        p_guest_name: guestName,
+        p_guest_email: guestEmail,
+        p_guest_message: guestMessage,
+        p_amount_cents: amountCents,
+        p_payment_method: paymentMethod,
+        p_payment_reference: paymentReference,
+        p_cancel_token_hash: cancelTokenHash,
+      }
+    );
+
+    if (rpcErr || !rpcRaw || typeof rpcRaw !== "object") {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            rpcErr?.message || "Impossible d'enregistrer votre participation.",
+        },
+        500
+      );
+    }
+
+    const rpcData = rpcRaw as {
+      ok?: boolean;
+      code?: string;
+      error?: string;
+      participation_type?: ParticipationType;
+      primary_participation_id?: string;
+      allocations?: Array<{
+        participation_id?: string;
+        gift_id?: string;
+        gift_title?: string;
+        allocated_cents?: number;
+        gift_status?: string;
+      }>;
+      overflow_cents?: number;
+    };
+
+    if (!rpcData.ok) {
+      const code = rpcData.code ?? "PARTICIPATION_FAILED";
+      const status =
+        code === "GIFT_UNAVAILABLE"
+          ? 409
+          : code === "GIFT_NOT_FOUND" || code === "LIST_NOT_FOUND"
+            ? 404
+            : code === "LIST_INACTIVE" || code === "PARTIAL_FUNDING_DISABLED"
+              ? 403
+              : 400;
+      return jsonUtf8(
+        {
+          ok: false,
+          code,
+          error: rpcData.error || "Participation impossible.",
+        },
+        status
+      );
+    }
+
+    const participationId = String(rpcData.primary_participation_id ?? "");
+    const allocations = (rpcData.allocations ?? []).map((item) => ({
+      participationId: String(item.participation_id ?? participationId),
+      giftId: String(item.gift_id ?? giftRow.id),
+      giftTitle: sanitizePromptText(item.gift_title, 140) || String(giftRow.title),
+      allocatedCents: Number(item.allocated_cents ?? amountCents),
+      allocatedEuros: Math.round(Number(item.allocated_cents ?? amountCents)) / 100,
+      giftStatus: String(item.gift_status ?? "pledged"),
+    }));
+
+    const totalAllocatedCents =
+      allocations.reduce((acc, a) => acc + a.allocatedCents, 0) || amountCents;
+    const totalAmountEuros = Math.round(totalAllocatedCents) / 100;
+
+    let profileRow: Record<string, unknown> | null = null;
+    if (
+      listRow.parent_id &&
+      (hasIbanConfigured ||
+        (participationType === "full_reservation" &&
+          listRow.share_shipping_on_reserve === true))
+    ) {
+      const { data: prof } = await supabaseAdmin
+        .from("profiles")
+        .select(
+          "full_name, phone, shipping_street, shipping_postal_code, shipping_city, shipping_country"
+        )
+        .eq("id", listRow.parent_id)
+        .maybeSingle();
+      profileRow = (prof as Record<string, unknown> | null) ?? null;
+    }
+
+    const beneficiary =
+      sanitizePromptText(listRow.payment_beneficiary, 120) ||
+      sanitizePromptText(profileRow?.full_name, 120) ||
+      "Parents de la liste";
+
+    const bankTransfer =
+      hasIbanConfigured && listRow.payment_iban
+        ? {
+            beneficiary,
+            iban: normalizeIban(String(listRow.payment_iban)),
+            ibanFormatted: formatIban(String(listRow.payment_iban)),
+            bic: isValidBic(listRow.payment_bic as string | null)
+              ? normalizeBic(String(listRow.payment_bic))
+              : null,
+            sepaQrPayload: buildSepaEpcQrPayload({
+              beneficiary,
+              iban: String(listRow.payment_iban),
+              bic: listRow.payment_bic as string | null,
+              amountEuros: totalAmountEuros,
+              reference: paymentReference,
+            }),
+          }
+        : null;
+
+    const externalPot = safePotUrl
+      ? {
+          url: safePotUrl,
+          label:
+            sanitizePromptText(listRow.external_pot_label, 80) ||
+            "Cagnotte externe des parents",
+        }
+      : null;
+
+    const shippingAddress =
+      participationType === "full_reservation" &&
+      listRow.share_shipping_on_reserve === true
+        ? normalizeShippingAddress(
+            listRow.shipping_address_json as Record<string, unknown> | null,
+            profileRow
+          )
+        : null;
+
+    const directPaymentInstructions = {
+      ...(bankTransfer ? { bankTransfer } : {}),
+      ...(cleanTwint ? { twintPhone: cleanTwint } : {}),
+      ...(cleanWero ? { weroContact: cleanWero } : {}),
+      ...(externalPot ? { externalPot } : {}),
+      ...(shippingAddress ? { shippingAddress } : {}),
+    };
+
+    const listTitle =
+      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+    const listSlug = String(listRow.slug);
+    const parentId = (listRow.parent_id as string | null) ?? null;
+
+    after(async () => {
+      const jobs: Promise<void>[] = [];
+
+      if (parentId && participationId) {
+        jobs.push(
+          notifyParentParticipationReceived(supabaseAdmin, {
+            listId: String(listRow.id),
+            listTitle,
+            parentId,
+            primaryParticipationId: participationId,
+            primaryGiftId: String(giftRow.id),
+            guestName,
+            guestEmail,
+            guestMessage,
+            participationType,
+            totalAmountEuros,
+            paymentMethod,
+            paymentReference,
+            allocations: allocations.map((a) => ({
+              giftId: a.giftId,
+              giftTitle: a.giftTitle,
+              allocatedEuros: a.allocatedEuros,
+            })),
+          })
+        );
+      }
+
+      if (guestEmail && participationId) {
+        const emailInstructions: DirectPaymentEmailInstructions = {
+          bankTransfer: bankTransfer
+            ? {
+                beneficiary: bankTransfer.beneficiary,
+                ibanFormatted: bankTransfer.ibanFormatted,
+                bic: bankTransfer.bic,
+              }
+            : null,
+          twintPhone: cleanTwint,
+          weroContact: cleanWero,
+          externalPot,
+          shippingAddress,
+        };
+
+        jobs.push(
+          notifyGuestParticipationRecap({
+            toEmail: guestEmail,
+            listSlug,
+            listTitle,
+            childName: "",
+            participationId,
+            cancelToken,
+            paymentReference,
+            participationType,
+            totalAmountEuros,
+            paymentMethod,
+            allocations: allocations.map((a) => ({
+              giftTitle: a.giftTitle,
+              allocatedEuros: a.allocatedEuros,
+            })),
+            instructions: emailInstructions,
+          })
+        );
+      }
+
+      await Promise.allSettled(jobs);
+    });
+
+    return jsonUtf8(
+      {
+        ok: true,
+        participationId,
+        paymentReference,
+        cancelToken,
+        participationType,
+        allocations,
+        overflowCents: Number(rpcData.overflow_cents ?? 0),
+        directPaymentInstructions,
+      },
+      201
+    );
+  } catch {
+    return jsonUtf8(
+      { ok: false, error: "Impossible d'enregistrer votre participation." },
+      400
+    );
+  }
+}
+
+/**
+ * PATCH /api/participations
+ * Permet d'annuler (`cancelled`), de marquer acheté (`purchased`) ou de
+ * confirmer la réception du virement (`confirmed_by_parent`, réservé au Parent).
+ */
+export async function PATCH(request: Request) {
+  try {
+    const rate = checkRateLimit(
+      `participations-patch:${getClientIp(request)}`,
+      PATCH_RATE_LIMIT,
+      RATE_WINDOW_MS
+    );
+    if (!rate.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const body = await readJsonUtf8<UpdateParticipationBody>(request);
+    const participationId = (body.participationId ?? "").trim();
+    const rawStatus = (body.status ?? "").trim().toLowerCase();
+    const rawCancelToken = (body.cancelToken ?? "").trim();
+
+    if (!isUuid(participationId)) {
+      return jsonUtf8(
+        { ok: false, error: "Identifiant de participation invalide." },
+        400
+      );
+    }
+
+    if (
+      rawStatus !== "confirmed_by_parent" &&
+      rawStatus !== "purchased" &&
+      rawStatus !== "cancelled"
+    ) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Statut invalide (confirmed_by_parent, purchased ou cancelled requis).",
+        },
+        400
+      );
+    }
+    const targetStatus: TargetParticipationStatus = rawStatus;
+
+    let parentId: string | null = null;
+    const authHeader = request.headers.get("authorization") ?? "";
+    if (authHeader.startsWith("Bearer ")) {
+      const auth = await requireAuthenticatedParent(request);
+      if (!auth.ok) return auth.response;
+      parentId = auth.userId;
+    }
+
+    const cancelTokenHash = rawCancelToken ? sha256Hex(rawCancelToken) : null;
+    if (!parentId && !cancelTokenHash) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            "Authentification parent ou jeton d'annulation requis pour modifier cette participation.",
+        },
+        401
+      );
+    }
+
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      return jsonUtf8(
+        { ok: false, error: "Service Supabase Admin indisponible." },
+        503
+      );
+    }
+
+    const { data: rpcRaw, error: rpcErr } = await supabaseAdmin.rpc(
+      "update_participation_status_atomic",
+      {
+        p_participation_id: participationId,
+        p_new_status: targetStatus,
+        p_cancel_token_hash: cancelTokenHash,
+        p_parent_id: parentId,
+      }
+    );
+
+    if (rpcErr || !rpcRaw || typeof rpcRaw !== "object") {
+      return jsonUtf8(
+        {
+          ok: false,
+          error:
+            rpcErr?.message || "Impossible de mettre à jour la participation.",
+        },
+        500
+      );
+    }
+
+    const rpcData = rpcRaw as {
+      ok?: boolean;
+      code?: string;
+      error?: string;
+      already?: boolean;
+      actor?: string;
+      participation_id?: string;
+      gift_id?: string;
+      list_id?: string;
+      participation_status?: string;
+      gift_status?: string;
+      gift_funded_cents?: number;
+    };
+
+    if (!rpcData.ok) {
+      const code = rpcData.code ?? "UPDATE_FAILED";
+      const status =
+        code === "FORBIDDEN"
+          ? 403
+          : code === "PARTICIPATION_NOT_FOUND"
+            ? 404
+            : code === "ALREADY_CANCELLED"
+              ? 409
+              : 400;
+      return jsonUtf8(
+        {
+          ok: false,
+          code,
+          error: rpcData.error || "Modification impossible.",
+        },
+        status
+      );
+    }
+
+    return jsonUtf8(
+      {
+        ok: true,
+        already: Boolean(rpcData.already),
+        actor: rpcData.actor,
+        participationId: rpcData.participation_id,
+        giftId: rpcData.gift_id,
+        listId: rpcData.list_id,
+        participationStatus: rpcData.participation_status,
+        giftStatus: rpcData.gift_status,
+        giftFundedCents: Number(rpcData.gift_funded_cents ?? 0),
+      },
+      200
+    );
+  } catch {
+    return jsonUtf8(
+      { ok: false, error: "Impossible de mettre à jour la participation." },
+      400
+    );
+  }
+}
