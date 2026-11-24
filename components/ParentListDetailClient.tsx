@@ -65,6 +65,7 @@ import {
   updateGiftReservationByParent,
   updateParentListSettings,
   updateParticipationStatusByParent,
+  verifyStripePremiumSession,
   type SupabaseGiftItem,
   type SupabaseParentList,
   type SupabaseParticipationItem,
@@ -288,6 +289,7 @@ export function ParentListDetailClient({
     const params = new URLSearchParams(window.location.search);
     const upgradeStatus = params.get("upgrade") ?? params.get("pass");
     const upgradeTier = params.get("tier");
+    const sessionIdParam = params.get("session_id")?.trim() || null;
     const giftParam = params.get("gift")?.trim() || null;
 
     if (
@@ -318,11 +320,11 @@ export function ParentListDetailClient({
       if (giftParam) {
         setActiveDrawerGiftId(giftParam);
       }
-      if (upgradeStatus === "success" || upgradeStatus === "cancelled") {
+      if (upgradeStatus === "cancelled") {
+        setNotice("Paiement annulé : aucun montant n'a été débité.");
+      } else if (upgradeStatus === "success" && isDemo) {
         setNotice(
-          upgradeStatus === "success"
-            ? `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
-            : "Paiement annulé : aucun montant n'a été débité."
+          `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
         );
       }
     });
@@ -332,19 +334,40 @@ export function ParentListDetailClient({
     }
 
     let cancelled = false;
-    const syncAfterWebhook = async () => {
-      if (!cancelled) await refreshList();
+    const verifyAndRefresh = async () => {
+      const verifyRes = await verifyStripePremiumSession(
+        listId,
+        sessionIdParam
+      );
+      if (cancelled) return;
+      if (verifyRes.ok) {
+        await refreshList();
+        if (!cancelled) {
+          setNotice(
+            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+          );
+        }
+        return;
+      }
+
+      setNotice(
+        verifyRes.error ||
+          "Paiement enregistré, vérification de l'activation en cours..."
+      );
+      await refreshList();
     };
-    const t1 = window.setTimeout(() => void syncAfterWebhook(), 2000);
-    const t2 = window.setTimeout(() => void syncAfterWebhook(), 5500);
+    void verifyAndRefresh();
+
+    const t1 = window.setTimeout(() => {
+      if (!cancelled) void refreshList();
+    }, 3000);
 
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(t1);
-      window.clearTimeout(t2);
     };
-  }, [isDemo, refreshList]);
+  }, [isDemo, listId, refreshList]);
 
   const openUpgradeModal = (
     reason?: string,
@@ -2330,6 +2353,18 @@ export function ParentListDetailClient({
         reasonMessage={upgradeReason}
         isDemo={isDemo}
         onClose={() => setUpgradeModalOpen(false)}
+        onSyncSuccess={async (tier) => {
+          const tierLabel =
+            tier === "radar_pack"
+              ? "Pack Radar Prix IA"
+              : tier === "event_pack"
+                ? "Pack Fête Clé-en-Main"
+                : "Pack Complet";
+          await refreshList();
+          setNotice(
+            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+          );
+        }}
         onDemoUnlock={(tier) => {
           if (isDemo) {
             setList({

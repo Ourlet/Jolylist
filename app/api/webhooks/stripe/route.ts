@@ -1,89 +1,13 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import { notifyParentPassActivated } from "@/lib/notifications";
-import {
-  hasRadarAccess,
-  isPaidPremiumTier,
-  PREMIUM_PASSES,
-  resolveUpgradedTier,
-} from "@/lib/payment-direct";
-import { compareAvailableListGifts } from "@/lib/price-comparator";
-import { isUuid, sanitizePromptText } from "@/lib/security";
 import { getStripeClient, getSupabaseAdminClient } from "@/lib/stripe";
+import {
+  fulfillPremiumPassSession,
+  runPremiumPostActivationTasks,
+} from "@/lib/stripe-premium-fulfillment";
 
 export const maxDuration = 60;
-
-interface SettlementDetails {
-  hasBalanceTransaction: boolean;
-  stripePaymentIntentId: string | null;
-  stripeFeeCents: number;
-  netCents: number | null;
-}
-
-async function extractSettlementFromSession(
-  stripe: Stripe,
-  session: Stripe.Checkout.Session
-): Promise<SettlementDetails> {
-  const piId =
-    typeof session.payment_intent === "string"
-      ? session.payment_intent
-      : session.payment_intent?.id ?? null;
-
-  if (!piId) {
-    return {
-      hasBalanceTransaction: false,
-      stripePaymentIntentId: null,
-      stripeFeeCents: 0,
-      netCents: null,
-    };
-  }
-
-  try {
-    const pi = await stripe.paymentIntents.retrieve(piId, {
-      expand: ["latest_charge.balance_transaction"],
-    });
-    const latestCharge =
-      pi.latest_charge && typeof pi.latest_charge !== "string"
-        ? pi.latest_charge
-        : null;
-
-    let bt: Stripe.BalanceTransaction | null =
-      latestCharge?.balance_transaction &&
-      typeof latestCharge.balance_transaction !== "string"
-        ? latestCharge.balance_transaction
-        : null;
-
-    if (!bt && typeof latestCharge?.balance_transaction === "string") {
-      bt = await stripe.balanceTransactions.retrieve(
-        latestCharge.balance_transaction
-      );
-    }
-
-    if (!bt) {
-      return {
-        hasBalanceTransaction: false,
-        stripePaymentIntentId: piId,
-        stripeFeeCents: 0,
-        netCents: null,
-      };
-    }
-
-    return {
-      hasBalanceTransaction: true,
-      stripePaymentIntentId: piId,
-      stripeFeeCents: Math.max(0, bt.fee),
-      netCents: bt.net,
-    };
-  } catch {
-    return {
-      hasBalanceTransaction: false,
-      stripePaymentIntentId: piId,
-      stripeFeeCents: 0,
-      netCents: null,
-    };
-  }
-}
 
 async function handleChargeSettlement(
   stripe: Stripe,
@@ -279,175 +203,43 @@ export async function POST(request: Request) {
   }
 
   const session = event.data.object as Stripe.Checkout.Session;
-  if (session.payment_status !== "paid") {
-    return Response.json({ received: true, skipped: "unpaid" });
-  }
-
-  const meta = session.metadata ?? {};
-  const metaType = (meta.type ?? "").trim();
-
-  if (metaType !== "list_premium_pass") {
-    return Response.json({
-      received: true,
-      ignored: "unsupported_checkout_type",
-    });
-  }
-
-  const listId = (meta.list_id ?? "").trim();
-  const parentId = (meta.parent_id ?? "").trim();
-  const purchasedTierRaw = (meta.tier ?? "").trim();
-  const waivedWithdrawal = meta.waived_withdrawal_right === "true";
-
-  if (!isUuid(listId) || !isUuid(parentId) || !isPaidPremiumTier(purchasedTierRaw)) {
-    return Response.json({
-      received: true,
-      skipped: "invalid_premium_pass_metadata",
-    });
-  }
-  const purchasedTier = purchasedTierRaw;
-
-  const amountCents =
-    typeof session.amount_total === "number" && session.amount_total > 0
-      ? session.amount_total
-      : PREMIUM_PASSES[purchasedTier].priceCents;
-
-  const settlement = await extractSettlementFromSession(stripe, session);
-
-  // Vérifier l'idempotence via digital_sales (`stripe_session_id`)
-  const { data: existingSale } = await supabaseAdmin
-    .from("digital_sales")
-    .select("id")
-    .eq("stripe_session_id", session.id)
-    .maybeSingle();
-
-  if (existingSale) {
-    return Response.json({
-      received: true,
-      type: "list_premium_pass",
-      duplicate: true,
-    });
-  }
-
-  const { data: listRow, error: listErr } = await supabaseAdmin
-    .from("lists")
-    .select(
-      "id, parent_id, title, is_premium, premium_tier, premium_unlocked_at, premium_paid_at, premium_stripe_session_id"
-    )
-    .eq("id", listId)
-    .maybeSingle();
-
-  if (listErr || !listRow || listRow.parent_id !== parentId) {
-    // Paiement encaissé mais liste introuvable/incohérente : on trace quand même en comptabilité
-    await supabaseAdmin.from("digital_sales").upsert(
-      {
-        sale_type: "list_pass",
-        parent_id: null,
-        list_id: null,
-        amount_cents: amountCents,
-        currency: (session.currency || "eur").toLowerCase(),
-        stripe_session_id: session.id,
-        stripe_payment_intent_id: settlement.stripePaymentIntentId,
-        stripe_fee_cents: settlement.hasBalanceTransaction
-          ? settlement.stripeFeeCents
-          : null,
-        net_cents: settlement.hasBalanceTransaction ? settlement.netCents : null,
-        status: "paid",
-        waived_withdrawal_right: waivedWithdrawal,
-      },
-      { onConflict: "stripe_session_id", ignoreDuplicates: true }
-    );
-
-    return Response.json({
-      received: true,
-      type: "list_premium_pass",
-      skipped: "list_or_parent_mismatch",
-    });
-  }
-
-  const nextTier = resolveUpgradedTier(listRow.premium_tier, purchasedTier);
-  const nowIso = new Date().toISOString();
-
-  const { error: saleInsertErr } = await supabaseAdmin
-    .from("digital_sales")
-    .insert({
-      sale_type: "list_pass",
-      parent_id: parentId,
-      list_id: listId,
-      amount_cents: amountCents,
-      currency: (session.currency || "eur").toLowerCase(),
-      stripe_session_id: session.id,
-      stripe_payment_intent_id: settlement.stripePaymentIntentId,
-      stripe_fee_cents: settlement.hasBalanceTransaction
-        ? settlement.stripeFeeCents
-        : null,
-      net_cents: settlement.hasBalanceTransaction ? settlement.netCents : null,
-      status: "paid",
-      waived_withdrawal_right: waivedWithdrawal,
-    });
-
-  if (saleInsertErr) {
-    if (saleInsertErr.code === "23505") {
-      return Response.json({
-        received: true,
-        type: "list_premium_pass",
-        duplicate: true,
-      });
-    }
-    return Response.json(
-      { ok: false, error: saleInsertErr.message },
-      { status: 500 }
-    );
-  }
-
-  const { error: updateListErr } = await supabaseAdmin
-    .from("lists")
-    .update({
-      premium_tier: nextTier,
-      premium_paid_at: listRow.premium_paid_at ?? nowIso,
-      premium_stripe_session_id: session.id,
-      is_premium: true,
-      premium_unlocked_at: listRow.premium_unlocked_at ?? nowIso,
-      updated_at: nowIso,
-    })
-    .eq("id", listId)
-    .eq("parent_id", parentId);
-
-  if (updateListErr) {
-    return Response.json(
-      { ok: false, error: updateListErr.message },
-      { status: 500 }
-    );
-  }
-
-  const listTitle =
-    sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
-
-  after(async () => {
-    const { count: openGiftsCount } = await supabaseAdmin
-      .from("gifts")
-      .select("id", { count: "exact", head: true })
-      .eq("list_id", listId)
-      .in("status", ["available", "funding"]);
-
-    await notifyParentPassActivated(supabaseAdmin, {
-      listId,
-      listTitle,
-      parentId,
-      amountEuros: amountCents / 100,
-      giftsCount: Number(openGiftsCount ?? 0),
-      tierName: PREMIUM_PASSES[nextTier].name,
-      idempotencyKey: `parent_pass_activated:${session.id}`,
-    });
-
-    if (hasRadarAccess(nextTier)) {
-      await compareAvailableListGifts(supabaseAdmin, listId, listTitle);
-    }
+  const result = await fulfillPremiumPassSession({
+    stripe,
+    supabaseAdmin,
+    session,
   });
+
+  if (!result.ok) {
+    if ("skipped" in result) {
+      return Response.json(
+        { received: true, skipped: result.skipped },
+        { status: result.statusCode }
+      );
+    }
+    return Response.json(
+      { ok: false, error: result.error },
+      { status: result.statusCode }
+    );
+  }
+
+  if (!result.duplicate) {
+    after(async () => {
+      await runPremiumPostActivationTasks(supabaseAdmin, {
+        listId: result.listId,
+        listTitle: result.listTitle,
+        parentId: result.parentId,
+        amountCents: result.amountCents,
+        tier: result.tier,
+        sessionId: session.id,
+      });
+    });
+  }
 
   return Response.json({
     received: true,
     type: "list_premium_pass",
-    listId,
-    tier: nextTier,
+    duplicate: result.duplicate,
+    listId: result.listId,
+    tier: result.tier,
   });
 }

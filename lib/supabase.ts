@@ -277,7 +277,7 @@ function notifyLocalPublishedListsChanged() {
 }
 
 export function subscribePublishedLists(callback: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") return () => { };
   window.addEventListener("storage", callback);
   window.addEventListener(LOCAL_LISTS_EVENT, callback);
   return () => {
@@ -349,10 +349,10 @@ export interface SupabaseParticipationItem {
   amountCents: number;
   amountEuros: number;
   paymentMethod:
-    | "direct_purchase"
-    | "bank_transfer"
-    | "twint_wero"
-    | "external_pot";
+  | "direct_purchase"
+  | "bank_transfer"
+  | "twint_wero"
+  | "external_pot";
   paymentReference: string;
   status: "pledged" | "confirmed_by_parent" | "purchased" | "cancelled";
   thankYouSentAt: string | null;
@@ -672,14 +672,14 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
   return data.map((row) => {
     const rawReservations = Array.isArray(row.gift_reservations)
       ? (row.gift_reservations as {
-          id: string;
-          gift_id: string;
-          guest_name: string;
-          guest_message: string | null;
-          selected_merchant: string | null;
-          status: string;
-          created_at: string;
-        }[])
+        id: string;
+        gift_id: string;
+        guest_name: string;
+        guest_message: string | null;
+        selected_merchant: string | null;
+        status: string;
+        created_at: string;
+      }[])
       : [];
 
     const activeReservations: SupabaseReservationItem[] = rawReservations
@@ -697,9 +697,9 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         status: r.status === "purchased" ? "purchased" : "reserved",
         createdAtLabel: r.created_at
           ? new Date(r.created_at).toLocaleDateString("fr-FR", {
-              day: "numeric",
-              month: "short",
-            })
+            day: "numeric",
+            month: "short",
+          })
           : "Récent",
       }));
 
@@ -714,20 +714,20 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       (row as { gift_participations?: unknown }).gift_participations
     )
       ? ((row as { gift_participations: unknown[] }).gift_participations as {
-          id: string;
-          list_id: string;
-          gift_id: string;
-          participation_type: string;
-          guest_name: string;
-          guest_email: string | null;
-          guest_message: string | null;
-          amount_cents: number;
-          payment_method: string;
-          payment_reference: string;
-          status: string;
-          thank_you_sent_at: string | null;
-          created_at: string;
-        }[])
+        id: string;
+        list_id: string;
+        gift_id: string;
+        participation_type: string;
+        guest_name: string;
+        guest_email: string | null;
+        guest_message: string | null;
+        amount_cents: number;
+        payment_method: string;
+        payment_reference: string;
+        status: string;
+        thank_you_sent_at: string | null;
+        created_at: string;
+      }[])
       : [];
 
     const participations: SupabaseParticipationItem[] = rawParticipations
@@ -740,14 +740,14 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         const cents = Math.max(0, Number(p.amount_cents ?? 0));
         const method: SupabaseParticipationItem["paymentMethod"] =
           p.payment_method === "bank_transfer" ||
-          p.payment_method === "twint_wero" ||
-          p.payment_method === "external_pot"
+            p.payment_method === "twint_wero" ||
+            p.payment_method === "external_pot"
             ? p.payment_method
             : "direct_purchase";
         const status: SupabaseParticipationItem["status"] =
           p.status === "confirmed_by_parent" ||
-          p.status === "purchased" ||
-          p.status === "cancelled"
+            p.status === "purchased" ||
+            p.status === "cancelled"
             ? p.status
             : "pledged";
         return {
@@ -769,9 +769,9 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
           thankYouSentAt: p.thank_you_sent_at ?? null,
           createdAtLabel: p.created_at
             ? new Date(p.created_at).toLocaleDateString("fr-FR", {
-                day: "numeric",
-                month: "short",
-              })
+              day: "numeric",
+              month: "short",
+            })
             : "Récent",
         };
       });
@@ -785,22 +785,22 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
 
     const rawGifts = Array.isArray(row.gifts)
       ? (row.gifts as {
-          id: string;
-          position: number;
-          source: string;
-          title: string;
-          category: string;
-          price_cents: number;
-          funded_cents?: number | null;
-          merchant: string;
-          external_url: string | null;
-          image_url: string | null;
-          why_ideal: string | null;
-          status: string;
-          compared_offers_json?: unknown;
-          offers_updated_at?: string | null;
-          best_price_cents?: number | null;
-        }[])
+        id: string;
+        position: number;
+        source: string;
+        title: string;
+        category: string;
+        price_cents: number;
+        funded_cents?: number | null;
+        merchant: string;
+        external_url: string | null;
+        image_url: string | null;
+        why_ideal: string | null;
+        status: string;
+        compared_offers_json?: unknown;
+        offers_updated_at?: string | null;
+        best_price_cents?: number | null;
+      }[])
       : [];
 
     const gifts: SupabaseGiftItem[] = rawGifts
@@ -820,9 +820,9 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
                 : null;
         const normalizedStatus: SupabaseGiftItem["status"] =
           g.status === "funding" ||
-          g.status === "reserved" ||
-          g.status === "funded" ||
-          g.status === "purchased"
+            g.status === "reserved" ||
+            g.status === "funded" ||
+            g.status === "purchased"
             ? g.status
             : "available";
 
@@ -849,15 +849,15 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
 
     const rawAgentLogs = Array.isArray(row.agent_logs)
       ? (row.agent_logs as {
-          id: string;
-          list_id: string;
-          gift_id: string | null;
-          status: string;
-          title: string;
-          detail: string;
-          badge: string | null;
-          created_at: string;
-        }[])
+        id: string;
+        list_id: string;
+        gift_id: string | null;
+        status: string;
+        title: string;
+        detail: string;
+        badge: string | null;
+        created_at: string;
+      }[])
       : [];
 
     const agentLogs: AgentLog[] = rawAgentLogs
@@ -873,11 +873,11 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         giftId: l.gift_id ?? null,
         timestamp: l.created_at
           ? new Date(l.created_at).toLocaleString("fr-FR", {
-              day: "2-digit",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
+            day: "2-digit",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
           : "Récent",
         listTitle: (row.title as string) || "Liste CadeauBot",
         status:
@@ -999,21 +999,21 @@ export async function fetchPublicGiftListBySlug(
 
   const { data: rawListRow, error: initialListErr } = useServiceClient
     ? await client
-        .from("lists")
-        .select(
-          "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled, payment_iban, payment_twint_phone, payment_wero_contact, external_pot_url, theme_preset, welcome_message"
-        )
-        .eq("slug", resolvedSlug)
-        .eq("status", "active")
-        .maybeSingle()
+      .from("lists")
+      .select(
+        "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled, payment_iban, payment_twint_phone, payment_wero_contact, external_pot_url, theme_preset, welcome_message"
+      )
+      .eq("slug", resolvedSlug)
+      .eq("status", "active")
+      .maybeSingle()
     : await client
-        .from("lists")
-        .select(
-          "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled"
-        )
-        .eq("slug", resolvedSlug)
-        .eq("status", "active")
-        .maybeSingle();
+      .from("lists")
+      .select(
+        "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled"
+      )
+      .eq("slug", resolvedSlug)
+      .eq("status", "active")
+      .maybeSingle();
 
   let listRow: Record<string, unknown> | null =
     (rawListRow as unknown as Record<string, unknown> | null) ?? null;
@@ -1072,9 +1072,9 @@ export async function fetchPublicGiftListBySlug(
     const rawStatus = String(g.status ?? "available");
     const status: "available" | "funding" | "reserved" | "funded" | "purchased" =
       rawStatus === "funding" ||
-      rawStatus === "reserved" ||
-      rawStatus === "funded" ||
-      rawStatus === "purchased"
+        rawStatus === "reserved" ||
+        rawStatus === "funded" ||
+        rawStatus === "purchased"
         ? rawStatus
         : fundedCents > 0
           ? fundedCents >= Number(g.price_cents ?? 0)
@@ -1150,9 +1150,9 @@ export async function fetchPublicGiftListBySlug(
     : false;
   const hasTwintWero = useServiceClient
     ? Boolean(
-        String(rowAny.payment_twint_phone ?? "").trim() ||
-          String(rowAny.payment_wero_contact ?? "").trim()
-      )
+      String(rowAny.payment_twint_phone ?? "").trim() ||
+      String(rowAny.payment_wero_contact ?? "").trim()
+    )
     : false;
   const rawPotUrl = useServiceClient
     ? String(rowAny.external_pot_url ?? "").trim()
@@ -1165,8 +1165,8 @@ export async function fetchPublicGiftListBySlug(
       : "sage";
   const themeStyle: GiftList["themeStyle"] =
     rawThemeStyle === "terracotta" ||
-    rawThemeStyle === "cosmos" ||
-    rawThemeStyle === "pastel"
+      rawThemeStyle === "cosmos" ||
+      rawThemeStyle === "pastel"
       ? rawThemeStyle
       : "sage";
 
@@ -1179,10 +1179,10 @@ export async function fetchPublicGiftListBySlug(
     occasion: (listRow.occasion as ListOccasion) || "Anniversaire",
     eventDateLabel: listRow.event_date
       ? new Date(listRow.event_date as string).toLocaleDateString("fr-FR", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        })
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
       : "Bientôt",
     parentName: "les parents",
     shareUrl: `cadeaubot.fr/liste/${listRow.slug}`,
@@ -1547,6 +1547,46 @@ export async function startListPassCheckout(
 ): Promise<{ ok: boolean; code?: string; checkoutUrl?: string; error?: string }> {
   void customization;
   return startPremiumTierCheckout(listId, "full_pack");
+}
+
+export async function verifyStripePremiumSession(
+  listId: string,
+  sessionId?: string | null
+): Promise<{
+  ok: boolean;
+  code?: string;
+  tier?: PaidPremiumTier;
+  duplicate?: boolean;
+  error?: string;
+}> {
+  const res = await postAuthenticatedParentApi<{
+    ok?: boolean;
+    code?: string;
+    tier?: PaidPremiumTier;
+    duplicate?: boolean;
+    error?: string;
+  }>(
+    "/api/stripe/verify-session",
+    {
+      listId,
+      ...(sessionId ? { sessionId } : {}),
+    },
+    "Impossible de vérifier la session Stripe."
+  );
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      code: res.data?.code,
+      error: res.error,
+    };
+  }
+
+  return {
+    ok: true,
+    tier: res.data.tier,
+    duplicate: Boolean(res.data.duplicate),
+  };
 }
 
 export async function updateParticipationStatusByParent(

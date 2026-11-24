@@ -11,7 +11,10 @@ import {
   type PaidPremiumTier,
   type PremiumTier,
 } from "@/lib/payment-direct";
-import { startPremiumTierCheckout } from "@/lib/supabase";
+import {
+  startPremiumTierCheckout,
+  verifyStripePremiumSession,
+} from "@/lib/supabase";
 import { cn, formatEuro } from "@/lib/utils";
 
 interface UpgradePassModalProps {
@@ -24,6 +27,7 @@ interface UpgradePassModalProps {
   isDemo?: boolean;
   onClose: () => void;
   onDemoUnlock?: (tier: PaidPremiumTier) => void;
+  onSyncSuccess?: (tier: PaidPremiumTier) => Promise<void> | void;
 }
 
 const PASS_CARDS: Array<{
@@ -72,10 +76,12 @@ export function UpgradePassModal({
   isDemo = false,
   onClose,
   onDemoUnlock,
+  onSyncSuccess,
 }: UpgradePassModalProps) {
   const [selectedTier, setSelectedTier] = useState<PaidPremiumTier>(initialTier);
   const [waivedWithdrawal, setWaivedWithdrawal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!open) return null;
@@ -131,6 +137,25 @@ export function UpgradePassModal({
       window.location.assign(res.checkoutUrl);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleSyncExistingPayment() {
+    setErrorMsg(null);
+    setSyncing(true);
+    try {
+      const res = await verifyStripePremiumSession(listId);
+      if (!res.ok || !res.tier) {
+        setErrorMsg(
+          res.error ||
+            "Aucun paiement Stripe confirmé n'a été trouvé pour cette liste."
+        );
+        return;
+      }
+      await onSyncSuccess?.(res.tier);
+      onClose();
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -270,27 +295,44 @@ export function UpgradePassModal({
           </p>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-cream-dark px-4 py-2.5 text-xs font-semibold text-muted hover:text-ink"
-          >
-            Plus tard
-          </button>
-          <button
-            type="button"
-            disabled={submitting || !waivedWithdrawal || normalizedCurrent === "full_pack"}
-            onClick={() => void handleCheckout()}
-            className="inline-flex items-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            <Lock className="h-4 w-4" />
-            {submitting
-              ? "Ouverture Stripe..."
-              : isDemo
-                ? `Simuler ${selectedPass.shortLabel} (${formatEuro(selectedPass.priceEuros)})`
-                : `Débloquer ${selectedPass.shortLabel} — ${formatEuro(selectedPass.priceEuros)} TTC`}
-          </button>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {!isDemo && normalizedCurrent !== "full_pack" && (
+              <button
+                type="button"
+                disabled={submitting || syncing}
+                onClick={() => void handleSyncExistingPayment()}
+                className="text-xs font-semibold text-forest underline-offset-2 hover:underline disabled:opacity-50"
+              >
+                {syncing
+                  ? "Vérification Stripe..."
+                  : "Déjà payé ? Synchroniser mon Pass"}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-cream-dark px-4 py-2.5 text-xs font-semibold text-muted hover:text-ink"
+            >
+              Plus tard
+            </button>
+            <button
+              type="button"
+              disabled={submitting || syncing || !waivedWithdrawal || normalizedCurrent === "full_pack"}
+              onClick={() => void handleCheckout()}
+              className="inline-flex items-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <Lock className="h-4 w-4" />
+              {submitting
+                ? "Ouverture Stripe..."
+                : isDemo
+                  ? `Simuler ${selectedPass.shortLabel} (${formatEuro(selectedPass.priceEuros)})`
+                  : `Débloquer ${selectedPass.shortLabel} — ${formatEuro(selectedPass.priceEuros)} TTC`}
+            </button>
+          </div>
         </div>
       </div>
     </div>
