@@ -9,6 +9,7 @@ import {
   CalendarHeart,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Eye,
@@ -1216,14 +1217,23 @@ export function GuestListClient({
       ? Math.round((parsedPledge - drawerRemainingEuros) * 100) / 100
       : 0;
 
-  const eventHeaderMeta = [
-    initialList.occasion,
-    initialList.eventDateLabel,
-    initialList.eventTime && `à ${initialList.eventTime}`,
-    initialList.eventLocation,
-  ]
-    .filter(Boolean)
-    .join(" • ");
+  const rawEventTime = initialList.eventTime?.trim() || "";
+  const formattedEventTime = rawEventTime
+    ? /\b(à|a|de)\b|-/i.test(rawEventTime)
+      ? rawEventTime
+      : `à ${rawEventTime}`
+    : "";
+
+  const eventHeaderMeta = initialList.rsvpEnabled
+    ? initialList.occasion
+    : [
+        initialList.occasion,
+        initialList.eventDateLabel,
+        formattedEventTime,
+        initialList.eventLocation,
+      ]
+        .filter(Boolean)
+        .join(" • ");
 
   return (
     <div
@@ -1350,6 +1360,30 @@ export function GuestListClient({
                           : "Réponse enregistrée : absent(e)"
                         : "Confirmez votre présence et signalez d'éventuelles allergies alimentaires aux parents."}
                     </p>
+                    {(initialList.eventDateLabel ||
+                      formattedEventTime ||
+                      initialList.eventLocation) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink">
+                        {initialList.eventDateLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                            <CalendarHeart className="h-3 w-3 text-forest" />
+                            {initialList.eventDateLabel}
+                          </span>
+                        )}
+                        {formattedEventTime && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                            <Clock className="h-3 w-3 text-forest" />
+                            {formattedEventTime}
+                          </span>
+                        )}
+                        {initialList.eventLocation && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                            <MapPin className="h-3 w-3 text-forest" />
+                            {initialList.eventLocation}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
