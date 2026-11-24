@@ -202,8 +202,174 @@ export interface SepaEpcQrInput {
   reference?: string | null;
 }
 
+export type BankQrFormat = "swiss_qr_bill" | "sepa_epc" | "none";
+
+export interface CreditorAddressInput {
+  street?: string | null;
+  postalCode?: string | null;
+  city?: string | null;
+  country?: string | null;
+}
+
+export interface SwissQrBillInput {
+  beneficiary: string;
+  iban: string;
+  amountEuros?: number | null;
+  currency?: "EUR" | "CHF";
+  reference?: string | null;
+  creditorAddress?: CreditorAddressInput | null;
+  includeStreet?: boolean;
+}
+
+export interface DirectTransferQrResult {
+  countryCode: string;
+  format: BankQrFormat;
+  recommendedByDefault: boolean;
+  payload: string | null;
+  missingReason?: "missing_creditor_address" | "qr_iban_unsupported" | null;
+}
+
+const SEPA_EPC_NATIVE_COUNTRIES = new Set(["DE", "AT", "BE", "NL", "FI"]);
+
+const COUNTRY_TO_ISO2: Record<string, string> = {
+  ch: "CH",
+  suisse: "CH",
+  switzerland: "CH",
+  schweiz: "CH",
+  svizzera: "CH",
+  "confederation suisse": "CH",
+  li: "LI",
+  liechtenstein: "LI",
+  fr: "FR",
+  france: "FR",
+  be: "BE",
+  belgique: "BE",
+  belgium: "BE",
+  belgie: "BE",
+  belgien: "BE",
+  lu: "LU",
+  luxembourg: "LU",
+  luxemburg: "LU",
+  de: "DE",
+  allemagne: "DE",
+  germany: "DE",
+  deutschland: "DE",
+  at: "AT",
+  autriche: "AT",
+  austria: "AT",
+  osterreich: "AT",
+  nl: "NL",
+  "pays-bas": "NL",
+  "pays bas": "NL",
+  netherlands: "NL",
+  nederland: "NL",
+  hollande: "NL",
+  it: "IT",
+  italie: "IT",
+  italy: "IT",
+  italia: "IT",
+  es: "ES",
+  espagne: "ES",
+  spain: "ES",
+  espana: "ES",
+  pt: "PT",
+  portugal: "PT",
+  mc: "MC",
+  monaco: "MC",
+};
+
+export function getIbanCountryCode(iban: string): string {
+  return normalizeIban(iban).slice(0, 2);
+}
+
+export function isSwissIban(iban: string | null | undefined): boolean {
+  if (!isValidIban(iban)) return false;
+  const code = getIbanCountryCode(iban!);
+  return code === "CH" || code === "LI";
+}
+
 /**
- * Construit un payload QR Code SEPA EPC (EPC069-12 v002) scannable par les applis bancaires.
+ * Détecte un QR-IBAN suisse/liechtensteinois (IID entre 30000 et 31999),
+ * qui exige obligatoirement une référence QRR à 27 chiffres.
+ */
+export function isSwissQrIban(iban: string | null | undefined): boolean {
+  if (!isSwissIban(iban)) return false;
+  const clean = normalizeIban(iban!);
+  const iid = Number(clean.slice(4, 9));
+  return Number.isInteger(iid) && iid >= 30000 && iid <= 31999;
+}
+
+export function normalizeCountryToIso2(
+  rawCountry: string | null | undefined,
+  fallbackCode = "CH"
+): string {
+  const raw = (rawCountry ?? "").trim();
+  if (!raw) return fallbackCode;
+  const folded = raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (COUNTRY_TO_ISO2[folded]) {
+    return COUNTRY_TO_ISO2[folded];
+  }
+  const upper = raw.toUpperCase();
+  if (/^[A-Z]{2}$/.test(upper)) {
+    return upper;
+  }
+  return fallbackCode;
+}
+
+/**
+ * Nettoie une chaîne selon le jeu de caractères Latin autorisé par SIX Swiss Payment Standards.
+ */
+export function sanitizeSixLatin(value: string, maxLen: number): string {
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[^\u0020-\u007E\u00A0-\u017F\u20AC]/g, "")
+    .replace(/[\u007F-\u009F]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function splitStreetAndBuildingNumber(
+  rawStreet: string | null | undefined
+): { street: string; buildingNumber: string } {
+  const cleaned = sanitizeSixLatin(rawStreet ?? "", 86);
+  if (!cleaned) {
+    return { street: "", buildingNumber: "" };
+  }
+
+  const leadingMatch = cleaned.match(
+    /^(\d{1,5}(?:\s*(?:bis|ter|quater|[A-Za-z]))?)\s*,?\s+([A-Za-z\u00C0-\u017F].+)$/i
+  );
+  if (leadingMatch) {
+    return {
+      street: leadingMatch[2].trim().slice(0, 70),
+      buildingNumber: leadingMatch[1].trim().slice(0, 16),
+    };
+  }
+
+  const trailingMatch = cleaned.match(
+    /^([A-Za-z\u00C0-\u017F].*?)\s+(\d{1,5}[A-Za-z0-9\-\/]{0,10})$/i
+  );
+  if (trailingMatch) {
+    return {
+      street: trailingMatch[1].trim().slice(0, 70),
+      buildingNumber: trailingMatch[2].trim().slice(0, 16),
+    };
+  }
+
+  return {
+    street: cleaned.slice(0, 70),
+    buildingNumber: "",
+  };
+}
+
+/**
+ * Construit un payload QR Code SEPA EPC (EPC069-12 v002) scannable par les applis bancaires européennes compatibles.
  */
 export function buildSepaEpcQrPayload(input: SepaEpcQrInput): string | null {
   if (!isValidIban(input.iban)) return null;
@@ -246,4 +412,156 @@ export function buildSepaEpcQrPayload(input: SepaEpcQrInput): string | null {
     "",
     reference,
   ].join("\n");
+}
+
+/**
+ * Construit un payload QR-facture suisse conforme SIX Swiss Payment Standards v2.3
+ * (SPC / 0200 / 1, adresse structurée S, 31 lignes exactes).
+ */
+export function buildSwissQrBillPayload(
+  input: SwissQrBillInput
+): string | null {
+  if (!isSwissIban(input.iban) || isSwissQrIban(input.iban)) {
+    return null;
+  }
+
+  const beneficiary = sanitizeSixLatin(input.beneficiary, 70);
+  const postalCode = sanitizeSixLatin(
+    input.creditorAddress?.postalCode ?? "",
+    16
+  );
+  const city = sanitizeSixLatin(input.creditorAddress?.city ?? "", 35);
+
+  if (!beneficiary || !postalCode || !city) {
+    return null;
+  }
+
+  const iban = normalizeIban(input.iban);
+  const countryFallback = getIbanCountryCode(iban) === "LI" ? "LI" : "CH";
+  const country = normalizeCountryToIso2(
+    input.creditorAddress?.country,
+    countryFallback
+  );
+
+  const shouldIncludeStreet = input.includeStreet !== false;
+  const { street, buildingNumber } = shouldIncludeStreet
+    ? splitStreetAndBuildingNumber(input.creditorAddress?.street)
+    : { street: "", buildingNumber: "" };
+
+  const amount =
+    typeof input.amountEuros === "number" &&
+    Number.isFinite(input.amountEuros) &&
+    input.amountEuros > 0 &&
+    input.amountEuros <= 999_999_999.99
+      ? input.amountEuros.toFixed(2)
+      : "";
+
+  const currency = input.currency === "CHF" ? "CHF" : "EUR";
+  const unstructuredMessage = sanitizeSixLatin(input.reference ?? "", 140);
+
+  return [
+    "SPC",
+    "0200",
+    "1",
+    iban,
+    "S",
+    beneficiary,
+    street,
+    buildingNumber,
+    postalCode,
+    city,
+    country,
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    amount,
+    currency,
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "NON",
+    "",
+    unstructuredMessage,
+    "EPD",
+  ].join("\n");
+}
+
+/**
+ * Sélectionne le format de QR code bancaire adapté au pays de l'IBAN.
+ */
+export function buildDirectTransferQr(
+  input: SepaEpcQrInput & {
+    creditorAddress?: CreditorAddressInput | null;
+    includeStreet?: boolean;
+    currency?: "EUR" | "CHF";
+  }
+): DirectTransferQrResult {
+  if (!isValidIban(input.iban)) {
+    return {
+      countryCode: "",
+      format: "none",
+      recommendedByDefault: false,
+      payload: null,
+      missingReason: null,
+    };
+  }
+
+  const countryCode = getIbanCountryCode(input.iban);
+
+  if (countryCode === "CH" || countryCode === "LI") {
+    if (isSwissQrIban(input.iban)) {
+      return {
+        countryCode,
+        format: "none",
+        recommendedByDefault: false,
+        payload: null,
+        missingReason: "qr_iban_unsupported",
+      };
+    }
+
+    const swissPayload = buildSwissQrBillPayload({
+      beneficiary: input.beneficiary,
+      iban: input.iban,
+      amountEuros: input.amountEuros,
+      currency: input.currency ?? "EUR",
+      reference: input.reference,
+      creditorAddress: input.creditorAddress,
+      includeStreet: input.includeStreet,
+    });
+
+    if (!swissPayload) {
+      return {
+        countryCode,
+        format: "none",
+        recommendedByDefault: false,
+        payload: null,
+        missingReason: "missing_creditor_address",
+      };
+    }
+
+    return {
+      countryCode,
+      format: "swiss_qr_bill",
+      recommendedByDefault: true,
+      payload: swissPayload,
+      missingReason: null,
+    };
+  }
+
+  const sepaPayload = buildSepaEpcQrPayload(input);
+  return {
+    countryCode,
+    format: sepaPayload ? "sepa_epc" : "none",
+    recommendedByDefault: SEPA_EPC_NATIVE_COUNTRIES.has(countryCode),
+    payload: sepaPayload,
+    missingReason: null,
+  };
 }

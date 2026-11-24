@@ -7,8 +7,9 @@ import {
 } from "@/lib/notifications";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import {
-  buildSepaEpcQrPayload,
+  buildDirectTransferQr,
   formatIban,
+  getIbanCountryCode,
   isValidBic,
   isValidIban,
   normalizeBic,
@@ -433,8 +434,53 @@ export async function POST(request: Request) {
       sanitizePromptText(profileRow?.full_name, 120) ||
       "Parents de la liste";
 
-    const bankTransfer =
+    const listAddr =
+      (listRow.shipping_address_json as Record<string, unknown> | null) ?? {};
+    const creditorPostalCode = String(
+      listAddr.postalCode || profileRow?.shipping_postal_code || ""
+    ).trim();
+    const creditorCity = String(
+      listAddr.city || profileRow?.shipping_city || ""
+    ).trim();
+    const creditorStreet = String(
+      listAddr.street || profileRow?.shipping_street || ""
+    ).trim();
+    const rawListCountry = String(listAddr.country || "").trim();
+    const rawProfileCountry = String(profileRow?.shipping_country || "").trim();
+    const ibanCountryCode = listRow.payment_iban
+      ? getIbanCountryCode(String(listRow.payment_iban))
+      : "";
+    const resolvedCreditorCountry =
+      ibanCountryCode === "CH" || ibanCountryCode === "LI"
+        ? rawProfileCountry && rawProfileCountry.toLowerCase() !== "france"
+          ? rawProfileCountry
+          : rawListCountry && rawListCountry.toLowerCase() !== "france"
+            ? rawListCountry
+            : /^\d{4}$/.test(creditorPostalCode)
+              ? ibanCountryCode
+              : rawListCountry || rawProfileCountry || ibanCountryCode
+        : rawListCountry || rawProfileCountry || "France";
+
+    const bankQr =
       hasIbanConfigured && listRow.payment_iban
+        ? buildDirectTransferQr({
+            beneficiary,
+            iban: String(listRow.payment_iban),
+            bic: listRow.payment_bic as string | null,
+            amountEuros: totalAmountEuros,
+            reference: paymentReference,
+            creditorAddress: {
+              street: creditorStreet || null,
+              postalCode: creditorPostalCode || null,
+              city: creditorCity || null,
+              country: resolvedCreditorCountry || null,
+            },
+            includeStreet: listRow.share_shipping_on_reserve === true,
+          })
+        : null;
+
+    const bankTransfer =
+      hasIbanConfigured && listRow.payment_iban && bankQr
         ? {
             beneficiary,
             iban: normalizeIban(String(listRow.payment_iban)),
@@ -442,13 +488,11 @@ export async function POST(request: Request) {
             bic: isValidBic(listRow.payment_bic as string | null)
               ? normalizeBic(String(listRow.payment_bic))
               : null,
-            sepaQrPayload: buildSepaEpcQrPayload({
-              beneficiary,
-              iban: String(listRow.payment_iban),
-              bic: listRow.payment_bic as string | null,
-              amountEuros: totalAmountEuros,
-              reference: paymentReference,
-            }),
+            sepaQrPayload: bankQr.payload ?? "",
+            qrFormat: bankQr.format,
+            qrRecommended: bankQr.recommendedByDefault,
+            ibanCountry: bankQr.countryCode,
+            qrMissingReason: bankQr.missingReason ?? null,
           }
         : null;
 

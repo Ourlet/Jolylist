@@ -29,7 +29,12 @@ import { SafeGiftImage } from "@/components/SafeGiftImage";
 import type { ComparedOffer } from "@/lib/concierge";
 import { resolveThemeStyleAccent } from "@/lib/list-themes";
 import type { GiftList, GiftSuggestion } from "@/lib/mock-data";
-import { buildSepaEpcQrPayload, hasEventPackAccess } from "@/lib/payment-direct";
+import {
+  type BankQrFormat,
+  buildDirectTransferQr,
+  getIbanCountryCode,
+  hasEventPackAccess,
+} from "@/lib/payment-direct";
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn, formatEuro } from "@/lib/utils";
 
@@ -64,6 +69,10 @@ interface DirectPaymentInstructions {
     ibanFormatted: string;
     bic: string | null;
     sepaQrPayload: string;
+    qrFormat?: BankQrFormat;
+    qrRecommended?: boolean;
+    ibanCountry?: string;
+    qrMissingReason?: "missing_creditor_address" | "qr_iban_unsupported" | null;
   };
   twintPhone?: string;
   weroContact?: string;
@@ -193,6 +202,7 @@ export function GuestListClient({
     useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [showOptionalSepaQr, setShowOptionalSepaQr] = useState<boolean>(false);
 
   // Module RSVP Invité (Pack Fête)
   const [rsvpOpen, setRsvpOpen] = useState<boolean>(false);
@@ -353,6 +363,7 @@ export function GuestListClient({
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setDrawerGiftId(null);
+        setShowOptionalSepaQr(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -462,12 +473,14 @@ export function GuestListClient({
     setActionTab(canPartialFundList && funded > 0 ? "partial" : "full");
     setErrorMsg(null);
     setCopiedField(null);
+    setShowOptionalSepaQr(false);
   }
 
   function closeGiftDrawer() {
     setDrawerGiftId(null);
     setErrorMsg(null);
     setCopiedField(null);
+    setShowOptionalSepaQr(false);
   }
 
   const drawerGift = useMemo(
@@ -790,14 +803,13 @@ export function GuestListClient({
         },
       ];
 
-      const sepaQr =
-        buildSepaEpcQrPayload({
-          beneficiary: `${initialList.parentName} (Demo)`,
-          iban: "FR7630006000011234567890189",
-          bic: "AGRIFRPPXXX",
-          amountEuros: Math.round(amountCents) / 100,
-          reference: demoRef,
-        }) ?? "";
+      const demoBankQr = buildDirectTransferQr({
+        beneficiary: `${initialList.parentName} (Demo)`,
+        iban: "FR7630006000011234567890189",
+        bic: "AGRIFRPPXXX",
+        amountEuros: Math.round(amountCents) / 100,
+        reference: demoRef,
+      });
 
       const demoInstructions: DirectPaymentInstructions = {
         ...(initialList.hasBankTransfer
@@ -807,7 +819,11 @@ export function GuestListClient({
                 iban: "FR7630006000011234567890189",
                 ibanFormatted: "FR76 3000 6000 0112 3456 7890 189",
                 bic: "AGRIFRPPXXX",
-                sepaQrPayload: sepaQr,
+                sepaQrPayload: demoBankQr.payload ?? "",
+                qrFormat: demoBankQr.format,
+                qrRecommended: demoBankQr.recommendedByDefault,
+                ibanCountry: demoBankQr.countryCode,
+                qrMissingReason: demoBankQr.missingReason ?? null,
               },
             }
           : {}),
@@ -2055,137 +2071,261 @@ export function GuestListClient({
                       )}
 
                       {drawerMyParticipation.directPaymentInstructions
-                        ?.bankTransfer && (
-                        <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-                              <QrCode className="h-4 w-4 text-forest" />
-                              Virement direct SEPA (0 % frais)
-                            </span>
-                            <span className="font-mono font-bold text-forest">
-                              {formatEuro(drawerMyParticipation.amountEuros)}
-                            </span>
-                          </div>
+                        ?.bankTransfer &&
+                        (() => {
+                          const bt =
+                            drawerMyParticipation.directPaymentInstructions!
+                              .bankTransfer!;
+                          const country =
+                            bt.ibanCountry || getIbanCountryCode(bt.iban);
+                          const payload = bt.sepaQrPayload?.trim() || "";
+                          const resolvedQrFormat: BankQrFormat =
+                            bt.qrFormat ??
+                            (payload.startsWith("SPC\n")
+                              ? "swiss_qr_bill"
+                              : payload
+                                ? "sepa_epc"
+                                : "none");
+                          const resolvedQrRecommended: boolean =
+                            bt.qrRecommended ??
+                            (resolvedQrFormat === "swiss_qr_bill" ||
+                              ["DE", "AT", "BE", "NL", "FI"].includes(country));
 
-                          <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
-                            <div>
-                              <span className="text-[10px] uppercase tracking-wider text-muted">
-                                Bénéficiaire
-                              </span>
-                              <p className="font-semibold text-ink">
-                                {
-                                  drawerMyParticipation
-                                    .directPaymentInstructions.bankTransfer
-                                    .beneficiary
-                                }
-                              </p>
-                            </div>
-
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  IBAN
+                          return (
+                            <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                                  <QrCode className="h-4 w-4 text-forest" />
+                                  {resolvedQrFormat === "swiss_qr_bill"
+                                    ? "Virement direct — QR-facture suisse (0 % frais)"
+                                    : "Virement direct SEPA (0 % frais)"}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyValue(
-                                      "iban",
-                                      drawerMyParticipation
-                                        .directPaymentInstructions!
-                                        .bankTransfer!.iban
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
-                                >
-                                  {copiedField === "iban" ? (
-                                    <>
-                                      <Check className="h-3 w-3" />
-                                      IBAN copié
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3 w-3" />
-                                      Copier l&apos;IBAN
-                                    </>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-bold text-forest">
+                                    {formatEuro(
+                                      drawerMyParticipation.amountEuros
+                                    )}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "amount",
+                                        drawerMyParticipation.amountEuros.toFixed(
+                                          2
+                                        )
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "amount" ? (
+                                      <>
+                                        <Check className="h-3 w-3" />
+                                        Copié
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        Copier le montant
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
+                                <div>
+                                  <span className="text-[10px] uppercase tracking-wider text-muted">
+                                    Bénéficiaire
+                                  </span>
+                                  <p className="font-semibold text-ink">
+                                    {bt.beneficiary}
+                                  </p>
+                                </div>
+
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] uppercase tracking-wider text-muted">
+                                      IBAN
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void copyValue("iban", bt.iban)
+                                      }
+                                      className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                    >
+                                      {copiedField === "iban" ? (
+                                        <>
+                                          <Check className="h-3 w-3" />
+                                          IBAN copié
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3 w-3" />
+                                          Copier l&apos;IBAN
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                  <p className="mt-0.5 break-all font-mono text-[11px] font-bold text-ink">
+                                    {bt.ibanFormatted}
+                                  </p>
+                                </div>
+
+                                {bt.bic && (
+                                  <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[10px] uppercase tracking-wider text-muted">
+                                        BIC
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyValue("bic", bt.bic!)
+                                        }
+                                        className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                      >
+                                        {copiedField === "bic" ? (
+                                          <>
+                                            <Check className="h-3 w-3" />
+                                            Copié
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="h-3 w-3" />
+                                            Copier le BIC
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                    <p className="font-mono text-[11px] font-semibold text-ink">
+                                      {bt.bic}
+                                    </p>
+                                  </div>
+                                )}
+
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] uppercase tracking-wider text-muted">
+                                      Référence à indiquer
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void copyValue(
+                                          "ref",
+                                          drawerMyParticipation.paymentReference
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                                    >
+                                      {copiedField === "ref" ? (
+                                        <>
+                                          <Check className="h-3 w-3" />
+                                          Copiée
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3 w-3" />
+                                          Copier
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                  <p className="font-mono text-xs font-bold text-terracotta">
+                                    {drawerMyParticipation.paymentReference}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {resolvedQrFormat === "swiss_qr_bill" &&
+                              payload ? (
+                                <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3.5 text-center">
+                                  <QrCodeSvg
+                                    value={payload}
+                                    size={176}
+                                    variant="swiss"
+                                    label="QR-facture suisse (norme SIX)"
+                                  />
+                                  <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+                                    <strong className="text-ink">
+                                      QR-facture suisse (norme SIX)
+                                    </strong>{" "}
+                                    — scannez depuis votre appli bancaire suisse
+                                    (UBS, PostFinance, Raiffeisen, BCV, Neon,
+                                    Yuh…) : montant en EUR et référence
+                                    pré-remplis.
+                                  </p>
+                                </div>
+                              ) : resolvedQrFormat === "sepa_epc" &&
+                                payload &&
+                                resolvedQrRecommended ? (
+                                <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3 text-center">
+                                  <QrCodeSvg
+                                    value={payload}
+                                    size={156}
+                                    label="QR Code virement SEPA EPC"
+                                  />
+                                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                                    QR SEPA EPC — scannez depuis votre appli
+                                    bancaire compatible (BE, DE, AT, NL,
+                                    Revolut, N26…).
+                                  </p>
+                                </div>
+                              ) : resolvedQrFormat === "sepa_epc" && payload ? (
+                                <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
+                                  <p className="text-[11px] leading-relaxed text-muted">
+                                    <strong className="text-ink">
+                                      Banques françaises :
+                                    </strong>{" "}
+                                    copiez l&apos;IBAN, le montant et la
+                                    référence ci-dessus dans votre appli
+                                    bancaire (le scan QR SEPA n&apos;est pas
+                                    pris en charge par la plupart des banques
+                                    françaises).
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShowOptionalSepaQr((prev) => !prev)
+                                    }
+                                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-forest hover:underline"
+                                  >
+                                    <QrCode className="h-3.5 w-3.5" />
+                                    {showOptionalSepaQr
+                                      ? "Masquer le QR code SEPA"
+                                      : "Afficher le QR code SEPA (Revolut, N26, banques BE/DE…)"}
+                                  </button>
+                                  {showOptionalSepaQr && (
+                                    <div className="flex flex-col items-center pt-2 text-center">
+                                      <QrCodeSvg
+                                        value={payload}
+                                        size={148}
+                                        label="QR Code virement SEPA EPC"
+                                      />
+                                    </div>
                                   )}
-                                </button>
-                              </div>
-                              <p className="mt-0.5 break-all font-mono text-[11px] font-bold text-ink">
-                                {
-                                  drawerMyParticipation
-                                    .directPaymentInstructions.bankTransfer
-                                    .ibanFormatted
-                                }
-                              </p>
+                                </div>
+                              ) : resolvedQrFormat === "none" &&
+                                bt.qrMissingReason ===
+                                  "missing_creditor_address" ? (
+                                <div className="rounded-lg border border-cream-dark bg-white p-3 text-[11px] leading-relaxed text-muted">
+                                  Copiez l&apos;IBAN, le montant et la référence
+                                  ci-dessus dans votre appli bancaire suisse (la
+                                  QR-facture suisse nécessite le code postal et
+                                  la ville du bénéficiaire).
+                                </div>
+                              ) : resolvedQrFormat === "none" &&
+                                bt.qrMissingReason === "qr_iban_unsupported" ? (
+                                <div className="rounded-lg border border-cream-dark bg-white p-3 text-[11px] leading-relaxed text-muted">
+                                  Copiez l&apos;IBAN, le montant et la référence
+                                  ci-dessus dans votre appli bancaire suisse.
+                                </div>
+                              ) : null}
                             </div>
-
-                            {drawerMyParticipation.directPaymentInstructions
-                              .bankTransfer.bic && (
-                              <div>
-                                <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  BIC
-                                </span>
-                                <p className="font-mono text-[11px] font-semibold text-ink">
-                                  {
-                                    drawerMyParticipation
-                                      .directPaymentInstructions.bankTransfer
-                                      .bic
-                                  }
-                                </p>
-                              </div>
-                            )}
-
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] uppercase tracking-wider text-muted">
-                                  Référence à indiquer
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyValue(
-                                      "ref",
-                                      drawerMyParticipation.paymentReference
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
-                                >
-                                  {copiedField === "ref" ? (
-                                    <>
-                                      <Check className="h-3 w-3" />
-                                      Copiée
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3 w-3" />
-                                      Copier
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                              <p className="font-mono text-xs font-bold text-terracotta">
-                                {drawerMyParticipation.paymentReference}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3 text-center">
-                            <QrCodeSvg
-                              value={
-                                drawerMyParticipation.directPaymentInstructions
-                                  .bankTransfer.sepaQrPayload
-                              }
-                              size={156}
-                              label="QR Code virement SEPA EPC"
-                            />
-                            <p className="mt-2 text-[11px] text-muted">
-                              Scannez depuis votre appli bancaire (montant et
-                              référence pré-remplis).
-                            </p>
-                          </div>
-                        </div>
-                      )}
+                          );
+                        })()}
 
                       {(drawerMyParticipation.directPaymentInstructions
                         ?.twintPhone ||

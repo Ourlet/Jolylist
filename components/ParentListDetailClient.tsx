@@ -2042,6 +2042,39 @@ export function ParentListDetailClient({
                       placeholder="FR76 3000 6000 0112 3456 7890 189"
                       className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase placeholder:normal-case outline-none focus:border-forest"
                     />
+                    {ibanPreviewValid && (
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                        {cleanDraftIban.startsWith("CH") ||
+                        cleanDraftIban.startsWith("LI") ? (
+                          isDemo ||
+                          (Boolean(parentProfile?.postalCode?.trim()) &&
+                            Boolean(parentProfile?.city?.trim())) ? (
+                            <span className="text-forest">
+                              ✓ IBAN suisse détecté : une QR-facture suisse
+                              (norme SIX) avec croix suisse sera générée
+                              automatiquement pour vos proches.
+                            </span>
+                          ) : (
+                            <span className="text-terracotta">
+                              IBAN suisse détecté : renseignez votre code postal
+                              et votre ville dans « Mon compte » pour activer
+                              la QR-facture suisse automatique.
+                            </span>
+                          )
+                        ) : cleanDraftIban.startsWith("FR") ? (
+                          "✓ IBAN français : vos proches pourront copier l'IBAN, le montant et la référence en 1 clic (le QR SEPA reste disponible en option pour Revolut, N26…)."
+                        ) : cleanDraftIban.startsWith("DE") ||
+                          cleanDraftIban.startsWith("AT") ||
+                          cleanDraftIban.startsWith("BE") ||
+                          cleanDraftIban.startsWith("NL") ||
+                          cleanDraftIban.startsWith("FI") ? (
+                          <span className="text-forest">
+                            ✓ IBAN SEPA : un QR code de virement EPC sera généré
+                            automatiquement pour vos proches.
+                          </span>
+                        ) : null}
+                      </p>
+                    )}
                   </div>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <input
