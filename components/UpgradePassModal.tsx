@@ -42,7 +42,7 @@ const PASS_CARDS: Array<{
   {
     tier: "event_pack",
     bullets: [
-      "4 thèmes visuels & bannière de couverture",
+      "5 thèmes visuels & bannière de couverture",
       "Invitations IA + QR code PDF imprimable",
       "Suivi RSVP, allergies & remerciements IA",
     ],

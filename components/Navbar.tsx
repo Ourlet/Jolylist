@@ -70,7 +70,9 @@ export function Navbar() {
       ];
 
   const showPromoBanner =
-    !signedInEmail && !isRealGuestListPathname(pathname);
+    !signedInEmail &&
+    !isRealGuestListPathname(pathname) &&
+    !pathname.startsWith("/dashboard");
 
   return (
     <>
@@ -95,7 +97,8 @@ export function Navbar() {
                   item.href === "/"
                     ? pathname === "/"
                     : item.href === "/dashboard"
-                      ? pathname === "/dashboard"
+                      ? pathname === "/dashboard" ||
+                        pathname.startsWith("/dashboard/liste/")
                       : pathname.startsWith(item.href);
 
                 return (
@@ -182,7 +185,8 @@ export function Navbar() {
                   item.href === "/"
                     ? pathname === "/"
                     : item.href === "/dashboard"
-                      ? pathname === "/dashboard"
+                      ? pathname === "/dashboard" ||
+                        pathname.startsWith("/dashboard/liste/")
                       : pathname.startsWith(item.href);
 
                 return (
