@@ -2704,9 +2704,10 @@ export function GuestListClient({
                             id="guest-pledge-amount"
                             name="pledgeAmount"
                             type="number"
+                            inputMode="decimal"
                             min={1}
                             max={50000}
-                            step="1"
+                            step="0.01"
                             required
                             value={pledgeAmountStr}
                             onChange={(e) => {
