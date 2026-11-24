@@ -284,8 +284,11 @@ export default function NouvelleListePage() {
         return;
       }
       if (data.ok && Array.isArray(data.suggestions)) {
-        setSuggestions(data.suggestions);
-        setAiEngineLabel(data.engineLabel ?? null);
+        const sorted = [...data.suggestions].sort(
+          (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
+        );
+        setSuggestions(sorted);
+        setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
         setAiReasoningSummary(data.reasoningSummary ?? null);
         goToStep(2);
       } else {
@@ -528,7 +531,7 @@ export default function NouvelleListePage() {
         if (publishAuthMode === "signup") {
           if (authPassword.length < 8) {
             setPublishError(
-              "Le mot de passe doit contenir au moins 8 caractères."
+              "Le mot de passe doit contenir au moins 8 caractères (avec majuscule, minuscule et chiffre)."
             );
             return;
           }
@@ -1161,7 +1164,7 @@ export default function NouvelleListePage() {
                       <Sparkles className="h-3 w-3" />
                       {suggestions.length === 0
                         ? "Sélection manuelle"
-                        : aiEngineLabel || "Curation IA CadeauBot"}
+                        : aiEngineLabel || "Mon AI Personal Shopper"}
                     </span>
                     <span className="text-xs font-semibold text-ink">
                       {profile.childName || "Votre enfant"} •{" "}
@@ -1365,18 +1368,24 @@ export default function NouvelleListePage() {
                       )}
                     />
                     {publishAuthMode === "signup" && (
-                      <input
-                        type="password"
-                        required
-                        autoComplete="new-password"
-                        value={authConfirmPassword}
-                        onChange={(e) =>
-                          setAuthConfirmPassword(e.target.value)
-                        }
-                        placeholder="Confirmer le mot de passe"
-                        aria-label="Confirmer le mot de passe"
-                        className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest"
-                      />
+                      <>
+                        <input
+                          type="password"
+                          required
+                          autoComplete="new-password"
+                          value={authConfirmPassword}
+                          onChange={(e) =>
+                            setAuthConfirmPassword(e.target.value)
+                          }
+                          placeholder="Confirmer le mot de passe"
+                          aria-label="Confirmer le mot de passe"
+                          className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                        />
+                        <p className="text-[11px] leading-snug text-muted sm:col-span-2">
+                          Min. 8 caractères, avec au moins une majuscule, une
+                          minuscule et un chiffre.
+                        </p>
+                      </>
                     )}
                   </div>
                 </div>

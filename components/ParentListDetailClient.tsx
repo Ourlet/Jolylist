@@ -49,6 +49,7 @@ import { buildDemoParentList } from "@/lib/parent-demo";
 import {
   hasEventPackAccess,
   hasRadarAccess,
+  isSwissQrIban,
   isValidBic,
   isValidIban,
   type PaidPremiumTier,
@@ -631,8 +632,12 @@ export function ParentListDetailClient({
         return;
       }
 
-      setAiSuggestions(data.suggestions);
-      setAiEngineLabel(data.engineLabel ?? null);
+      setAiSuggestions(
+        [...data.suggestions].sort(
+          (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
+        )
+      );
+      setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
       setAiReasoningSummary(data.reasoningSummary ?? null);
       if (!isDemo) {
         await refreshList();
@@ -1492,19 +1497,30 @@ export function ParentListDetailClient({
                           : `Plan gratuit : ${Math.min(1, list.aiGenerationsUsed)} / 1 génération IA gratuite utilisée sur cette liste.`}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isLoadingAi}
-                      onClick={() => void fetchAiSuggestions(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                    >
-                      {isLoadingAi ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      )}
-                      Nouvelles idées
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isLoadingAi}
+                        onClick={() => void fetchAiSuggestions(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                      >
+                        {isLoadingAi ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        Nouvelles idées
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddGift(false)}
+                        aria-label="Fermer les suggestions IA"
+                        className="inline-flex items-center gap-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1.5 text-xs font-semibold text-muted hover:text-ink"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Fermer
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -1634,9 +1650,20 @@ export function ParentListDetailClient({
                   onSubmit={handleAddGiftFromUrl}
                   className="space-y-3 text-xs"
                 >
-                  <h2 className="font-serif text-base font-bold text-ink">
-                    Ajouter un cadeau par lien URL ou saisie directe
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif text-base font-bold text-ink">
+                      Ajouter un cadeau par lien URL ou saisie directe
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddGift(false)}
+                      aria-label="Fermer l'ajout de cadeau"
+                      className="inline-flex items-center gap-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1.5 text-xs font-semibold text-muted hover:text-ink"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Fermer
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     <input
                       type="url"
@@ -2043,37 +2070,56 @@ export function ParentListDetailClient({
                       className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase placeholder:normal-case outline-none focus:border-forest"
                     />
                     {ibanPreviewValid && (
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-                        {cleanDraftIban.startsWith("CH") ||
-                        cleanDraftIban.startsWith("LI") ? (
+                      <div className="mt-1.5 text-[11px] leading-relaxed">
+                        {isSwissQrIban(cleanDraftIban) ? (
+                          <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-2.5 py-2 font-medium text-terracotta-ink">
+                            QR-IBAN suisse détecté : la QR-facture automatique
+                            n&apos;est pas générée sans référence QRR structurée
+                            (vos proches copieront l&apos;IBAN manuellement).
+                            Utilisez un IBAN suisse standard (CH/LI) pour
+                            activer la QR-facture SIX automatique.
+                          </p>
+                        ) : cleanDraftIban.startsWith("CH") ||
+                          cleanDraftIban.startsWith("LI") ? (
                           isDemo ||
                           (Boolean(parentProfile?.postalCode?.trim()) &&
                             Boolean(parentProfile?.city?.trim())) ? (
-                            <span className="text-forest">
+                            <p className="text-forest">
                               ✓ IBAN suisse détecté : une QR-facture suisse
                               (norme SIX) avec croix suisse sera générée
                               automatiquement pour vos proches.
-                            </span>
+                            </p>
                           ) : (
-                            <span className="text-terracotta">
+                            <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-2.5 py-2 font-medium text-terracotta-ink">
                               IBAN suisse détecté : renseignez votre code postal
-                              et votre ville dans « Mon compte » pour activer
-                              la QR-facture suisse automatique.
-                            </span>
+                              et votre ville dans{" "}
+                              <Link
+                                href="/dashboard/compte"
+                                className="font-bold underline"
+                              >
+                                Mon compte
+                              </Link>{" "}
+                              pour activer la QR-facture suisse automatique.
+                            </p>
                           )
                         ) : cleanDraftIban.startsWith("FR") ? (
-                          "✓ IBAN français : vos proches pourront copier l'IBAN, le montant et la référence en 1 clic (le QR SEPA reste disponible en option pour Revolut, N26…)."
+                          <p className="text-muted">
+                            ✓ IBAN français : vos proches pourront copier
+                            l&apos;IBAN, le montant et la référence en 1 clic
+                            (le QR SEPA reste disponible en option pour Revolut,
+                            N26…).
+                          </p>
                         ) : cleanDraftIban.startsWith("DE") ||
                           cleanDraftIban.startsWith("AT") ||
                           cleanDraftIban.startsWith("BE") ||
                           cleanDraftIban.startsWith("NL") ||
                           cleanDraftIban.startsWith("FI") ? (
-                          <span className="text-forest">
+                          <p className="text-forest">
                             ✓ IBAN SEPA : un QR code de virement EPC sera généré
                             automatiquement pour vos proches.
-                          </span>
+                          </p>
                         ) : null}
-                      </p>
+                      </div>
                     )}
                   </div>
                   <div className="grid gap-2.5 sm:grid-cols-2">

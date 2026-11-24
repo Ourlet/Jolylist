@@ -129,7 +129,10 @@ export default function LoginPage() {
     if (password.length < minLength) {
       setFeedback({
         type: "error",
-        text: `Le mot de passe doit contenir au moins ${minLength} caractères.`,
+        text:
+          mode === "signup"
+            ? "Le mot de passe doit contenir au moins 8 caractères (avec majuscule, minuscule et chiffre)."
+            : `Le mot de passe doit contenir au moins ${minLength} caractères.`,
       });
       return;
     }
@@ -306,16 +309,22 @@ export default function LoginPage() {
               />
 
               {mode === "signup" && (
-                <input
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  aria-label="Confirmer le mot de passe"
-                  placeholder="Confirmer le mot de passe"
-                  className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
-                />
+                <>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    aria-label="Confirmer le mot de passe"
+                    placeholder="Confirmer le mot de passe"
+                    className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
+                  />
+                  <p className="text-[11px] leading-snug text-muted">
+                    Min. 8 caractères, avec au moins une majuscule, une minuscule
+                    et un chiffre.
+                  </p>
+                </>
               )}
 
               {mode === "signin" && (

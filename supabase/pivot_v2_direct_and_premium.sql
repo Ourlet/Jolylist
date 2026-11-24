@@ -899,10 +899,16 @@ declare
   v_list_parent uuid;
   v_is_parent boolean;
   v_is_guest boolean;
+  v_target_part_ids uuid[];
+  v_affected_gift_ids uuid[];
+  v_gid uuid;
   v_new_funded_cents integer;
   v_has_purchased boolean;
   v_has_full_active boolean;
   v_new_gift_status text;
+  v_primary_gift_status text;
+  v_primary_gift_funded integer;
+  v_updated_gifts jsonb := '[]'::jsonb;
 begin
   if v_status not in ('confirmed_by_parent', 'purchased', 'cancelled') then
     return jsonb_build_object('ok', false, 'code', 'INVALID_STATUS',
@@ -918,11 +924,6 @@ begin
     return jsonb_build_object('ok', false, 'code', 'PARTICIPATION_NOT_FOUND',
       'error', 'Participation introuvable.');
   end if;
-
-  select * into v_gift
-  from public.gifts
-  where id = v_part.gift_id
-  for update;
 
   select parent_id into v_list_parent
   from public.lists
@@ -949,6 +950,7 @@ begin
   end if;
 
   if v_part.status = v_status then
+    select * into v_gift from public.gifts where id = v_part.gift_id;
     return jsonb_build_object(
       'ok', true,
       'already', true,
@@ -958,7 +960,14 @@ begin
       'list_id', v_part.list_id,
       'participation_status', v_part.status,
       'gift_status', v_gift.status,
-      'gift_funded_cents', v_gift.funded_cents
+      'gift_funded_cents', v_gift.funded_cents,
+      'updated_gifts', jsonb_build_array(
+        jsonb_build_object(
+          'gift_id', v_gift.id,
+          'gift_status', v_gift.status,
+          'gift_funded_cents', v_gift.funded_cents
+        )
+      )
     );
   end if;
 
@@ -967,57 +976,108 @@ begin
       'error', 'Cette participation a déjà été annulée.');
   end if;
 
-  update public.gift_participations
-  set status = v_status, updated_at = now()
-  where id = v_part.id;
-
-  -- Recalcul complet du cadeau à partir des participations restantes actives
-  select
-    coalesce(sum(amount_cents) filter (
-      where participation_type = 'partial_pledge' and status <> 'cancelled'
-    ), 0),
-    exists (
-      select 1 from public.gift_participations gp2
-      where gp2.gift_id = v_gift.id and gp2.status = 'purchased'
-    ),
-    exists (
-      select 1 from public.gift_participations gp3
-      where gp3.gift_id = v_gift.id
-        and gp3.participation_type = 'full_reservation'
-        and gp3.status in ('pledged', 'confirmed_by_parent', 'purchased')
-    )
-  into v_new_funded_cents, v_has_purchased, v_has_full_active
-  from public.gift_participations
-  where gift_id = v_gift.id;
-
-  if v_has_purchased then
-    v_new_gift_status := 'purchased';
-  elsif v_has_full_active then
-    v_new_gift_status := 'reserved';
-  elsif v_new_funded_cents >= v_gift.price_cents then
-    v_new_gift_status := 'funded';
-  elsif v_new_funded_cents > 0 then
-    v_new_gift_status := 'funding';
+  -- Pour cancelled et confirmed_by_parent, propager à toutes les allocations sœurs (Waterfall)
+  if v_status in ('cancelled', 'confirmed_by_parent') then
+    select coalesce(array_agg(id order by created_at, id), array[v_part.id])
+    into v_target_part_ids
+    from public.gift_participations
+    where list_id = v_part.list_id
+      and payment_reference = v_part.payment_reference
+      and cancel_token_hash = v_part.cancel_token_hash
+      and status <> 'cancelled';
   else
-    v_new_gift_status := 'available';
+    v_target_part_ids := array[v_part.id];
   end if;
 
-  update public.gifts
-  set funded_cents = v_new_funded_cents,
-      status = v_new_gift_status,
-      updated_at = now()
-  where id = v_gift.id;
+  perform 1
+  from public.gift_participations
+  where id = any(v_target_part_ids)
+  order by id asc
+  for update;
+
+  select coalesce(array_agg(distinct gift_id), array[v_part.gift_id])
+  into v_affected_gift_ids
+  from public.gift_participations
+  where id = any(v_target_part_ids);
+
+  perform 1
+  from public.gifts
+  where id = any(v_affected_gift_ids)
+  order by position asc, id asc
+  for update;
+
+  update public.gift_participations
+  set status = v_status, updated_at = now()
+  where id = any(v_target_part_ids);
+
+  -- Recalcul complet de chaque cadeau impacté (principal + cadeaux financés en Waterfall)
+  for v_gid in
+    select g.id
+    from public.gifts g
+    where g.id = any(v_affected_gift_ids)
+    order by g.position asc, g.id asc
+  loop
+    select * into v_gift from public.gifts where id = v_gid;
+
+    select
+      coalesce(sum(amount_cents) filter (
+        where participation_type = 'partial_pledge' and status <> 'cancelled'
+      ), 0),
+      exists (
+        select 1 from public.gift_participations gp2
+        where gp2.gift_id = v_gid and gp2.status = 'purchased'
+      ),
+      exists (
+        select 1 from public.gift_participations gp3
+        where gp3.gift_id = v_gid
+          and gp3.participation_type = 'full_reservation'
+          and gp3.status in ('pledged', 'confirmed_by_parent', 'purchased')
+      )
+    into v_new_funded_cents, v_has_purchased, v_has_full_active
+    from public.gift_participations
+    where gift_id = v_gid;
+
+    if v_has_purchased then
+      v_new_gift_status := 'purchased';
+    elsif v_has_full_active then
+      v_new_gift_status := 'reserved';
+    elsif v_new_funded_cents >= v_gift.price_cents then
+      v_new_gift_status := 'funded';
+    elsif v_new_funded_cents > 0 then
+      v_new_gift_status := 'funding';
+    else
+      v_new_gift_status := 'available';
+    end if;
+
+    update public.gifts
+    set funded_cents = v_new_funded_cents,
+        status = v_new_gift_status,
+        updated_at = now()
+    where id = v_gid;
+
+    if v_gid = v_part.gift_id then
+      v_primary_gift_status := v_new_gift_status;
+      v_primary_gift_funded := v_new_funded_cents;
+    end if;
+
+    v_updated_gifts := v_updated_gifts || jsonb_build_object(
+      'gift_id', v_gid,
+      'gift_status', v_new_gift_status,
+      'gift_funded_cents', v_new_funded_cents
+    );
+  end loop;
 
   return jsonb_build_object(
     'ok', true,
     'already', false,
     'actor', case when v_is_parent then 'parent' else 'guest' end,
     'participation_id', v_part.id,
-    'gift_id', v_gift.id,
+    'gift_id', v_part.gift_id,
     'list_id', v_part.list_id,
     'participation_status', v_status,
-    'gift_status', v_new_gift_status,
-    'gift_funded_cents', v_new_funded_cents
+    'gift_status', coalesce(v_primary_gift_status, 'available'),
+    'gift_funded_cents', coalesce(v_primary_gift_funded, 0),
+    'updated_gifts', v_updated_gifts
   );
 end;
 $$;

@@ -937,6 +937,11 @@ export async function PATCH(request: Request) {
       participation_status?: string;
       gift_status?: string;
       gift_funded_cents?: number;
+      updated_gifts?: Array<{
+        gift_id?: string;
+        gift_status?: string;
+        gift_funded_cents?: number;
+      }>;
     };
 
     if (!rpcData.ok) {
@@ -959,6 +964,20 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const updatedGifts = Array.isArray(rpcData.updated_gifts)
+      ? rpcData.updated_gifts.map((item) => ({
+          giftId: String(item.gift_id ?? ""),
+          giftStatus: String(item.gift_status ?? "available"),
+          giftFundedCents: Number(item.gift_funded_cents ?? 0),
+        }))
+      : [
+          {
+            giftId: String(rpcData.gift_id ?? ""),
+            giftStatus: String(rpcData.gift_status ?? "available"),
+            giftFundedCents: Number(rpcData.gift_funded_cents ?? 0),
+          },
+        ];
+
     return jsonUtf8(
       {
         ok: true,
@@ -970,6 +989,7 @@ export async function PATCH(request: Request) {
         participationStatus: rpcData.participation_status,
         giftStatus: rpcData.gift_status,
         giftFundedCents: Number(rpcData.gift_funded_cents ?? 0),
+        updatedGifts,
       },
       200
     );

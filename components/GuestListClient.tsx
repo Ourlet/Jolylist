@@ -469,8 +469,17 @@ export function GuestListClient({
     const target = gifts.find((g) => g.id === giftId);
     if (!target) return;
     const funded = getGiftFundedCents(target);
+    const priceCents = Math.round(target.price * 100);
+    const remainingEuros =
+      Math.round(Math.max(0, priceCents - funded)) / 100;
+    const defaultPledge =
+      remainingEuros >= 1 && remainingEuros < 30
+        ? String(remainingEuros)
+        : "30";
+
     setDrawerGiftId(giftId);
     setActionTab(canPartialFundList && funded > 0 ? "partial" : "full");
+    setPledgeAmountStr(defaultPledge);
     setErrorMsg(null);
     setCopiedField(null);
     setShowOptionalSepaQr(false);
@@ -1051,6 +1060,11 @@ export function GuestListClient({
           error?: string;
           giftStatus?: GuestGiftStatus;
           giftFundedCents?: number;
+          updatedGifts?: Array<{
+            giftId?: string;
+            giftStatus?: GuestGiftStatus;
+            giftFundedCents?: number;
+          }>;
         };
 
         if (!res.ok || !data.ok) {
@@ -1059,17 +1073,49 @@ export function GuestListClient({
           );
         }
 
-        if (typeof data.giftFundedCents === "number") {
-          setFundedCentsOverrides((prev) => ({
-            ...prev,
-            [drawerGift.id]: data.giftFundedCents!,
-          }));
-        }
-        if (data.giftStatus) {
-          setStatusOverrides((prev) => ({
-            ...prev,
-            [drawerGift.id]: data.giftStatus!,
-          }));
+        const affectedList =
+          Array.isArray(data.updatedGifts) && data.updatedGifts.length > 0
+            ? data.updatedGifts
+            : [
+                {
+                  giftId: drawerGift.id,
+                  giftStatus: data.giftStatus,
+                  giftFundedCents: data.giftFundedCents,
+                },
+              ];
+
+        setFundedCentsOverrides((prev) => {
+          const next = { ...prev };
+          for (const g of affectedList) {
+            if (g.giftId && typeof g.giftFundedCents === "number") {
+              next[g.giftId] = g.giftFundedCents;
+            }
+          }
+          return next;
+        });
+
+        setStatusOverrides((prev) => {
+          const next = { ...prev };
+          for (const g of affectedList) {
+            if (g.giftId && g.giftStatus) {
+              next[g.giftId] = g.giftStatus;
+            }
+          }
+          return next;
+        });
+
+        if (action === "cancel") {
+          for (const g of affectedList) {
+            if (g.giftId && g.giftId !== drawerGift.id) {
+              try {
+                window.localStorage.removeItem(
+                  getParticipationStorageKey(g.giftId)
+                );
+              } catch {
+                // Ignorer
+              }
+            }
+          }
         }
       } else {
         if (action === "cancel") {
@@ -1263,7 +1309,7 @@ export function GuestListClient({
               </div>
             )}
 
-            {/* Compteur discret & bouton RSVP si rsvp_enabled */}
+            {/* Compteur discret */}
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cream-dark bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-ink shadow-2xs">
                 <GiftIcon className="h-3.5 w-3.5 text-forest" />
@@ -1280,54 +1326,67 @@ export function GuestListClient({
                   Participation libre 0 % frais
                 </span>
               )}
-
-              {initialList.rsvpEnabled && !rsvpConfirmed && (
-                <button
-                  type="button"
-                  onClick={() => setRsvpOpen((prev) => !prev)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold shadow-xs transition",
-                    activeTheme.primaryButtonClass
-                  )}
-                >
-                  <CalendarHeart className="h-3.5 w-3.5" />
-                  {rsvpOpen
-                    ? "Fermer le formulaire RSVP"
-                    : "Confirmer ma présence (RSVP)"}
-                </button>
-              )}
-
-              {initialList.rsvpEnabled && rsvpConfirmed && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRsvpConfirmed(null);
-                    setRsvpOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-forest/30 bg-forest-soft px-3.5 py-1.5 text-xs font-bold text-forest-ink hover:bg-white"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
-                  Présence envoyée ({rsvpConfirmed.guestName}) • Modifier
-                </button>
-              )}
             </div>
           </div>
 
-          {/* Formulaire RSVP dépliable intégré */}
-          {initialList.rsvpEnabled && rsvpOpen && !rsvpConfirmed && (
-            <form
-              onSubmit={handleRsvpSubmit}
-              className="mx-auto mt-5 grid max-w-2xl gap-3 rounded-xl border border-cream-dark bg-white p-4 text-left text-xs text-ink shadow-xs sm:grid-cols-2 sm:p-5"
-            >
-              <div className="sm:col-span-2">
-                <p className="font-serif text-base font-bold text-ink">
-                  Confirmer votre présence à la fête
-                </p>
-                <p className="text-[11px] text-muted">
-                  Indiquez aux parents si vous venez et signalez d&apos;éventuelles
-                  allergies alimentaires.
-                </p>
+          {/* Bandeau RSVP & Allergies très visible dès que rsvp_enabled */}
+          {initialList.rsvpEnabled && (
+            <div className="mx-auto mt-5 max-w-2xl rounded-2xl border-2 border-forest/25 bg-white/95 p-4 text-left text-ink shadow-sm backdrop-blur-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest-soft text-forest">
+                    <CalendarHeart className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="font-serif text-sm font-bold text-ink">
+                      {rsvpConfirmed
+                        ? `Présence enregistrée (${rsvpConfirmed.guestName})`
+                        : "Vous venez à la fête ?"}
+                    </p>
+                    <p className="text-[11px] leading-snug text-muted">
+                      {rsvpConfirmed
+                        ? rsvpConfirmed.attending
+                          ? `${rsvpConfirmed.adultsCount} adulte(s) • ${rsvpConfirmed.childrenCount} enfant(s)`
+                          : "Réponse enregistrée : absent(e)"
+                        : "Confirmez votre présence et signalez d'éventuelles allergies alimentaires aux parents."}
+                    </p>
+                  </div>
+                </div>
+
+                {!rsvpConfirmed ? (
+                  <button
+                    type="button"
+                    onClick={() => setRsvpOpen((prev) => !prev)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold shadow-xs transition",
+                      activeTheme.primaryButtonClass
+                    )}
+                  >
+                    <CalendarHeart className="h-3.5 w-3.5" />
+                    {rsvpOpen
+                      ? "Fermer le formulaire"
+                      : "Confirmer ma présence (RSVP)"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRsvpConfirmed(null);
+                      setRsvpOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-forest/30 bg-forest-soft px-3.5 py-1.5 text-xs font-bold text-forest-ink hover:bg-white"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
+                    Modifier ma réponse
+                  </button>
+                )}
               </div>
+
+              {rsvpOpen && !rsvpConfirmed && (
+                <form
+                  onSubmit={handleRsvpSubmit}
+                  className="mt-4 grid gap-3 border-t border-cream-dark pt-4 text-xs text-ink sm:grid-cols-2"
+                >
 
               <div>
                 <label
@@ -1480,6 +1539,8 @@ export function GuestListClient({
                 </button>
               </div>
             </form>
+              )}
+            </div>
           )}
         </header>
 

@@ -593,13 +593,16 @@ export function EventPackStudio({
         {!hasEventPack ? (
           <p className="mt-2 text-muted">
             Activez le Pack Fête pour recueillir les présences et allergies
-            alimentaires directement depuis la page invité.
+            alimentaires directement via le bandeau RSVP en haut de votre page
+            invité.
           </p>
         ) : rsvpLoading ? (
           <p className="mt-2 text-muted">Chargement des réponses RSVP...</p>
         ) : rsvps.length === 0 ? (
           <p className="mt-2 text-muted">
-            Aucune réponse RSVP reçue pour le moment.
+            Aucune réponse RSVP reçue pour le moment. Vos proches peuvent
+            répondre directement depuis le bandeau « Confirmer ma présence » en
+            haut de votre page invité.
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
@@ -664,8 +667,9 @@ export function EventPackStudio({
 
         {activeParticipations.length === 0 ? (
           <p className="mt-2 text-muted">
-            Les proches qui réservent ou participent apparaîtront ici pour
-            recevoir leur mot de remerciement.
+            Les proches qui réservent ou participent sur votre liste publique
+            apparaîtront automatiquement ici dès leur engagement pour que vous
+            puissiez générer et envoyer leur mot de remerciement.
           </p>
         ) : (
           <div className="mt-3 space-y-3">

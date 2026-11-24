@@ -243,7 +243,7 @@ function normalizeSuggestions(
   const safeName = profile.childName.trim() || "votre enfant";
   const normalized: GiftSuggestion[] = [];
 
-  for (let i = 0; i < rawItems.length && normalized.length < 5; i += 1) {
+  for (let i = 0; i < rawItems.length && normalized.length < 6; i += 1) {
     const raw = rawItems[i];
     if (!raw || typeof raw !== "object") continue;
     const obj = raw as Record<string, unknown>;
@@ -566,7 +566,7 @@ function rankSupabaseCatalog(
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
 
-  const slotsRemaining = Math.max(0, 5 - customIdeas.length);
+  const slotsRemaining = Math.max(0, 6 - customIdeas.length);
   const pickedCatalog = scored.slice(0, slotsRemaining);
   const qualifiedCatalogCount = pickedCatalog.filter(
     ({ isQualified }) => isQualified
@@ -587,7 +587,7 @@ function rankSupabaseCatalog(
         price,
         originalPrice,
         merchant: row.merchant,
-        aiScore: Math.max(90, 98 - customIdeas.length - index),
+        aiScore: Math.max(88, 98 - customIdeas.length - index * 2),
         isTopPick: index + customIdeas.length < 3,
         imageUrl: row.image_url,
         externalUrl: isSafeHttpsProductUrl(row.affiliate_url),
@@ -598,10 +598,57 @@ function rankSupabaseCatalog(
   );
 
   return {
-    suggestions: [...customIdeas, ...catalogSuggestions].slice(0, 5),
+    suggestions: [...customIdeas, ...catalogSuggestions]
+      .sort((a, b) => b.aiScore - a.aiScore)
+      .slice(0, 6),
     customInjectedCount: customIdeas.length,
     qualifiedCount: customIdeas.length + qualifiedCatalogCount,
   };
+}
+
+function finalizeSuggestions(
+  primary: GiftSuggestion[],
+  profile: ChildProfile,
+  catalogRows: CuratedCatalogRow[],
+  excludeSet: Set<string>
+): GiftSuggestion[] {
+  const seenTitles = new Set<string>();
+  const combined: GiftSuggestion[] = [];
+
+  const pushUnique = (item: GiftSuggestion) => {
+    const key = item.title.trim().toLowerCase();
+    if (!key || seenTitles.has(key)) return;
+    seenTitles.add(key);
+    combined.push(item);
+  };
+
+  for (const item of primary) {
+    pushUnique(item);
+  }
+
+  if (combined.length < 5) {
+    const fillerCatalog =
+      catalogRows.length > 0
+        ? rankSupabaseCatalog(catalogRows, profile, excludeSet).suggestions
+        : [];
+    const fillerMock = generateMockGiftSuggestions(profile);
+    for (const candidate of [...fillerCatalog, ...fillerMock]) {
+      if (combined.length >= 6) break;
+      const key = candidate.title.trim().toLowerCase();
+      if (excludeSet.has(key) || seenTitles.has(key)) continue;
+      pushUnique({
+        ...candidate,
+        aiScore: Math.min(candidate.aiScore, 88),
+        isTopPick: false,
+      });
+    }
+  }
+
+  combined.sort((a, b) => b.aiScore - a.aiScore);
+  return combined.slice(0, 6).map((item, idx) => ({
+    ...item,
+    isTopPick: idx < 3 && item.aiScore >= 90,
+  }));
 }
 
 async function callDirectGeminiApi(
@@ -641,7 +688,7 @@ async function callDirectGeminiApi(
       : "",
     `Catalogue vérifié disponible en priorité : ${JSON.stringify(catalogDigest)}`,
     "Consignes :",
-    "- Propose exactement 5 cadeaux pertinents en français, sûrs pour l'âge indiqué (pour Naissance / 0-2 ans, uniquement des articles premier âge sans petites pièces ni écran).",
+    "- Propose exactement 6 cadeaux pertinents en français, classés par aiScore décroissant (du plus pertinent au plus complémentaire), sûrs pour l'âge indiqué (pour Naissance / 0-2 ans, uniquement des articles premier âge sans petites pièces ni écran).",
     "- Pertinence stricte : privilégie les vrais matchs avec l'âge et les passions demandées ; ne comble pas avec un article hors-sujet. Si un article est seulement une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
     "- Si le parent a écrit une précision spécifique (ex: vélo, guitare, montre, lego, jeu de société), inclus en priorité une idée réaliste correspondante avec `externalUrl` HTTPS chez un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat).",
     "- Pour imageUrl, privilégie une vraie URL `https://` produit si disponible, ou un visuel du catalogue / `/images/*.svg` en secours.",
@@ -888,14 +935,14 @@ export async function POST(request: Request) {
         .update(
           hasNewQuotaColumn
             ? {
-                ai_curation_count: nextUsed,
-                ai_generations_used: nextUsed,
-                updated_at: nowIso,
-              }
+              ai_curation_count: nextUsed,
+              ai_generations_used: nextUsed,
+              updated_at: nowIso,
+            }
             : {
-                ai_generations_used: nextUsed,
-                updated_at: nowIso,
-              }
+              ai_generations_used: nextUsed,
+              updated_at: nowIso,
+            }
         )
         .eq("id", trackedListId);
 
@@ -967,12 +1014,18 @@ export async function POST(request: Request) {
     if (!isPremiumList && catalogRows.length > 0) {
       const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
       if (ranked.qualifiedCount >= 3) {
-        const suggestions = await enrichSuggestionImages(ranked.suggestions);
+        const enriched = await enrichSuggestionImages(ranked.suggestions);
+        const suggestions = finalizeSuggestions(
+          enriched,
+          profile,
+          catalogRows,
+          excludeSet
+        );
         const quota = await commitQuotaUsage();
         return jsonUtf8({
           ok: true,
           source: "supabase-curated-catalog-free",
-          engineLabel: "Catalogue Curaté CadeauBot • Plan Gratuit",
+          engineLabel: "Mon AI Personal Shopper",
           reasoningSummary: buildReasoningSummary(
             profile,
             ranked.customInjectedCount,
@@ -1016,13 +1069,18 @@ export async function POST(request: Request) {
             ? normalizeSuggestions(upstreamJson.suggestions, profile)
             : [];
           if (rawNormalized.length > 0) {
-            const suggestions = await enrichSuggestionImages(rawNormalized);
+            const enriched = await enrichSuggestionImages(rawNormalized);
+            const suggestions = finalizeSuggestions(
+              enriched,
+              profile,
+              catalogRows,
+              excludeSet
+            );
             const quota = await commitQuotaUsage();
             return jsonUtf8({
               ok: true,
               source: "n8n-webhook",
-              engineLabel:
-                upstreamJson.engineLabel || "Orchestrateur n8n • Gemini Pro",
+              engineLabel: "Mon AI Personal Shopper",
               reasoningSummary:
                 upstreamJson.reasoningSummary ||
                 buildReasoningSummary(profile, 0, excludeTitles.length),
@@ -1046,16 +1104,22 @@ export async function POST(request: Request) {
       excludeTitles
     );
     if (geminiResult) {
+      const suggestions = finalizeSuggestions(
+        geminiResult.suggestions,
+        profile,
+        catalogRows,
+        excludeSet
+      );
       const quota = await commitQuotaUsage();
       return jsonUtf8({
         ok: true,
         source: "gemini-direct",
-        engineLabel: `Google ${geminiResult.model} • Curation en direct`,
+        engineLabel: "Mon AI Personal Shopper",
         reasoningSummary: geminiResult.reasoningSummary,
         webhookId: `wh_gemini_${Math.random().toString(36).slice(2, 10)}`,
         latencyMs: Date.now() - startedAt,
         profile,
-        suggestions: geminiResult.suggestions,
+        suggestions,
         ...(quota ? { quota } : {}),
       });
     }
@@ -1077,12 +1141,18 @@ export async function POST(request: Request) {
           503
         );
       }
-      const suggestions = await enrichSuggestionImages(rawSuggestions);
+      const enriched = await enrichSuggestionImages(rawSuggestions);
+      const suggestions = finalizeSuggestions(
+        enriched,
+        profile,
+        catalogRows,
+        excludeSet
+      );
       const quota = await commitQuotaUsage();
       return jsonUtf8({
         ok: true,
         source: "supabase-curated-catalog-hybrid",
-        engineLabel: "Catalogue Curaté Supabase • Curation Hybride IA",
+        engineLabel: "Mon AI Personal Shopper",
         reasoningSummary: buildReasoningSummary(
           profile,
           customInjectedCount,
@@ -1108,17 +1178,18 @@ export async function POST(request: Request) {
         503
       );
     }
-    const localSuggestions = [...customIdeas, ...generateMockGiftSuggestions(profile)]
-      .filter((item, index, arr) =>
-        arr.findIndex((x) => x.title.toLowerCase() === item.title.toLowerCase()) === index
-      )
-      .slice(0, 5);
+    const localSuggestions = finalizeSuggestions(
+      [...customIdeas, ...generateMockGiftSuggestions(profile)],
+      profile,
+      catalogRows,
+      excludeSet
+    );
     const quota = await commitQuotaUsage();
 
     return jsonUtf8({
       ok: true,
       source: "n8n-hybrid-catalog-gemini",
-      engineLabel: "Mode Démonstration Locale • CadeauBot IA",
+      engineLabel: "Mon AI Personal Shopper",
       reasoningSummary: buildReasoningSummary(
         profile,
         customIdeas.length,

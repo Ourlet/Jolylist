@@ -66,10 +66,23 @@ export function translateAuthError(message: string | null | undefined): string {
     return "Un compte existe déjà avec cet email. Connectez-vous ou utilisez « Mot de passe oublié ? ».";
   }
   if (
-    lower.includes("password should be at least") ||
-    lower.includes("weak password")
+    lower.includes("character of each") ||
+    lower.includes("lowercase") ||
+    lower.includes("uppercase") ||
+    lower.includes("digits") ||
+    lower.includes("symbol")
   ) {
-    return "Le mot de passe doit contenir au moins 8 caractères.";
+    return "Mot de passe trop simple : utilisez au moins 8 caractères contenant une minuscule, une majuscule et un chiffre (et un caractère spécial si requis).";
+  }
+  if (
+    lower.includes("weak password") ||
+    lower.includes("easy to guess") ||
+    lower.includes("pwned")
+  ) {
+    return "Ce mot de passe est trop simple ou déjà compromis. Utilisez au moins 8 caractères mélangeant majuscules, minuscules, chiffres et un symbole.";
+  }
+  if (lower.includes("password should be at least")) {
+    return "Le mot de passe doit contenir au moins 8 caractères (avec majuscule, minuscule et chiffre).";
   }
   if (lower.includes("new password should be different from the old password")) {
     return "Le nouveau mot de passe doit être différent de l'ancien.";

@@ -78,7 +78,11 @@ export function UpgradePassModal({
   onDemoUnlock,
   onSyncSuccess,
 }: UpgradePassModalProps) {
-  const [selectedTier, setSelectedTier] = useState<PaidPremiumTier>(initialTier);
+  const sessionKey = `${listId}:${initialTier}:${open}`;
+  const [pickedForSession, setPickedForSession] = useState<{
+    key: string;
+    tier: PaidPremiumTier;
+  } | null>(null);
   const [waivedWithdrawal, setWaivedWithdrawal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -97,13 +101,23 @@ export function UpgradePassModal({
     return false;
   };
 
-  const activeSelection: PaidPremiumTier = isTierAlreadyIncluded(selectedTier)
-    ? alreadyRadar && !alreadyEvent
-      ? "event_pack"
-      : !alreadyRadar && alreadyEvent
-        ? "radar_pack"
-        : "full_pack"
-    : selectedTier;
+  // Si Pack Fête est déjà actif, ne proposer que le Pack Complet (combinaison des deux)
+  const visibleCards =
+    alreadyEvent && !alreadyRadar
+      ? PASS_CARDS.filter((card) => card.tier !== "radar_pack")
+      : PASS_CARDS;
+
+  const selectedTier =
+    pickedForSession?.key === sessionKey ? pickedForSession.tier : initialTier;
+
+  const activeSelection: PaidPremiumTier =
+    alreadyEvent && !alreadyRadar
+      ? "full_pack"
+      : isTierAlreadyIncluded(selectedTier)
+        ? alreadyRadar && !alreadyEvent
+          ? "full_pack"
+          : "full_pack"
+        : selectedTier;
 
   const selectedPass = PREMIUM_PASSES[activeSelection];
 
@@ -200,9 +214,14 @@ export function UpgradePassModal({
           </div>
         )}
 
-        {/* Comparatif des 3 Pass */}
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          {PASS_CARDS.map((card) => {
+        {/* Comparatif des Pass */}
+        <div
+          className={cn(
+            "mt-5 grid gap-3",
+            visibleCards.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"
+          )}
+        >
+          {visibleCards.map((card) => {
             const def = PREMIUM_PASSES[card.tier];
             const disabled = isTierAlreadyIncluded(card.tier);
             const active = activeSelection === card.tier && !disabled;
@@ -211,7 +230,9 @@ export function UpgradePassModal({
                 key={card.tier}
                 type="button"
                 disabled={disabled}
-                onClick={() => setSelectedTier(card.tier)}
+                onClick={() =>
+                  setPickedForSession({ key: sessionKey, tier: card.tier })
+                }
                 className={cn(
                   "relative flex flex-col justify-between rounded-xl border p-4 text-left transition",
                   disabled
