@@ -518,6 +518,105 @@ export function GuestListClient({
   const drawerMyParticipation = drawerGift
     ? localParticipations[drawerGift.id] ?? null
     : null;
+  const activeDrawerParticipationId =
+    drawerMyParticipation?.participationId ?? null;
+  const activeDrawerCancelToken = drawerMyParticipation?.cancelToken ?? null;
+  const activeDrawerIsLegacy = Boolean(
+    drawerMyParticipation?.isLegacyReservation
+  );
+
+  // Synchroniser les instructions directes (IBAN, QR-facture, adresse) depuis le serveur
+  // pour refléter toute mise à jour parent sur une participation déjà mémorisée en localStorage
+  useEffect(() => {
+    if (
+      !isSupabaseList ||
+      !drawerGiftId ||
+      !activeDrawerParticipationId ||
+      !activeDrawerCancelToken ||
+      activeDrawerIsLegacy
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const giftId = drawerGiftId;
+    const participationId = activeDrawerParticipationId;
+    const cancelToken = activeDrawerCancelToken;
+
+    async function syncParticipationInstructions() {
+      try {
+        const res = await fetch(
+          `/api/participations?participationId=${encodeURIComponent(participationId)}&cancelToken=${encodeURIComponent(cancelToken)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          cancelled?: boolean;
+          amountEuros?: number;
+          paymentReference?: string;
+          directPaymentInstructions?: DirectPaymentInstructions | null;
+        };
+        if (!data.ok || cancelled) return;
+
+        if (data.cancelled) {
+          try {
+            window.localStorage.removeItem(getParticipationStorageKey(giftId));
+          } catch {
+            // Ignorer
+          }
+          setLocalParticipations((prev) => {
+            if (!prev[giftId]) return prev;
+            const next = { ...prev };
+            delete next[giftId];
+            return next;
+          });
+          return;
+        }
+
+        if (data.directPaymentInstructions) {
+          setLocalParticipations((prev) => {
+            const current = prev[giftId];
+            if (!current || current.participationId !== participationId) {
+              return prev;
+            }
+            const updated: LocalParticipationRecord = {
+              ...current,
+              ...(typeof data.amountEuros === "number" && data.amountEuros > 0
+                ? { amountEuros: data.amountEuros }
+                : {}),
+              ...(data.paymentReference
+                ? { paymentReference: data.paymentReference }
+                : {}),
+              directPaymentInstructions: data.directPaymentInstructions!,
+            };
+            try {
+              window.localStorage.setItem(
+                getParticipationStorageKey(giftId),
+                JSON.stringify(updated)
+              );
+            } catch {
+              // Ignorer
+            }
+            return { ...prev, [giftId]: updated };
+          });
+        }
+      } catch {
+        // Garder le cache local en cas de perte réseau passagère
+      }
+    }
+
+    void syncParticipationInstructions();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isSupabaseList,
+    drawerGiftId,
+    activeDrawerParticipationId,
+    activeDrawerCancelToken,
+    activeDrawerIsLegacy,
+  ]);
   const drawerIsAddingAnother = drawerGift
     ? Boolean(newPledgeModeByGift[drawerGift.id])
     : false;

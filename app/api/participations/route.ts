@@ -25,8 +25,11 @@ import {
 import { getSupabaseAdminClient } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+const GET_RATE_LIMIT = 40;
 const POST_RATE_LIMIT = 15;
 const PATCH_RATE_LIMIT = 20;
+const LIST_PAYMENT_SELECT =
+  "id, slug, parent_id, title, status, partial_funding_enabled, payment_beneficiary, payment_iban, payment_bic, payment_twint_phone, payment_wero_contact, external_pot_url, external_pot_label, share_shipping_on_reserve, shipping_address_json";
 const RATE_WINDOW_MS = 5 * 60_000;
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -105,6 +108,309 @@ function normalizeShippingAddress(
   }
 
   return { fullName, street, postalCode, city, country, phone };
+}
+
+type SupabaseAdminClient = NonNullable<
+  ReturnType<typeof getSupabaseAdminClient>
+>;
+
+interface ListPaymentRow {
+  id: string;
+  slug: string;
+  parent_id: string | null;
+  title: string | null;
+  status: string | null;
+  partial_funding_enabled: boolean | null;
+  payment_beneficiary: string | null;
+  payment_iban: string | null;
+  payment_bic: string | null;
+  payment_twint_phone: string | null;
+  payment_wero_contact: string | null;
+  external_pot_url: string | null;
+  external_pot_label: string | null;
+  share_shipping_on_reserve: boolean | null;
+  shipping_address_json: unknown;
+}
+
+function jsonNoStore(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function buildDirectPaymentInstructions(
+  supabaseAdmin: SupabaseAdminClient,
+  listRow: ListPaymentRow,
+  options: {
+    participationType: ParticipationType;
+    totalAmountEuros: number;
+    paymentReference: string;
+  }
+) {
+  const hasIbanConfigured = isValidIban(listRow.payment_iban);
+  const cleanTwint =
+    sanitizePromptText(listRow.payment_twint_phone, 30) || null;
+  const cleanWero =
+    sanitizePromptText(listRow.payment_wero_contact, 120) || null;
+  const rawPotUrl =
+    typeof listRow.external_pot_url === "string"
+      ? listRow.external_pot_url.trim()
+      : "";
+  const parsedPotUrl = rawPotUrl ? parseSafePublicUrl(rawPotUrl) : null;
+  const safePotUrl =
+    parsedPotUrl && parsedPotUrl.protocol === "https:"
+      ? parsedPotUrl.toString()
+      : null;
+
+  let profileRow: Record<string, unknown> | null = null;
+  if (
+    listRow.parent_id &&
+    (hasIbanConfigured ||
+      (options.participationType === "full_reservation" &&
+        listRow.share_shipping_on_reserve === true))
+  ) {
+    const { data: prof } = await supabaseAdmin
+      .from("profiles")
+      .select(
+        "full_name, phone, shipping_street, shipping_postal_code, shipping_city, shipping_country"
+      )
+      .eq("id", listRow.parent_id)
+      .maybeSingle();
+    profileRow = (prof as Record<string, unknown> | null) ?? null;
+  }
+
+  const beneficiary =
+    sanitizePromptText(listRow.payment_beneficiary, 120) ||
+    sanitizePromptText(profileRow?.full_name, 120) ||
+    "Parents de la liste";
+
+  const listAddr =
+    (listRow.shipping_address_json as Record<string, unknown> | null) ?? {};
+  const creditorPostalCode = String(
+    listAddr.postalCode || profileRow?.shipping_postal_code || ""
+  ).trim();
+  const creditorCity = String(
+    listAddr.city || profileRow?.shipping_city || ""
+  ).trim();
+  const creditorStreet = String(
+    listAddr.street || profileRow?.shipping_street || ""
+  ).trim();
+  const rawListCountry = String(listAddr.country || "").trim();
+  const rawProfileCountry = String(profileRow?.shipping_country || "").trim();
+  const ibanCountryCode = listRow.payment_iban
+    ? getIbanCountryCode(String(listRow.payment_iban))
+    : "";
+  const resolvedCreditorCountry =
+    ibanCountryCode === "CH" || ibanCountryCode === "LI"
+      ? rawProfileCountry && rawProfileCountry.toLowerCase() !== "france"
+        ? rawProfileCountry
+        : rawListCountry && rawListCountry.toLowerCase() !== "france"
+          ? rawListCountry
+          : /^\d{4}$/.test(creditorPostalCode)
+            ? ibanCountryCode
+            : rawListCountry || rawProfileCountry || ibanCountryCode
+      : rawListCountry || rawProfileCountry || "France";
+
+  const bankQr =
+    hasIbanConfigured && listRow.payment_iban
+      ? buildDirectTransferQr({
+          beneficiary,
+          iban: String(listRow.payment_iban),
+          bic: listRow.payment_bic,
+          amountEuros: options.totalAmountEuros,
+          reference: options.paymentReference,
+          creditorAddress: {
+            street: creditorStreet || null,
+            postalCode: creditorPostalCode || null,
+            city: creditorCity || null,
+            country: resolvedCreditorCountry || null,
+          },
+          includeStreet: listRow.share_shipping_on_reserve === true,
+        })
+      : null;
+
+  const bankTransfer =
+    hasIbanConfigured && listRow.payment_iban && bankQr
+      ? {
+          beneficiary,
+          iban: normalizeIban(String(listRow.payment_iban)),
+          ibanFormatted: formatIban(String(listRow.payment_iban)),
+          bic: isValidBic(listRow.payment_bic)
+            ? normalizeBic(String(listRow.payment_bic))
+            : null,
+          sepaQrPayload: bankQr.payload ?? "",
+          qrFormat: bankQr.format,
+          qrRecommended: bankQr.recommendedByDefault,
+          ibanCountry: bankQr.countryCode,
+          qrMissingReason: bankQr.missingReason ?? null,
+        }
+      : null;
+
+  const externalPot = safePotUrl
+    ? {
+        url: safePotUrl,
+        label:
+          sanitizePromptText(listRow.external_pot_label, 80) ||
+          "Cagnotte externe des parents",
+      }
+    : null;
+
+  const shippingAddress =
+    options.participationType === "full_reservation" &&
+    listRow.share_shipping_on_reserve === true
+      ? normalizeShippingAddress(
+          listRow.shipping_address_json as Record<string, unknown> | null,
+          profileRow
+        )
+      : null;
+
+  const directPaymentInstructions = {
+    ...(bankTransfer ? { bankTransfer } : {}),
+    ...(cleanTwint ? { twintPhone: cleanTwint } : {}),
+    ...(cleanWero ? { weroContact: cleanWero } : {}),
+    ...(externalPot ? { externalPot } : {}),
+    ...(shippingAddress ? { shippingAddress } : {}),
+  };
+
+  return {
+    directPaymentInstructions,
+    bankTransfer,
+    externalPot,
+    shippingAddress,
+    cleanTwint,
+    cleanWero,
+  };
+}
+
+/**
+ * GET /api/participations?participationId=...&cancelToken=...
+ * Recalcule dynamiquement les instructions de paiement direct (IBAN, QR-facture, adresse)
+ * à partir des paramètres actuels du parent afin que toute mise à jour soit reflétée côté invité.
+ */
+export async function GET(request: Request) {
+  try {
+    const rate = checkRateLimit(
+      `participations-get:${getClientIp(request)}`,
+      GET_RATE_LIMIT,
+      RATE_WINDOW_MS
+    );
+    if (!rate.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const url = new URL(request.url);
+    const participationId = (
+      url.searchParams.get("participationId") ?? ""
+    ).trim();
+    const cancelToken = (url.searchParams.get("cancelToken") ?? "").trim();
+
+    if (!isUuid(participationId) || cancelToken.length < 16) {
+      return jsonNoStore(
+        { ok: false, error: "Paramètres de participation invalides." },
+        400
+      );
+    }
+
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      return jsonNoStore(
+        { ok: false, error: "Service Supabase Admin indisponible." },
+        503
+      );
+    }
+
+    const cancelTokenHash = sha256Hex(cancelToken);
+    const { data: partRow, error: partErr } = await supabaseAdmin
+      .from("gift_participations")
+      .select(
+        "id, list_id, gift_id, participation_type, amount_cents, payment_reference, status"
+      )
+      .eq("id", participationId)
+      .eq("cancel_token_hash", cancelTokenHash)
+      .maybeSingle();
+
+    if (partErr || !partRow) {
+      return jsonNoStore(
+        { ok: false, error: "Participation introuvable." },
+        404
+      );
+    }
+
+    if (partRow.status === "cancelled") {
+      return jsonNoStore({ ok: true, cancelled: true }, 200);
+    }
+
+    const { data: siblingRows } = await supabaseAdmin
+      .from("gift_participations")
+      .select("amount_cents")
+      .eq("list_id", partRow.list_id)
+      .eq("payment_reference", partRow.payment_reference)
+      .eq("cancel_token_hash", cancelTokenHash)
+      .neq("status", "cancelled");
+
+    const summedCents = (siblingRows ?? []).reduce(
+      (sum, row) => sum + Number(row.amount_cents ?? 0),
+      0
+    );
+    const totalAllocatedCents =
+      summedCents > 0 ? summedCents : Number(partRow.amount_cents ?? 0);
+    const totalAmountEuros = Math.round(totalAllocatedCents) / 100;
+
+    const { data: listRow, error: listErr } = await supabaseAdmin
+      .from("lists")
+      .select(LIST_PAYMENT_SELECT)
+      .eq("id", partRow.list_id)
+      .maybeSingle();
+
+    if (listErr || !listRow) {
+      return jsonNoStore({ ok: false, error: "Liste introuvable." }, 404);
+    }
+
+    const participationType: ParticipationType =
+      partRow.participation_type === "partial_pledge"
+        ? "partial_pledge"
+        : "full_reservation";
+
+    const { directPaymentInstructions } = await buildDirectPaymentInstructions(
+      supabaseAdmin,
+      listRow as ListPaymentRow,
+      {
+        participationType,
+        totalAmountEuros,
+        paymentReference: String(partRow.payment_reference),
+      }
+    );
+
+    return jsonNoStore(
+      {
+        ok: true,
+        cancelled: false,
+        status: partRow.status,
+        amountEuros: totalAmountEuros,
+        paymentReference: partRow.payment_reference,
+        directPaymentInstructions,
+      },
+      200
+    );
+  } catch {
+    return jsonNoStore(
+      { ok: false, error: "Impossible de rafraîchir la participation." },
+      400
+    );
+  }
 }
 
 /**
@@ -223,9 +529,7 @@ export async function POST(request: Request) {
 
     const { data: listRow, error: listErr } = await supabaseAdmin
       .from("lists")
-      .select(
-        "id, slug, parent_id, title, status, partial_funding_enabled, payment_beneficiary, payment_iban, payment_bic, payment_twint_phone, payment_wero_contact, external_pot_url, external_pot_label, share_shipping_on_reserve, shipping_address_json"
-      )
+      .select(LIST_PAYMENT_SELECT)
       .eq("id", giftRow.list_id)
       .maybeSingle();
 
@@ -412,115 +716,20 @@ export async function POST(request: Request) {
       allocations.reduce((acc, a) => acc + a.allocatedCents, 0) || amountCents;
     const totalAmountEuros = Math.round(totalAllocatedCents) / 100;
 
-    let profileRow: Record<string, unknown> | null = null;
-    if (
-      listRow.parent_id &&
-      (hasIbanConfigured ||
-        (participationType === "full_reservation" &&
-          listRow.share_shipping_on_reserve === true))
-    ) {
-      const { data: prof } = await supabaseAdmin
-        .from("profiles")
-        .select(
-          "full_name, phone, shipping_street, shipping_postal_code, shipping_city, shipping_country"
-        )
-        .eq("id", listRow.parent_id)
-        .maybeSingle();
-      profileRow = (prof as Record<string, unknown> | null) ?? null;
-    }
-
-    const beneficiary =
-      sanitizePromptText(listRow.payment_beneficiary, 120) ||
-      sanitizePromptText(profileRow?.full_name, 120) ||
-      "Parents de la liste";
-
-    const listAddr =
-      (listRow.shipping_address_json as Record<string, unknown> | null) ?? {};
-    const creditorPostalCode = String(
-      listAddr.postalCode || profileRow?.shipping_postal_code || ""
-    ).trim();
-    const creditorCity = String(
-      listAddr.city || profileRow?.shipping_city || ""
-    ).trim();
-    const creditorStreet = String(
-      listAddr.street || profileRow?.shipping_street || ""
-    ).trim();
-    const rawListCountry = String(listAddr.country || "").trim();
-    const rawProfileCountry = String(profileRow?.shipping_country || "").trim();
-    const ibanCountryCode = listRow.payment_iban
-      ? getIbanCountryCode(String(listRow.payment_iban))
-      : "";
-    const resolvedCreditorCountry =
-      ibanCountryCode === "CH" || ibanCountryCode === "LI"
-        ? rawProfileCountry && rawProfileCountry.toLowerCase() !== "france"
-          ? rawProfileCountry
-          : rawListCountry && rawListCountry.toLowerCase() !== "france"
-            ? rawListCountry
-            : /^\d{4}$/.test(creditorPostalCode)
-              ? ibanCountryCode
-              : rawListCountry || rawProfileCountry || ibanCountryCode
-        : rawListCountry || rawProfileCountry || "France";
-
-    const bankQr =
-      hasIbanConfigured && listRow.payment_iban
-        ? buildDirectTransferQr({
-            beneficiary,
-            iban: String(listRow.payment_iban),
-            bic: listRow.payment_bic as string | null,
-            amountEuros: totalAmountEuros,
-            reference: paymentReference,
-            creditorAddress: {
-              street: creditorStreet || null,
-              postalCode: creditorPostalCode || null,
-              city: creditorCity || null,
-              country: resolvedCreditorCountry || null,
-            },
-            includeStreet: listRow.share_shipping_on_reserve === true,
-          })
-        : null;
-
-    const bankTransfer =
-      hasIbanConfigured && listRow.payment_iban && bankQr
-        ? {
-            beneficiary,
-            iban: normalizeIban(String(listRow.payment_iban)),
-            ibanFormatted: formatIban(String(listRow.payment_iban)),
-            bic: isValidBic(listRow.payment_bic as string | null)
-              ? normalizeBic(String(listRow.payment_bic))
-              : null,
-            sepaQrPayload: bankQr.payload ?? "",
-            qrFormat: bankQr.format,
-            qrRecommended: bankQr.recommendedByDefault,
-            ibanCountry: bankQr.countryCode,
-            qrMissingReason: bankQr.missingReason ?? null,
-          }
-        : null;
-
-    const externalPot = safePotUrl
-      ? {
-          url: safePotUrl,
-          label:
-            sanitizePromptText(listRow.external_pot_label, 80) ||
-            "Cagnotte externe des parents",
-        }
-      : null;
-
-    const shippingAddress =
-      participationType === "full_reservation" &&
-      listRow.share_shipping_on_reserve === true
-        ? normalizeShippingAddress(
-            listRow.shipping_address_json as Record<string, unknown> | null,
-            profileRow
-          )
-        : null;
-
-    const directPaymentInstructions = {
-      ...(bankTransfer ? { bankTransfer } : {}),
-      ...(cleanTwint ? { twintPhone: cleanTwint } : {}),
-      ...(cleanWero ? { weroContact: cleanWero } : {}),
-      ...(externalPot ? { externalPot } : {}),
-      ...(shippingAddress ? { shippingAddress } : {}),
-    };
+    const {
+      directPaymentInstructions,
+      bankTransfer,
+      externalPot,
+      shippingAddress,
+    } = await buildDirectPaymentInstructions(
+      supabaseAdmin,
+      listRow as ListPaymentRow,
+      {
+        participationType,
+        totalAmountEuros,
+        paymentReference,
+      }
+    );
 
     const listTitle =
       sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
