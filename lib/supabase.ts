@@ -557,6 +557,8 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       premium_tier,
       ai_curation_count,
       theme_style,
+      theme_preset,
+      welcome_message,
       cover_image_url,
       event_time,
       event_location,
@@ -997,23 +999,18 @@ export async function fetchPublicGiftListBySlug(
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: rawListRow, error: initialListErr } = useServiceClient
-    ? await client
-      .from("lists")
-      .select(
-        "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled, payment_iban, payment_twint_phone, payment_wero_contact, external_pot_url, theme_preset, welcome_message"
-      )
-      .eq("slug", resolvedSlug)
-      .eq("status", "active")
-      .maybeSingle()
-    : await client
-      .from("lists")
-      .select(
-        "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled"
-      )
-      .eq("slug", resolvedSlug)
-      .eq("status", "active")
-      .maybeSingle();
+  const v2PublicCols =
+    "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled";
+  const v2CoreCols = useServiceClient
+    ? `${v2PublicCols}, payment_iban, payment_twint_phone, payment_wero_contact, external_pot_url`
+    : v2PublicCols;
+
+  const { data: rawListRow, error: initialListErr } = await client
+    .from("lists")
+    .select(`${v2CoreCols}, theme_preset, welcome_message`)
+    .eq("slug", resolvedSlug)
+    .eq("status", "active")
+    .maybeSingle();
 
   let listRow: Record<string, unknown> | null =
     (rawListRow as unknown as Record<string, unknown> | null) ?? null;
@@ -1024,16 +1021,33 @@ export async function fetchPublicGiftListBySlug(
     (listErr.code === "42703" ||
       /does not exist|column/i.test(listErr.message))
   ) {
-    const fallback = await client
+    const coreRetry = await client
       .from("lists")
-      .select(
-        "id, slug, title, occasion, event_date, status, is_premium, share_shipping_on_reserve"
-      )
+      .select(v2CoreCols)
       .eq("slug", resolvedSlug)
       .eq("status", "active")
       .maybeSingle();
-    listRow = (fallback.data as unknown as Record<string, unknown> | null) ?? null;
-    listErr = fallback.error;
+    listRow =
+      (coreRetry.data as unknown as Record<string, unknown> | null) ?? null;
+    listErr = coreRetry.error;
+
+    if (
+      listErr &&
+      (listErr.code === "42703" ||
+        /does not exist|column/i.test(listErr.message))
+    ) {
+      const fallback = await client
+        .from("lists")
+        .select(
+          "id, slug, title, occasion, event_date, status, is_premium, share_shipping_on_reserve"
+        )
+        .eq("slug", resolvedSlug)
+        .eq("status", "active")
+        .maybeSingle();
+      listRow =
+        (fallback.data as unknown as Record<string, unknown> | null) ?? null;
+      listErr = fallback.error;
+    }
   }
 
   if (listErr || !listRow) return null;

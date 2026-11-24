@@ -39,7 +39,9 @@ alter table public.lists
   add column if not exists event_time text,
   add column if not exists event_location text,
   add column if not exists rsvp_enabled boolean not null default false,
-  add column if not exists invitation_text text;
+  add column if not exists invitation_text text,
+  add column if not exists theme_preset text not null default 'classic',
+  add column if not exists welcome_message text;
 
 -- Synchronisation idempotente avec les colonnes V2 existantes (`is_premium`, `ai_generations_used`)
 update public.lists
