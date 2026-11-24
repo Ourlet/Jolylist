@@ -87,7 +87,7 @@ export default function NouvelleListePage() {
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedGifts, setSelectedGifts] = useState<GiftSuggestion[]>([]);
 
-  // Modale compacte d'ajout par URL à l'étape 2
+  // Modale compacte d'ajout manuel ou par URL à l'étape 2
   const [showUrlModal, setShowUrlModal] = useState(false);
   const [externalUrlInput, setExternalUrlInput] = useState("");
   const [isExtractingUrl, setIsExtractingUrl] = useState(false);
@@ -97,6 +97,7 @@ export default function NouvelleListePage() {
     title: string;
     merchant: string;
     price: string;
+    category: string;
     imageUrl: string;
     externalUrl: string;
   } | null>(null);
@@ -299,6 +300,45 @@ export default function NouvelleListePage() {
     }
   };
 
+  const openAddGiftModal = (prefillTitle?: string) => {
+    setUrlError(null);
+    setUrlImageNotice(null);
+    setExternalUrlInput("");
+    setUrlDraft({
+      title: prefillTitle?.trim() || "",
+      merchant: "",
+      price: "35",
+      category: "",
+      imageUrl: "",
+      externalUrl: "",
+    });
+    setShowUrlModal(true);
+  };
+
+  const goToManualSelection = (openModal = false) => {
+    setAiError(null);
+    goToStep(2);
+    if (openModal) {
+      openAddGiftModal(profile.description.trim() || undefined);
+    }
+  };
+
+  useEffect(() => {
+    if (!showUrlModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowUrlModal(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showUrlModal]);
+
   const toggleGiftInList = (gift: GiftSuggestion) => {
     setSelectedGifts((prev) => {
       const exists = prev.some((item) => item.id === gift.id);
@@ -311,9 +351,10 @@ export default function NouvelleListePage() {
   const handleAnalyzeExternalUrl = async () => {
     setUrlError(null);
     setUrlImageNotice(null);
-    if (!externalUrlInput.trim()) {
+    const trimmedUrl = externalUrlInput.trim();
+    if (!trimmedUrl) {
       setUrlError(
-        "Collez le lien d'un article (ex : https://www.oxybul.com/...)"
+        "Collez le lien d'un article ou saisissez directement votre cadeau ci-dessous."
       );
       return;
     }
@@ -323,7 +364,7 @@ export default function NouvelleListePage() {
       const res = await fetch("/api/extract-gift-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: externalUrlInput.trim() }),
+        body: JSON.stringify({ url: trimmedUrl }),
       });
       const data = (await res.json()) as {
         ok: boolean;
@@ -339,7 +380,18 @@ export default function NouvelleListePage() {
       };
 
       if (!res.ok || !data.ok || !data.gift) {
-        setUrlError(data.error ?? "Impossible d'analyser cette URL.");
+        setUrlError(
+          data.error ??
+            "Extraction automatique indisponible : vous pouvez tout de même compléter la fiche manuellement ci-dessous."
+        );
+        setUrlDraft((prev) => ({
+          title: prev?.title ?? "",
+          merchant: prev?.merchant ?? "",
+          price: prev?.price ?? "35",
+          category: prev?.category ?? "",
+          imageUrl: prev?.imageUrl ?? "",
+          externalUrl: trimmedUrl,
+        }));
         return;
       }
 
@@ -349,15 +401,26 @@ export default function NouvelleListePage() {
         );
       }
 
-      setUrlDraft({
-        title: data.gift.title,
-        merchant: data.gift.merchant,
-        price: String(data.gift.price),
-        imageUrl: data.gift.imageUrl,
-        externalUrl: data.gift.externalUrl,
-      });
+      setUrlDraft((prev) => ({
+        title: data.gift!.title,
+        merchant: data.gift!.merchant,
+        price: String(data.gift!.price),
+        category: prev?.category ?? "",
+        imageUrl: data.gift!.imageUrl,
+        externalUrl: data.gift!.externalUrl,
+      }));
     } catch {
-      setUrlError("Erreur réseau lors de l'analyse du lien.");
+      setUrlError(
+        "Erreur réseau lors de l'analyse du lien : complétez la fiche manuellement ci-dessous."
+      );
+      setUrlDraft((prev) => ({
+        title: prev?.title ?? "",
+        merchant: prev?.merchant ?? "",
+        price: prev?.price ?? "35",
+        category: prev?.category ?? "",
+        imageUrl: prev?.imageUrl ?? "",
+        externalUrl: trimmedUrl,
+      }));
     } finally {
       setIsExtractingUrl(false);
     }
@@ -368,24 +431,30 @@ export default function NouvelleListePage() {
     if (!urlDraft || !urlDraft.title.trim()) return;
     const basePrice = Math.max(
       1,
-      Math.round((Number(urlDraft.price) || 40) * 100) / 100
+      Math.round((Number(urlDraft.price) || 35) * 100) / 100
     );
+    const cleanExternalUrl =
+      urlDraft.externalUrl.trim() || externalUrlInput.trim() || undefined;
+    const cleanCategory = urlDraft.category.trim() || "Ajout manuel";
 
     const customGift: GiftSuggestion = {
       id: `url-${Date.now()}`,
       title: urlDraft.title.trim(),
-      category: "Lien choisi par le parent",
+      category: cleanCategory,
       passions: [],
       price: basePrice,
       originalPrice: basePrice,
-      merchant: urlDraft.merchant.trim() || "Boutique externe",
+      merchant: urlDraft.merchant.trim() || "Boutique au choix",
       aiScore: 100,
       isTopPick: false,
-      imageUrl: urlDraft.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal:
-        "Cadeau identifié directement par le parent. Le comparateur suivra les offres chez les marchands.",
-      stockStatus: "Lien externe • Comparateur disponible",
-      externalUrl: urlDraft.externalUrl,
+      imageUrl: urlDraft.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
+      whyIdeal: cleanExternalUrl
+        ? "Cadeau identifié directement par le parent. Le comparateur suivra les offres chez les marchands."
+        : "Cadeau ajouté manuellement par les parents.",
+      stockStatus: cleanExternalUrl
+        ? "Lien externe • Comparateur disponible"
+        : "Ajout manuel • Prêt à réserver",
+      ...(cleanExternalUrl ? { externalUrl: cleanExternalUrl } : {}),
     };
 
     setSelectedGifts((prev) => [...prev, customGift]);
@@ -645,7 +714,8 @@ export default function NouvelleListePage() {
     {
       num: 2 as const,
       label: "2. Sélection",
-      unlocked: suggestions.length > 0 || selectedGifts.length > 0,
+      unlocked:
+        suggestions.length > 0 || selectedGifts.length > 0 || step >= 2,
     },
     {
       num: 3 as const,
@@ -1015,9 +1085,17 @@ export default function NouvelleListePage() {
               </div>
 
               {aiError && (
-                <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-xs font-medium text-terracotta-ink">
-                  {aiError}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-xs font-medium text-terracotta-ink">
+                  <span>{aiError}</span>
+                  <button
+                    type="button"
+                    onClick={() => goToManualSelection(true)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-forest px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Ajouter mes cadeaux manuellement →</span>
+                  </button>
+                </div>
               )}
 
               {isGenerating && (
@@ -1041,7 +1119,17 @@ export default function NouvelleListePage() {
                 </div>
               )}
 
-              <div className="flex justify-end pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => goToManualSelection(false)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-sm border border-outline-variant bg-white px-5 py-3 text-xs font-semibold text-ink transition-colors hover:border-forest hover:bg-cream sm:w-auto sm:text-sm"
+                >
+                  <Plus className="h-4 w-4 text-forest" />
+                  <span>Composer sans IA (ajout manuel) →</span>
+                </button>
+
                 <button
                   type="button"
                   disabled={isGenerating}
@@ -1071,7 +1159,9 @@ export default function NouvelleListePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-semibold text-white">
                       <Sparkles className="h-3 w-3" />
-                      {aiEngineLabel || "Curation IA CadeauBot"}
+                      {suggestions.length === 0
+                        ? "Sélection manuelle"
+                        : aiEngineLabel || "Curation IA CadeauBot"}
                     </span>
                     <span className="text-xs font-semibold text-ink">
                       {profile.childName || "Votre enfant"} •{" "}
@@ -1080,29 +1170,27 @@ export default function NouvelleListePage() {
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-forest-ink">
-                    {aiReasoningSummary ||
-                      `${displayGridGifts.length} idées prêtes à être ajoutées à la liste.`}
+                    {suggestions.length === 0
+                      ? "Ajoutez vos propres idées cadeaux à la main ou via un lien marchand."
+                      : aiReasoningSummary ||
+                        `${displayGridGifts.length} idées prêtes à être ajoutées à la liste.`}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setUrlError(null);
-                      setUrlImageNotice(null);
-                      setShowUrlModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-sm border border-forest/35 bg-white px-3.5 py-1.5 text-xs font-semibold text-forest-ink transition-colors hover:border-forest hover:bg-forest-soft/60"
+                    onClick={() => openAddGiftModal()}
+                    className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-3.5 py-1.5 text-xs font-semibold text-white transition hover:opacity-95"
                   >
-                    <Link2 className="h-3.5 w-3.5" />
-                    + Ajouter un cadeau via URL
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Ajouter un cadeau</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isGenerating}
-                    onClick={() => void handleGenerate(true)}
+                    onClick={() => void handleGenerate(suggestions.length > 0)}
                     className="inline-flex items-center gap-1.5 rounded-sm border border-terracotta/40 bg-white px-3.5 py-1.5 text-xs font-semibold text-terracotta-ink transition-colors hover:border-terracotta hover:bg-terracotta-soft disabled:opacity-60"
                   >
                     {isGenerating ? (
@@ -1110,7 +1198,9 @@ export default function NouvelleListePage() {
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
-                    Régénérer d&apos;autres idées
+                    {suggestions.length > 0
+                      ? "Régénérer d'autres idées"
+                      : "Essayer l'assistant IA"}
                   </button>
 
                   <button
@@ -1129,16 +1219,50 @@ export default function NouvelleListePage() {
                 </p>
               )}
 
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {displayGridGifts.map((gift) => (
-                  <GiftCard
-                    key={gift.id}
-                    gift={gift}
-                    isAdded={selectedGifts.some((item) => item.id === gift.id)}
-                    onToggleAdd={toggleGiftInList}
-                  />
-                ))}
-              </div>
+              {displayGridGifts.length === 0 ? (
+                <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-cream-dark bg-cream/35 px-6 py-12 text-center">
+                  <div className="max-w-md space-y-1.5">
+                    <h3 className="font-serif text-xl font-bold text-ink">
+                      Ajoutez vos premiers cadeaux à la liste
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted">
+                      Saisissez directement le nom, le prix et le marchand de
+                      votre choix (ou collez une URL produit), même sans
+                      suggestion IA.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openAddGiftModal()}
+                      className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Ajouter un cadeau manuellement</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => void handleGenerate(false)}
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-terracotta/40 bg-white px-4 py-2.5 text-xs font-semibold text-terracotta-ink hover:bg-terracotta-soft disabled:opacity-60"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Réessayer l&apos;assistant IA</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {displayGridGifts.map((gift) => (
+                    <GiftCard
+                      key={gift.id}
+                      gift={gift}
+                      isAdded={selectedGifts.some((item) => item.id === gift.id)}
+                      onToggleAdd={toggleGiftInList}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1854,26 +1978,30 @@ export default function NouvelleListePage() {
         </div>
       )}
 
-      {/* PETITE MODALE D'EXTRACTION URL (ÉTAPE 2 UNIQUEMENT) */}
-      {showUrlModal && (
+      {/* MODALE D'AJOUT DE CADEAU (MANUEL OU VIA URL) */}
+      {showUrlModal && urlDraft && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="url-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/40 p-4 backdrop-blur-xs"
+          onClick={() => setShowUrlModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-3">
               <div>
                 <h2
                   id="url-modal-title"
                   className="font-serif text-xl font-bold text-ink"
                 >
-                  Ajouter un cadeau via URL
+                  Ajouter un cadeau (manuel ou via URL)
                 </h2>
                 <p className="mt-0.5 text-xs text-muted">
-                  Collez le lien d&apos;un produit (Fnac, Oxybul, JouéClub,
-                  Amazon…).
+                  Saisissez directement votre idée cadeau, ou collez un lien
+                  marchand pour pré-remplir la fiche.
                 </p>
               </div>
               <button
@@ -1887,25 +2015,36 @@ export default function NouvelleListePage() {
             </div>
 
             <div className="mt-4 space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="url"
-                  value={externalUrlInput}
-                  onChange={(e) => setExternalUrlInput(e.target.value)}
-                  placeholder="https://www.natureetdecouvertes.com/..."
-                  className="min-w-[200px] flex-1 rounded-md border border-outline-variant bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest"
-                />
-                <button
-                  type="button"
-                  disabled={isExtractingUrl}
-                  onClick={() => void handleAnalyzeExternalUrl()}
-                  className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="manual-gift-external-url"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted"
                 >
-                  {isExtractingUrl && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  )}
-                  <span>{isExtractingUrl ? "Analyse..." : "Analyser"}</span>
-                </button>
+                  <Link2 className="h-3.5 w-3.5 text-forest" />
+                  Lien marchand (optionnel)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    id="manual-gift-external-url"
+                    name="externalUrl"
+                    type="url"
+                    value={externalUrlInput}
+                    onChange={(e) => setExternalUrlInput(e.target.value)}
+                    placeholder="https://www.natureetdecouvertes.com/..."
+                    className="min-w-[200px] flex-1 rounded-md border border-outline-variant bg-white px-3 py-2 text-xs text-ink outline-none focus:border-forest sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={isExtractingUrl}
+                    onClick={() => void handleAnalyzeExternalUrl()}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-forest/35 bg-forest-soft px-4 py-2 text-xs font-semibold text-forest-ink hover:bg-forest hover:text-white disabled:opacity-60"
+                  >
+                    {isExtractingUrl && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>{isExtractingUrl ? "Analyse..." : "Analyser"}</span>
+                  </button>
+                </div>
               </div>
 
               {urlError && (
@@ -1920,22 +2059,31 @@ export default function NouvelleListePage() {
                 </p>
               )}
 
-              {urlDraft && (
-                <form
-                  onSubmit={handleConfirmAddUrlGift}
-                  className="space-y-3 rounded-xl border border-cream-dark bg-cream/40 p-4"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-white">
-                      <SafeGiftImage
-                        src={urlDraft.imageUrl || EDITORIAL_IMAGES.heroGiftBox}
-                        alt={urlDraft.title}
-                        fill
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="flex-1 space-y-2">
+              <form
+                onSubmit={handleConfirmAddUrlGift}
+                className="space-y-3 rounded-xl border border-cream-dark bg-cream/40 p-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-cream-dark bg-white">
+                    <SafeGiftImage
+                      src={urlDraft.imageUrl || EDITORIAL_IMAGES.heroGiftBox}
+                      alt={urlDraft.title || "Nouveau cadeau"}
+                      category={urlDraft.category || undefined}
+                      fill
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <div>
+                      <label
+                        htmlFor="manual-gift-title"
+                        className="mb-1 block text-[11px] font-semibold text-ink"
+                      >
+                        Titre du cadeau *
+                      </label>
                       <input
+                        id="manual-gift-title"
+                        name="giftTitle"
                         type="text"
                         required
                         value={urlDraft.title}
@@ -1944,11 +2092,45 @@ export default function NouvelleListePage() {
                             prev ? { ...prev, title: e.target.value } : null
                           )
                         }
-                        placeholder="Titre du cadeau"
+                        placeholder="Ex : Coffret Dresseur Pokémon"
                         className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
                       />
-                      <div className="grid grid-cols-2 gap-2">
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="manual-gift-price"
+                          className="mb-1 block text-[11px] font-semibold text-ink"
+                        >
+                          Prix estimé (€) *
+                        </label>
                         <input
+                          id="manual-gift-price"
+                          name="giftPrice"
+                          type="number"
+                          min={1}
+                          step="0.01"
+                          required
+                          value={urlDraft.price}
+                          onChange={(e) =>
+                            setUrlDraft((prev) =>
+                              prev ? { ...prev, price: e.target.value } : null
+                            )
+                          }
+                          placeholder="35"
+                          className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs tabular-nums outline-none focus:border-forest"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="manual-gift-merchant"
+                          className="mb-1 block text-[11px] font-semibold text-ink"
+                        >
+                          Marchand (optionnel)
+                        </label>
+                        <input
+                          id="manual-gift-merchant"
+                          name="giftMerchant"
                           type="text"
                           value={urlDraft.merchant}
                           onChange={(e) =>
@@ -1958,47 +2140,82 @@ export default function NouvelleListePage() {
                                 : null
                             )
                           }
-                          placeholder="Marchand"
-                          className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
-                        />
-                        <input
-                          type="number"
-                          min={5}
-                          step="0.5"
-                          value={urlDraft.price}
-                          onChange={(e) =>
-                            setUrlDraft((prev) =>
-                              prev ? { ...prev, price: e.target.value } : null
-                            )
-                          }
-                          placeholder="Prix (€)"
-                          className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs tabular-nums outline-none focus:border-forest"
+                          placeholder="Ex : Fnac, Oxybul, JouéClub…"
+                          className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
                         />
                       </div>
                     </div>
                   </div>
+                </div>
 
-                  <input
-                    type="text"
-                    value={urlDraft.imageUrl}
-                    onChange={(e) =>
-                      setUrlDraft((prev) =>
-                        prev ? { ...prev, imageUrl: e.target.value } : null
-                      )
-                    }
-                    placeholder="URL de l'image (https://... ou /images/...)"
-                    className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
-                  />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="manual-gift-category"
+                      className="mb-1 block text-[11px] font-semibold text-ink"
+                    >
+                      Catégorie (optionnel)
+                    </label>
+                    <select
+                      id="manual-gift-category"
+                      name="giftCategory"
+                      value={urlDraft.category}
+                      onChange={(e) =>
+                        setUrlDraft((prev) =>
+                          prev ? { ...prev, category: e.target.value } : null
+                        )
+                      }
+                      className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                    >
+                      <option value="">Ajout manuel</option>
+                      <option value="Lecture & Découverte">
+                        Lecture &amp; Découverte
+                      </option>
+                      <option value="Tech & Sciences">
+                        Tech &amp; Sciences
+                      </option>
+                      <option value="Astronomie">Astronomie</option>
+                      <option value="Paléontologie">Paléontologie</option>
+                      <option value="Créativité & Nature">
+                        Créativité &amp; Nature
+                      </option>
+                      <option value="Plein air & Sport">
+                        Plein air &amp; Sport
+                      </option>
+                    </select>
+                  </div>
 
-                  <button
-                    type="submit"
-                    className="flex w-full items-center justify-center gap-1.5 rounded-sm bg-terracotta px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Ajouter ce cadeau à ma sélection
-                  </button>
-                </form>
-              )}
+                  <div>
+                    <label
+                      htmlFor="manual-gift-image-url"
+                      className="mb-1 block text-[11px] font-semibold text-ink"
+                    >
+                      URL de l&apos;image (optionnel)
+                    </label>
+                    <input
+                      id="manual-gift-image-url"
+                      name="giftImageUrl"
+                      type="text"
+                      value={urlDraft.imageUrl}
+                      onChange={(e) =>
+                        setUrlDraft((prev) =>
+                          prev ? { ...prev, imageUrl: e.target.value } : null
+                        )
+                      }
+                      placeholder="https://... ou /images/..."
+                      className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-sm bg-terracotta px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Ajouter ce cadeau à ma sélection
+                </button>
+              </form>
             </div>
           </div>
         </div>
