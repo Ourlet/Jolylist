@@ -29,8 +29,9 @@ function toFrenchCsv(
 }
 
 /**
- * Exporte les ventes numériques (`sales` -> `digital_sales`) ou les clics affiliés
- * (`clicks` -> `outbound_clicks`) au format CSV Excel FR sécurisé.
+ * Exporte les ventes numériques (`sales` -> `digital_sales`), les clics affiliés
+ * (`clicks` -> `outbound_clicks`) ou les participations (`participations` -> `gift_participations`)
+ * au format CSV Excel FR sécurisé.
  */
 export async function GET(request: Request) {
   const admin = await requireAdminFromRequest(request);
@@ -42,14 +43,69 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const type = url.searchParams.get("type") === "clicks" ? "clicks" : "sales";
+  const rawType = url.searchParams.get("type");
+  const type =
+    rawType === "clicks"
+      ? "clicks"
+      : rawType === "participations"
+        ? "participations"
+        : "sales";
   const dateTag = new Date().toISOString().slice(0, 10);
 
   if (type === "clicks") {
-    const { data, error } = await admin.supabaseAdmin
+    let { data, error } = await admin.supabaseAdmin
       .from("outbound_clicks")
       .select(
-        "id, created_at, merchant, affiliate_network, list_id, gift_id, target_url"
+        "id, created_at, actor_role, merchant, affiliate_network, list_id, gift_id, target_url"
+      )
+      .order("created_at", { ascending: false })
+      .limit(5000);
+
+    if (error && /actor_role|column/i.test(error.message)) {
+      const fallback = await admin.supabaseAdmin
+        .from("outbound_clicks")
+        .select("id, created_at, merchant, affiliate_network, list_id, gift_id, target_url")
+        .order("created_at", { ascending: false })
+        .limit(5000);
+      data = fallback.data as typeof data;
+      error = fallback.error;
+    }
+
+    if (error) {
+      return jsonUtf8({ ok: false, error: error.message }, 500);
+    }
+
+    const headers = [
+      "id",
+      "created_at",
+      "actor_role",
+      "merchant",
+      "affiliate_network",
+      "list_id",
+      "gift_id",
+      "target_url",
+    ];
+
+    const normalized = ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+      ...row,
+      actor_role: row.actor_role === "parent" ? "parent" : "guest",
+    }));
+    const csv = toFrenchCsv(headers, normalized);
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="cadeaubot-affiliation-clicks-${dateTag}.csv"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (type === "participations") {
+    const { data, error } = await admin.supabaseAdmin
+      .from("gift_participations")
+      .select(
+        "id, created_at, participation_type, status, payment_method, amount_cents, payment_reference, list_id, gift_id"
       )
       .order("created_at", { ascending: false })
       .limit(5000);
@@ -61,11 +117,13 @@ export async function GET(request: Request) {
     const headers = [
       "id",
       "created_at",
-      "merchant",
-      "affiliate_network",
+      "participation_type",
+      "status",
+      "payment_method",
+      "amount_cents",
+      "payment_reference",
       "list_id",
       "gift_id",
-      "target_url",
     ];
 
     const csv = toFrenchCsv(headers, (data ?? []) as Record<string, unknown>[]);
@@ -73,7 +131,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="cadeaubot-affiliation-clicks-${dateTag}.csv"`,
+        "Content-Disposition": `attachment; filename="cadeaubot-participations-${dateTag}.csv"`,
         "Cache-Control": "no-store",
       },
     });
@@ -95,6 +153,7 @@ export async function GET(request: Request) {
     "id",
     "created_at",
     "sale_type",
+    "resolved_tier",
     "status",
     "amount_cents",
     "stripe_fee_cents",
@@ -109,7 +168,22 @@ export async function GET(request: Request) {
     "refunded_at",
   ];
 
-  const csv = toFrenchCsv(headers, (data ?? []) as Record<string, unknown>[]);
+  const rowsWithTier = ((data ?? []) as Record<string, unknown>[]).map((row) => {
+    const cents = Number(row.amount_cents ?? 0);
+    const resolvedTier =
+      row.sale_type !== "list_pass"
+        ? "guest_tip"
+        : cents === 490
+          ? "radar_pack"
+          : cents === 790
+            ? "event_pack"
+            : cents === 990
+              ? "full_pack"
+              : "legacy";
+    return { ...row, resolved_tier: resolvedTier };
+  });
+
+  const csv = toFrenchCsv(headers, rowsWithTier);
   return new Response(csv, {
     status: 200,
     headers: {

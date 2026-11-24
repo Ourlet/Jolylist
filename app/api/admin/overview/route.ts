@@ -1,12 +1,34 @@
 import { requireAdminFromRequest } from "@/lib/admin-auth";
+import { normalizePremiumTier, type PaidPremiumTier } from "@/lib/payment-direct";
 import { jsonUtf8 } from "@/lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+type ResolvedPassTier = PaidPremiumTier | "legacy" | "guest_tip";
+
+function resolveSaleTier(params: {
+  saleType: string;
+  amountCents: number;
+  listTier?: string | null;
+}): ResolvedPassTier {
+  if (params.saleType !== "list_pass") return "guest_tip";
+  if (params.amountCents === 490) return "radar_pack";
+  if (params.amountCents === 790) return "event_pack";
+  if (params.amountCents === 990) return "full_pack";
+  if (
+    params.listTier === "radar_pack" ||
+    params.listTier === "event_pack" ||
+    params.listTier === "full_pack"
+  ) {
+    return params.listTier;
+  }
+  return "legacy";
+}
+
 /**
  * Agrège toutes les données analytiques V2 du Back-Office `/admin` :
- * - Ventes numériques (`digital_sales` : Pass Liste Magique + Pourboires invités)
- * - Clics sortants affiliés (`outbound_clicks` + `gift_reservations`)
+ * - Ventes numériques Stripe (`digital_sales` par tier : Radar IA, Pack Fête, Pack Complet)
+ * - Clics sortants affiliés (`outbound_clicks` invités vs parents) & participations directes (`gift_participations`)
  * - Centre d'audit des notifications e-mail (`notification_events`)
  */
 export async function GET(request: Request) {
@@ -27,10 +49,11 @@ export async function GET(request: Request) {
 
   const [
     salesRes,
-    clicksRes,
-    listsRes,
+    clicksInitialRes,
+    listsInitialRes,
     giftsRes,
     reservationsRes,
+    participationsRes,
     profilesRes,
     notificationsRes,
   ] = await Promise.all([
@@ -44,18 +67,23 @@ export async function GET(request: Request) {
     supabaseAdmin
       .from("outbound_clicks")
       .select(
-        "id, list_id, gift_id, merchant, target_url, affiliate_network, created_at"
+        "id, list_id, gift_id, actor_role, merchant, target_url, affiliate_network, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(1000),
     supabaseAdmin
       .from("lists")
-      .select("id, slug, title, parent_id, status, is_premium, created_at")
+      .select("id, slug, title, parent_id, status, is_premium, premium_tier, created_at")
       .order("created_at", { ascending: false }),
     supabaseAdmin.from("gifts").select("id, list_id, title, status"),
     supabaseAdmin
       .from("gift_reservations")
       .select("id, list_id, gift_id, status, created_at"),
+    supabaseAdmin
+      .from("gift_participations")
+      .select("id, list_id, gift_id, participation_type, amount_cents, payment_method, status, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000),
     supabaseAdmin.from("profiles").select("id, email, full_name"),
     supabaseAdmin
       .from("notification_events")
@@ -66,14 +94,59 @@ export async function GET(request: Request) {
       .limit(100),
   ]);
 
-  if (salesRes.error || clicksRes.error || listsRes.error) {
+  // Fallbacks gracieux si une colonne/table V2 n'a pas encore été appliquée
+  let clicksData = clicksInitialRes.data as
+    | Array<{
+        id: string;
+        list_id: string | null;
+        gift_id: string | null;
+        actor_role?: string | null;
+        merchant: string;
+        target_url: string;
+        affiliate_network: string | null;
+        created_at: string;
+      }>
+    | null;
+  let clicksError = clicksInitialRes.error;
+  if (clicksError && /actor_role|column/i.test(clicksError.message)) {
+    const fallbackClicks = await supabaseAdmin
+      .from("outbound_clicks")
+      .select("id, list_id, gift_id, merchant, target_url, affiliate_network, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    clicksData = fallbackClicks.data as typeof clicksData;
+    clicksError = fallbackClicks.error;
+  }
+
+  let listsData = listsInitialRes.data as
+    | Array<{
+        id: string;
+        slug: string;
+        title: string;
+        parent_id: string | null;
+        status: string;
+        is_premium: boolean;
+        premium_tier?: string | null;
+      }>
+    | null;
+  let listsError = listsInitialRes.error;
+  if (listsError && /premium_tier|column/i.test(listsError.message)) {
+    const fallbackLists = await supabaseAdmin
+      .from("lists")
+      .select("id, slug, title, parent_id, status, is_premium, created_at")
+      .order("created_at", { ascending: false });
+    listsData = fallbackLists.data as typeof listsData;
+    listsError = fallbackLists.error;
+  }
+
+  if (salesRes.error || clicksError || listsError) {
     return jsonUtf8(
       {
         ok: false,
         error:
           salesRes.error?.message ||
-          clicksRes.error?.message ||
-          listsRes.error?.message ||
+          clicksError?.message ||
+          listsError?.message ||
           "Erreur lors du chargement du back-office.",
       },
       500
@@ -100,16 +173,27 @@ export async function GET(request: Request) {
       parent_id: string | null;
       status: string;
       is_premium: boolean;
+      premium_tier: "free" | "radar_pack" | "event_pack" | "full_pack";
     }
   >();
-  for (const l of listsRes.data ?? []) {
+  const listsByTier = {
+    free: 0,
+    radar_pack: 0,
+    event_pack: 0,
+    full_pack: 0,
+  };
+
+  for (const l of listsData ?? []) {
+    const tier = normalizePremiumTier(l.premium_tier, Boolean(l.is_premium));
+    listsByTier[tier] += 1;
     listById.set(String(l.id), {
       id: String(l.id),
       slug: String(l.slug ?? ""),
       title: String(l.title ?? ""),
       parent_id: (l.parent_id as string | null) ?? null,
       status: String(l.status ?? "active"),
-      is_premium: Boolean(l.is_premium),
+      is_premium: tier !== "free",
+      premium_tier: tier,
     });
   }
 
@@ -122,7 +206,7 @@ export async function GET(request: Request) {
     });
   }
 
-  // 1. Agrégation Revenus & Pass (`digital_sales`)
+  // 1. Agrégation Revenus & Pass par Tier (`digital_sales`)
   const salesRows = salesRes.data ?? [];
   let passSalesCount = 0;
   let passRevenueCents = 0;
@@ -134,6 +218,16 @@ export async function GET(request: Request) {
   let refundedCount = 0;
   let disputedCount = 0;
 
+  const tierBreakdown: Record<
+    "radar_pack" | "event_pack" | "full_pack" | "legacy",
+    { count: number; revenueCents: number }
+  > = {
+    radar_pack: { count: 0, revenueCents: 0 },
+    event_pack: { count: 0, revenueCents: 0 },
+    full_pack: { count: 0, revenueCents: 0 },
+    legacy: { count: 0, revenueCents: 0 },
+  };
+
   const sales = salesRows.map((row) => {
     const amountCents = Number(row.amount_cents ?? 0);
     const feeCents =
@@ -141,11 +235,21 @@ export async function GET(request: Request) {
     const netCents = row.net_cents != null ? Number(row.net_cents) : null;
     const status = String(row.status ?? "paid");
     const saleType = String(row.sale_type ?? "list_pass");
+    const listMeta = row.list_id ? listById.get(String(row.list_id)) ?? null : null;
+    const resolvedTier = resolveSaleTier({
+      saleType,
+      amountCents,
+      listTier: listMeta?.premium_tier ?? null,
+    });
 
     if (status === "paid") {
       if (saleType === "list_pass") {
         passSalesCount += 1;
         passRevenueCents += amountCents;
+        if (resolvedTier !== "guest_tip") {
+          tierBreakdown[resolvedTier].count += 1;
+          tierBreakdown[resolvedTier].revenueCents += amountCents;
+        }
       } else {
         tipSalesCount += 1;
         tipRevenueCents += amountCents;
@@ -164,11 +268,11 @@ export async function GET(request: Request) {
     const parentMeta = row.parent_id
       ? profileById.get(String(row.parent_id)) ?? null
       : null;
-    const listMeta = row.list_id ? listById.get(String(row.list_id)) ?? null : null;
     const giftMeta = row.gift_id ? giftById.get(String(row.gift_id)) ?? null : null;
 
     return {
       ...row,
+      resolved_tier: resolvedTier,
       parent_email: parentMeta?.email ?? null,
       parent_name: parentMeta?.full_name ?? null,
       list_slug: listMeta?.slug ?? null,
@@ -185,18 +289,27 @@ export async function GET(request: Request) {
       ? Math.round((premiumListsCount / totalListsCount) * 1000) / 10
       : 0;
 
-  // 2. Agrégation Affiliation & Clics (`outbound_clicks` + `gift_reservations`)
+  // 2. Agrégation Affiliation (`outbound_clicks` invités vs parents) & Participations directes
   const nowMs = Date.now();
   const cutoff7d = nowMs - 7 * DAY_MS;
   const cutoff30d = nowMs - 30 * DAY_MS;
 
-  const clickRows = clicksRes.data ?? [];
+  const clickRows = clicksData ?? [];
   let clicks7d = 0;
   let clicks30d = 0;
+  let guestClicks = 0;
+  let parentClicks = 0;
 
   const byMerchant = new Map<
     string,
-    { merchant: string; total: number; clicks7d: number; clicks30d: number }
+    {
+      merchant: string;
+      total: number;
+      clicks7d: number;
+      clicks30d: number;
+      guestClicks: number;
+      parentClicks: number;
+    }
   >();
   const byNetwork = new Map<
     string,
@@ -207,8 +320,12 @@ export async function GET(request: Request) {
     const ts = new Date(String(c.created_at ?? 0)).getTime();
     const in7d = Number.isFinite(ts) && ts >= cutoff7d;
     const in30d = Number.isFinite(ts) && ts >= cutoff30d;
+    const role: "guest" | "parent" =
+      c.actor_role === "parent" ? "parent" : "guest";
     if (in7d) clicks7d += 1;
     if (in30d) clicks30d += 1;
+    if (role === "parent") parentClicks += 1;
+    else guestClicks += 1;
 
     const merchant = String(c.merchant || "Inconnu");
     const mEntry = byMerchant.get(merchant) ?? {
@@ -216,10 +333,14 @@ export async function GET(request: Request) {
       total: 0,
       clicks7d: 0,
       clicks30d: 0,
+      guestClicks: 0,
+      parentClicks: 0,
     };
     mEntry.total += 1;
     if (in7d) mEntry.clicks7d += 1;
     if (in30d) mEntry.clicks30d += 1;
+    if (role === "parent") mEntry.parentClicks += 1;
+    else mEntry.guestClicks += 1;
     byMerchant.set(merchant, mEntry);
 
     const network = String(c.affiliate_network || "direct");
@@ -238,21 +359,52 @@ export async function GET(request: Request) {
   const allGifts = giftsRes.data ?? [];
   const totalGiftsCount = allGifts.length;
   const takenGiftsCount = allGifts.filter(
-    (g) => g.status === "reserved" || g.status === "purchased"
+    (g) =>
+      g.status === "reserved" ||
+      g.status === "purchased" ||
+      g.status === "funded" ||
+      g.status === "funding"
   ).length;
-  const activeReservationsCount = (reservationsRes.data ?? []).filter(
+  const legacyReservationsCount = (reservationsRes.data ?? []).filter(
     (r) => r.status === "reserved" || r.status === "purchased"
   ).length;
+
+  const participationRows = participationsRes.error
+    ? []
+    : (participationsRes.data ?? []);
+  const activeParticipations = participationRows.filter(
+    (p) => p.status !== "cancelled"
+  );
+  const fullReservationsV2Count = activeParticipations.filter(
+    (p) => p.participation_type === "full_reservation"
+  ).length;
+  const partialPledges = activeParticipations.filter(
+    (p) => p.participation_type === "partial_pledge"
+  );
+  const partialPledgesCount = partialPledges.length;
+  const confirmedParticipationsCount = activeParticipations.filter(
+    (p) => p.status === "confirmed_by_parent" || p.status === "purchased"
+  ).length;
+  const directPledgedVolumeCents = partialPledges.reduce(
+    (sum, p) => sum + Number(p.amount_cents ?? 0),
+    0
+  );
+  const directConfirmedVolumeCents = partialPledges
+    .filter((p) => p.status === "confirmed_by_parent" || p.status === "purchased")
+    .reduce((sum, p) => sum + Number(p.amount_cents ?? 0), 0);
+
+  const activeReservationsCount = legacyReservationsCount + fullReservationsV2Count;
   const reservationRatePct =
     totalGiftsCount > 0
       ? Math.round((takenGiftsCount / totalGiftsCount) * 1000) / 10
       : 0;
 
-  const clicks = clickRows.slice(0, 150).map((c) => {
+  const clicks = clickRows.slice(0, 200).map((c) => {
     const listMeta = c.list_id ? listById.get(String(c.list_id)) ?? null : null;
     const giftMeta = c.gift_id ? giftById.get(String(c.gift_id)) ?? null : null;
     return {
       ...c,
+      actor_role: c.actor_role === "parent" ? "parent" : "guest",
       list_slug: listMeta?.slug ?? null,
       list_title: listMeta?.title ?? null,
       gift_title: giftMeta?.title ?? null,
@@ -283,15 +435,24 @@ export async function GET(request: Request) {
       totalListsCount,
       premiumListsCount,
       conversionRatePct,
+      tierBreakdown,
+      listsByTier,
     },
     sales,
     affiliationSummary: {
       totalClicks: clickRows.length,
       clicks7d,
       clicks30d,
+      guestClicks,
+      parentClicks,
       totalGiftsCount,
       takenGiftsCount,
       activeReservationsCount,
+      fullReservationsCount: activeReservationsCount,
+      partialPledgesCount,
+      confirmedParticipationsCount,
+      directPledgedVolumeCents,
+      directConfirmedVolumeCents,
       reservationRatePct,
     },
     merchantBreakdown: Array.from(byMerchant.values()).sort(

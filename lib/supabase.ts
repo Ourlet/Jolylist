@@ -971,7 +971,9 @@ function parseComparedOffersJson(raw: unknown): ComparedOffer[] {
 
 /**
  * Charge une liste publique active depuis Supabase par son slug (pour la Vue Invité V2).
- * N'expose jamais `shipping_address_json`, `guest_name`, `guest_message` ni aucune donnée privée.
+ * Calcule les indicateurs booléens (`hasBankTransfer`, `hasTwintWero`, `hasExternalPot`) côté
+ * serveur sans jamais exposer `payment_iban`, `payment_bic`, `payment_twint_phone`,
+ * `payment_wero_contact`, `external_pot_url`, `shipping_address_json`, `guest_name` ni `guest_message`.
  */
 export async function fetchPublicGiftListBySlug(
   slug: string
@@ -984,17 +986,38 @@ export async function fetchPublicGiftListBySlug(
 
   const resolvedSlug = LEGACY_SLUG_ALIASES[slug] ?? slug;
 
-  const client = createClient(url, anonKey);
-  const publicBaseSelect =
-    "id, slug, title, occasion, event_date, status, is_premium, external_pot_url, share_shipping_on_reserve";
-  let { data: listRow, error: listErr } = await client
-    .from("lists")
-    .select(
-      `${publicBaseSelect}, theme_preset, welcome_message, cover_image_url`
-    )
-    .eq("slug", resolvedSlug)
-    .eq("status", "active")
-    .maybeSingle();
+  const serverServiceKey =
+    typeof window === "undefined"
+      ? process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+      : undefined;
+  const useServiceClient =
+    Boolean(serverServiceKey) && !serverServiceKey!.includes("votre-cle");
+
+  const client = createClient(url, useServiceClient ? serverServiceKey! : anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: rawListRow, error: initialListErr } = useServiceClient
+    ? await client
+        .from("lists")
+        .select(
+          "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled, payment_iban, payment_twint_phone, payment_wero_contact, external_pot_url, theme_preset, welcome_message"
+        )
+        .eq("slug", resolvedSlug)
+        .eq("status", "active")
+        .maybeSingle()
+    : await client
+        .from("lists")
+        .select(
+          "id, slug, title, occasion, event_date, status, is_premium, premium_tier, partial_funding_enabled, share_shipping_on_reserve, external_pot_label, theme_style, cover_image_url, event_time, event_location, rsvp_enabled"
+        )
+        .eq("slug", resolvedSlug)
+        .eq("status", "active")
+        .maybeSingle();
+
+  let listRow: Record<string, unknown> | null =
+    (rawListRow as unknown as Record<string, unknown> | null) ?? null;
+  let listErr = initialListErr;
 
   if (
     listErr &&
@@ -1003,32 +1026,61 @@ export async function fetchPublicGiftListBySlug(
   ) {
     const fallback = await client
       .from("lists")
-      .select(publicBaseSelect)
+      .select(
+        "id, slug, title, occasion, event_date, status, is_premium, share_shipping_on_reserve"
+      )
       .eq("slug", resolvedSlug)
       .eq("status", "active")
       .maybeSingle();
-    listRow = fallback.data as typeof listRow;
+    listRow = (fallback.data as unknown as Record<string, unknown> | null) ?? null;
     listErr = fallback.error;
   }
 
   if (listErr || !listRow) return null;
 
-  const { data: giftRows } = await client
+  const listId = String(listRow.id);
+
+  let { data: giftRows, error: giftErr } = await client
     .from("gifts")
     .select(
-      "id, position, source, title, category, price_cents, merchant, external_url, image_url, why_ideal, status, compared_offers_json, offers_updated_at, best_price_cents"
+      "id, position, source, title, category, price_cents, funded_cents, merchant, external_url, image_url, why_ideal, status, compared_offers_json, offers_updated_at, best_price_cents"
     )
-    .eq("list_id", listRow.id)
+    .eq("list_id", listId)
     .order("position", { ascending: true })
     .order("created_at", { ascending: true });
 
+  if (
+    giftErr &&
+    (giftErr.code === "42703" || /does not exist|column/i.test(giftErr.message))
+  ) {
+    const legacyGifts = await client
+      .from("gifts")
+      .select(
+        "id, position, source, title, category, price_cents, merchant, external_url, image_url, why_ideal, status, compared_offers_json, offers_updated_at, best_price_cents"
+      )
+      .eq("list_id", listId)
+      .order("position", { ascending: true })
+      .order("created_at", { ascending: true });
+    giftRows = legacyGifts.data as typeof giftRows;
+    giftErr = legacyGifts.error;
+  }
+
   const gifts = (giftRows ?? []).map((g) => {
+    const gAny = g as Record<string, unknown>;
     const price = Math.round(Number(g.price_cents ?? 0)) / 100;
+    const fundedCents = Math.max(0, Number(gAny.funded_cents ?? 0));
     const rawStatus = String(g.status ?? "available");
-    const status: "available" | "reserved" | "purchased" =
-      rawStatus === "reserved" || rawStatus === "purchased"
+    const status: "available" | "funding" | "reserved" | "funded" | "purchased" =
+      rawStatus === "funding" ||
+      rawStatus === "reserved" ||
+      rawStatus === "funded" ||
+      rawStatus === "purchased"
         ? rawStatus
-        : "available";
+        : fundedCents > 0
+          ? fundedCents >= Number(g.price_cents ?? 0)
+            ? "funded"
+            : "funding"
+          : "available";
     const comparedOffers = parseComparedOffersJson(g.compared_offers_json);
     const rawBestCents = Number(g.best_price_cents ?? 0);
     const inStockOffers = comparedOffers.filter((o) => o.inStock !== false);
@@ -1040,6 +1092,10 @@ export async function fetchPublicGiftListBySlug(
           : comparedOffers.length > 0
             ? comparedOffers[0].priceEuros
             : null;
+    const fundedAmount =
+      status === "reserved" || status === "purchased" || status === "funded"
+        ? price
+        : Math.round(fundedCents) / 100;
 
     return {
       id: g.id as string,
@@ -1058,11 +1114,16 @@ export async function fetchPublicGiftListBySlug(
       stockStatus:
         status === "purchased"
           ? "Offert par un proche ✓"
-          : status === "reserved"
-            ? "Réservé par un proche • Zéro doublon"
-            : "Disponible • Comparateur IA actif",
+          : status === "funded"
+            ? "Financé à 100 % ✓"
+            : status === "reserved"
+              ? "Réservé par un proche • Zéro doublon"
+              : status === "funding"
+                ? "Participation partielle en cours"
+                : "Disponible • Comparateur IA actif",
       externalUrl: (g.external_url as string | undefined) ?? undefined,
-      fundedAmount: status === "available" ? 0 : price,
+      fundedCents,
+      fundedAmount,
       status,
       comparedOffers,
       offersUpdatedAt: (g.offers_updated_at as string | null) ?? null,
@@ -1072,15 +1133,42 @@ export async function fetchPublicGiftListBySlug(
   });
 
   const targetTotal = gifts.reduce((sum, g) => sum + g.price, 0);
-  const collectedTotal = gifts
-    .filter((g) => g.status !== "available")
-    .reduce((sum, g) => sum + g.price, 0);
+  const collectedTotal = gifts.reduce((sum, g) => sum + g.fundedAmount, 0);
 
   // Extraire le prénom depuis le titre (ex: "Anniversaire de Léo (7 ans)")
   const nameMatch = (listRow.title as string).match(/de\s+([^(]+)/i);
   const childName = nameMatch?.[1]?.trim() || "votre enfant";
   const ageMatch = (listRow.title as string).match(/(\d+)\s*ans/i);
   const childAge = ageMatch ? Number(ageMatch[1]) : 7;
+
+  const rowAny = listRow as Record<string, unknown>;
+  const legacyIsPremium = Boolean(rowAny.is_premium);
+  const premiumTier = normalizePremiumTier(rowAny.premium_tier, legacyIsPremium);
+
+  const hasBankTransfer = useServiceClient
+    ? isValidIban((rowAny.payment_iban as string | null) ?? null)
+    : false;
+  const hasTwintWero = useServiceClient
+    ? Boolean(
+        String(rowAny.payment_twint_phone ?? "").trim() ||
+          String(rowAny.payment_wero_contact ?? "").trim()
+      )
+    : false;
+  const rawPotUrl = useServiceClient
+    ? String(rowAny.external_pot_url ?? "").trim()
+    : "";
+  const hasExternalPot = rawPotUrl.startsWith("https://");
+
+  const rawThemeStyle =
+    typeof rowAny.theme_style === "string"
+      ? rowAny.theme_style.trim().toLowerCase()
+      : "sage";
+  const themeStyle: GiftList["themeStyle"] =
+    rawThemeStyle === "terracotta" ||
+    rawThemeStyle === "cosmos" ||
+    rawThemeStyle === "pastel"
+      ? rawThemeStyle
+      : "sage";
 
   return {
     id: listRow.id as string,
@@ -1091,34 +1179,35 @@ export async function fetchPublicGiftListBySlug(
     occasion: (listRow.occasion as ListOccasion) || "Anniversaire",
     eventDateLabel: listRow.event_date
       ? new Date(listRow.event_date as string).toLocaleDateString("fr-FR", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      })
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
       : "Bientôt",
     parentName: "les parents",
     shareUrl: `cadeaubot.fr/liste/${listRow.slug}`,
     targetTotal,
     collectedTotal,
-    isPremium: Boolean((listRow as { is_premium?: boolean }).is_premium),
-    externalPotUrl:
-      ((listRow as { external_pot_url?: string | null }).external_pot_url) ??
-      null,
-    shareShippingOnReserve: Boolean(
-      (listRow as { share_shipping_on_reserve?: boolean })
-        .share_shipping_on_reserve
-    ),
-    themePreset: isValidListThemePreset(
-      (listRow as { theme_preset?: unknown }).theme_preset
-    )
-      ? ((listRow as { theme_preset: ListThemePreset }).theme_preset)
+    isPremium: premiumTier !== "free",
+    premiumTier,
+    partialFundingEnabled: Boolean(rowAny.partial_funding_enabled),
+    hasBankTransfer,
+    hasTwintWero,
+    hasExternalPot,
+    externalPotUrl: null,
+    externalPotLabel: (rowAny.external_pot_label as string | null) ?? null,
+    shareShippingOnReserve: Boolean(rowAny.share_shipping_on_reserve),
+    themePreset: isValidListThemePreset(rowAny.theme_preset)
+      ? (rowAny.theme_preset as ListThemePreset)
       : "classic",
-    welcomeMessage:
-      ((listRow as { welcome_message?: string | null }).welcome_message) ??
-      null,
-    coverImageUrl:
-      ((listRow as { cover_image_url?: string | null }).cover_image_url) ??
-      null,
+    themeStyle,
+    welcomeMessage: (rowAny.welcome_message as string | null) ?? null,
+    coverImageUrl: (rowAny.cover_image_url as string | null) ?? null,
+    eventTime: (rowAny.event_time as string | null) ?? null,
+    eventLocation: (rowAny.event_location as string | null) ?? null,
+    rsvpEnabled:
+      Boolean(rowAny.rsvp_enabled) &&
+      hasEventPackAccess(premiumTier, legacyIsPremium),
     gifts,
     contributions: [],
   };

@@ -149,6 +149,45 @@ export function resolveListTheme(value: unknown): ListThemeDefinition {
   return LIST_THEMES[0];
 }
 
+const TERRACOTTA_STYLE_THEME: ListThemeDefinition = {
+  id: "festive",
+  label: "Terracotta",
+  description: "Terracotta chaleureux & crème éditoriale",
+  swatchPrimary: "#C65D3B",
+  swatchAccent: "#1F4D36",
+  pageSurfaceClass:
+    "bg-gradient-to-b from-terracotta-soft/55 via-cream to-cream",
+  bannerClass:
+    "border-terracotta/30 bg-gradient-to-br from-terracotta-soft via-white to-cream",
+  badgeClass: "bg-terracotta text-white",
+  titleClass: "text-ink",
+  textClass: "text-terracotta-ink",
+  quoteBgClass: "border-terracotta/25 bg-white/85 text-ink",
+  cardAccentBorderClass: "border-terracotta/35 ring-1 ring-terracotta/15",
+  primaryButtonClass: "bg-terracotta text-white hover:opacity-95",
+};
+
+/**
+ * Résout le thème visuel d'une liste à partir du `theme_style` Pack Fête V2
+ * (`sage` | `terracotta` | `cosmos` | `pastel`), avec fallback sur `theme_preset`.
+ */
+export function resolveThemeStyleAccent(
+  themeStyle: unknown,
+  fallbackPreset?: unknown
+): ListThemeDefinition {
+  const normalized =
+    typeof themeStyle === "string" ? themeStyle.trim().toLowerCase() : "";
+  if (normalized === "sage") return LIST_THEMES[0];
+  if (normalized === "terracotta") return TERRACOTTA_STYLE_THEME;
+  if (normalized === "cosmos") {
+    return LIST_THEMES.find((t) => t.id === "starry") ?? LIST_THEMES[1];
+  }
+  if (normalized === "pastel") {
+    return LIST_THEMES.find((t) => t.id === "pastel") ?? LIST_THEMES[2];
+  }
+  return resolveListTheme(fallbackPreset);
+}
+
 export function isValidCoverImageUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return true;

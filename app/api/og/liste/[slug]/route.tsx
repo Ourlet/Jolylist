@@ -39,7 +39,10 @@ export async function GET(
   const giftsCount = list?.gifts.length ?? 0;
   const reservedCount = list
     ? list.gifts.filter(
-        (g) => g.status === "reserved" || g.status === "purchased"
+        (g) =>
+          g.status === "reserved" ||
+          g.status === "purchased" ||
+          g.status === "funded"
       ).length
     : 0;
   const pct =

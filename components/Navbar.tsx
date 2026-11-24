@@ -44,7 +44,8 @@ export function Navbar() {
     return (
       <>
         <div className="bg-forest px-4 py-2 text-center text-xs font-medium tracking-wide text-white">
-          Liste de cadeaux CadeauBot • 100 % gratuite &amp; zéro doublon
+          Liste de cadeaux CadeauBot • 100 % gratuite • 0 % de frais • Zéro
+          doublon
         </div>
 
         <header className="sticky top-0 z-30 border-b border-cream-dark bg-cream/95 backdrop-blur-sm">
@@ -55,7 +56,9 @@ export function Navbar() {
             </span>
             <span className="inline-flex items-center gap-1.5 justify-self-end text-xs font-semibold text-forest">
               <Lock className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Liste gratuite • Zéro doublon</span>
+              <span className="hidden sm:inline">
+                Liste gratuite • 0 % de frais • Zéro doublon
+              </span>
             </span>
           </div>
         </header>
@@ -77,8 +80,8 @@ export function Navbar() {
     <>
       {/* Top Announcement Bar */}
       <div className="bg-forest px-4 py-2 text-center text-xs font-medium tracking-wide text-white">
-        Liste de cadeaux IA gratuite • Comparateur de prix multi-marchands •
-        Pass Liste Magique 6,90 €
+        Liste de cadeaux IA gratuite • Participation directe 0 % de frais •
+        Pass Premium dès 4,90 €
       </div>
 
       {/* Global Website Header */}

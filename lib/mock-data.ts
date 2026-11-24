@@ -1,4 +1,5 @@
 import type { ComparedOffer } from "@/lib/concierge";
+import type { PremiumTier } from "@/lib/payment-direct";
 
 export type ChildGender = "Fille" | "Garçon" | "Neutre";
 
@@ -47,8 +48,9 @@ export interface GiftSuggestion {
   stockStatus: string;
   externalUrl?: string;
   fundedAmount?: number;
+  fundedCents?: number;
   shippingIncluded?: number;
-  status?: "available" | "reserved" | "purchased";
+  status?: "available" | "funding" | "reserved" | "funded" | "purchased";
   comparedOffers?: ComparedOffer[];
   offersUpdatedAt?: string | null;
   bestPriceEuros?: number | null;
@@ -89,11 +91,21 @@ export interface GiftList {
   targetTotal: number;
   collectedTotal: number;
   isPremium?: boolean;
+  premiumTier?: PremiumTier;
+  partialFundingEnabled?: boolean;
+  hasBankTransfer?: boolean;
+  hasTwintWero?: boolean;
+  hasExternalPot?: boolean;
   externalPotUrl?: string | null;
+  externalPotLabel?: string | null;
   shareShippingOnReserve?: boolean;
   themePreset?: "classic" | "starry" | "pastel" | "festive" | "adventure";
+  themeStyle?: "sage" | "terracotta" | "cosmos" | "pastel";
   welcomeMessage?: string | null;
   coverImageUrl?: string | null;
+  eventTime?: string | null;
+  eventLocation?: string | null;
+  rsvpEnabled?: boolean;
   gifts: (GiftSuggestion & { fundedAmount: number; agentPurchased?: boolean })[];
   contributions: Contribution[];
 }
@@ -407,11 +419,21 @@ export const DEMO_LISTS: Record<string, GiftList> = {
     eventDateLabel: "J-6 • Samedi prochain",
     parentName: "Camille",
     shareUrl: "cadeaubot.fr/liste/leo-7ans",
-    targetTotal: 338,
-    collectedTotal: 183,
+    targetTotal: 289,
+    collectedTotal: 123,
     isPremium: true,
+    premiumTier: "full_pack",
+    partialFundingEnabled: true,
+    hasBankTransfer: true,
+    hasTwintWero: true,
+    hasExternalPot: true,
     externalPotUrl: null,
+    externalPotLabel: "Cagnotte PayPal de Léo",
     shareShippingOnReserve: true,
+    themeStyle: "sage",
+    eventTime: "14h30",
+    eventLocation: "Lyon 3e (Parc de la Tête d'Or)",
+    rsvpEnabled: true,
     gifts: [
       {
         id: "gift-telescope-junior",
@@ -426,9 +448,10 @@ export const DEMO_LISTS: Record<string, GiftList> = {
         imageUrl: EDITORIAL_IMAGES.telescope,
         whyIdeal:
           "Choisi par Camille avec l'aide de CadeauBot pour observer la Lune et les planètes.",
-        stockStatus: "Comparateur IA : -16 € repérés • Disponible",
-        fundedAmount: 0,
-        status: "available",
+        stockStatus: "Participation partielle en cours (45 € / 120 €)",
+        fundedCents: 4500,
+        fundedAmount: 45,
+        status: "funding",
         bestPriceEuros: 104,
         offersUpdatedAt: "2026-11-20T06:00:00.000Z",
         comparedOffers: [

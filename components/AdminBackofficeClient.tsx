@@ -27,6 +27,11 @@ import {
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
+interface AdminTierBreakdownEntry {
+  count: number;
+  revenueCents: number;
+}
+
 interface AdminRevenueSummary {
   passSalesCount: number;
   passRevenueCents: number;
@@ -41,11 +46,31 @@ interface AdminRevenueSummary {
   totalListsCount: number;
   premiumListsCount: number;
   conversionRatePct: number;
+  tierBreakdown?: {
+    radar_pack: AdminTierBreakdownEntry;
+    event_pack: AdminTierBreakdownEntry;
+    full_pack: AdminTierBreakdownEntry;
+    legacy: AdminTierBreakdownEntry;
+  };
+  listsByTier?: {
+    free: number;
+    radar_pack: number;
+    event_pack: number;
+    full_pack: number;
+  };
 }
+
+type ResolvedPassTier =
+  | "radar_pack"
+  | "event_pack"
+  | "full_pack"
+  | "legacy"
+  | "guest_tip";
 
 interface AdminDigitalSaleRow {
   id: string;
   sale_type: "list_pass" | "guest_tip";
+  resolved_tier?: ResolvedPassTier;
   parent_id: string | null;
   list_id: string | null;
   gift_id: string | null;
@@ -70,9 +95,16 @@ interface AdminAffiliationSummary {
   totalClicks: number;
   clicks7d: number;
   clicks30d: number;
+  guestClicks?: number;
+  parentClicks?: number;
   totalGiftsCount: number;
   takenGiftsCount: number;
   activeReservationsCount: number;
+  fullReservationsCount?: number;
+  partialPledgesCount?: number;
+  confirmedParticipationsCount?: number;
+  directPledgedVolumeCents?: number;
+  directConfirmedVolumeCents?: number;
   reservationRatePct: number;
 }
 
@@ -81,6 +113,8 @@ interface AdminMerchantBreakdownRow {
   total: number;
   clicks7d: number;
   clicks30d: number;
+  guestClicks?: number;
+  parentClicks?: number;
 }
 
 interface AdminNetworkBreakdownRow {
@@ -94,6 +128,7 @@ interface AdminOutboundClickRow {
   id: string;
   list_id: string | null;
   gift_id: string | null;
+  actor_role?: "guest" | "parent";
   merchant: string;
   target_url: string;
   affiliate_network: string;
@@ -116,6 +151,7 @@ interface AdminListRow {
   parent_id: string | null;
   status: string;
   is_premium: boolean;
+  premium_tier?: string;
 }
 
 interface NotificationEventRow {
@@ -157,16 +193,35 @@ type AuthState =
   | "error";
 
 type TabId = "sales" | "affiliation" | "notifications";
-type SaleTypeFilter = "all" | "list_pass" | "guest_tip";
+type SaleTypeFilter =
+  | "all"
+  | "radar_pack"
+  | "event_pack"
+  | "full_pack"
+  | "legacy"
+  | "guest_tip";
 type SaleStatusFilter = "all" | "paid" | "refunded" | "disputed";
+type ClickRoleFilter = "all" | "guest" | "parent";
 type NotifEventFilter =
   | "all"
+  | "parent_participation_received"
+  | "parent_rsvp_received"
+  | "guest_participation_recap"
+  | "guest_thank_you"
   | "parent_gift_reserved"
   | "parent_pass_activated"
   | "parent_price_drop_alert"
   | "parent_proposal_ready"
   | "admin_order_ready"
   | "parent_order_placed";
+
+const PASS_TIER_LABELS: Record<ResolvedPassTier, string> = {
+  radar_pack: "Radar Prix IA (4,90 €)",
+  event_pack: "Pack Fête (7,90 €)",
+  full_pack: "Pack Complet (9,90 €)",
+  legacy: "Pass Liste Magique",
+  guest_tip: "Pourboire invité",
+};
 
 const ADMIN_PASSCODE_STORAGE_KEY = "cadeaubot_admin_passcode";
 
@@ -271,6 +326,8 @@ export function AdminBackofficeClient() {
   const [saleTypeFilter, setSaleTypeFilter] = useState<SaleTypeFilter>("all");
   const [saleStatusFilter, setSaleStatusFilter] =
     useState<SaleStatusFilter>("all");
+  const [clickRoleFilter, setClickRoleFilter] =
+    useState<ClickRoleFilter>("all");
 
   const [notifRoleFilter, setNotifRoleFilter] = useState<
     "all" | "admin" | "parent"
@@ -283,9 +340,9 @@ export function AdminBackofficeClient() {
   const [notifBusyId, setNotifBusyId] = useState<string | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [exportingType, setExportingType] = useState<"sales" | "clicks" | null>(
-    null
-  );
+  const [exportingType, setExportingType] = useState<
+    "sales" | "clicks" | "participations" | null
+  >(null);
   const [actionBanner, setActionBanner] = useState<{
     type: "success" | "error";
     text: string;
@@ -523,8 +580,13 @@ export function AdminBackofficeClient() {
       if (effectiveListId !== "all" && sale.list_id !== effectiveListId) {
         return false;
       }
-      if (saleTypeFilter !== "all" && sale.sale_type !== saleTypeFilter) {
-        return false;
+      if (saleTypeFilter !== "all") {
+        const tier =
+          sale.resolved_tier ??
+          (sale.sale_type === "guest_tip" ? "guest_tip" : "legacy");
+        if (tier !== saleTypeFilter) {
+          return false;
+        }
       }
       if (saleStatusFilter !== "all" && sale.status !== saleStatusFilter) {
         return false;
@@ -566,6 +628,10 @@ export function AdminBackofficeClient() {
       if (effectiveListId !== "all" && click.list_id !== effectiveListId) {
         return false;
       }
+      const role = click.actor_role === "parent" ? "parent" : "guest";
+      if (clickRoleFilter !== "all" && role !== clickRoleFilter) {
+        return false;
+      }
       if (!normalizedSearch) return true;
       const haystack = [
         click.merchant,
@@ -580,7 +646,14 @@ export function AdminBackofficeClient() {
         .toLowerCase();
       return haystack.includes(normalizedSearch);
     });
-  }, [data, listParentById, selectedClientId, effectiveListId, normalizedSearch]);
+  }, [
+    data,
+    listParentById,
+    selectedClientId,
+    effectiveListId,
+    clickRoleFilter,
+    normalizedSearch,
+  ]);
 
   const unreadNotificationsCount = useMemo(
     () => (data?.notifications ?? []).filter((n) => !n.acknowledged_at).length,
@@ -657,6 +730,7 @@ export function AdminBackofficeClient() {
     adminSearch.trim().length > 0 ||
     saleTypeFilter !== "all" ||
     saleStatusFilter !== "all" ||
+    clickRoleFilter !== "all" ||
     notifRoleFilter !== "all" ||
     notifStatusFilter !== "all" ||
     notifEventFilter !== "all";
@@ -667,6 +741,7 @@ export function AdminBackofficeClient() {
     setAdminSearch("");
     setSaleTypeFilter("all");
     setSaleStatusFilter("all");
+    setClickRoleFilter("all");
     setNotifRoleFilter("all");
     setNotifStatusFilter("all");
     setNotifEventFilter("all");
@@ -778,7 +853,9 @@ export function AdminBackofficeClient() {
     setAuthState("passcode_required");
   };
 
-  const handleExportCsv = async (type: "sales" | "clicks") => {
+  const handleExportCsv = async (
+    type: "sales" | "clicks" | "participations"
+  ) => {
     if (!accessToken) return;
     setExportingType(type);
     setActionBanner(null);
@@ -809,7 +886,9 @@ export function AdminBackofficeClient() {
       a.download =
         type === "clicks"
           ? "cadeaubot-affiliation-clicks.csv"
-          : "cadeaubot-digital-sales.csv";
+          : type === "participations"
+            ? "cadeaubot-participations.csv"
+            : "cadeaubot-digital-sales.csv";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -954,6 +1033,15 @@ export function AdminBackofficeClient() {
   }
 
   const { revenueSummary, affiliationSummary } = data;
+  const tierBreakdown = revenueSummary.tierBreakdown ?? {
+    radar_pack: { count: 0, revenueCents: 0 },
+    event_pack: { count: 0, revenueCents: 0 },
+    full_pack: { count: 0, revenueCents: 0 },
+    legacy: { count: 0, revenueCents: 0 },
+  };
+  const guestClicksTotal =
+    affiliationSummary.guestClicks ?? affiliationSummary.totalClicks;
+  const parentClicksTotal = affiliationSummary.parentClicks ?? 0;
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -965,11 +1053,11 @@ export function AdminBackofficeClient() {
             Back-Office V2 • {data.adminEmail}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-            Revenus Pass, Pourboires &amp; Affiliation
+            Revenus Pass Premium, Affiliation &amp; Participations
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Suivez les ventes numériques Stripe (Pass Liste Magique &amp;
-            pourboires), les clics affiliés et l&apos;historique e-mail.
+            Suivez les ventes Stripe par tier (Radar IA, Pack Fête, Pack Complet),
+            les clics affiliés et le volume de participations directes.
           </p>
         </div>
 
@@ -1055,7 +1143,7 @@ export function AdminBackofficeClient() {
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">
-            Revenus Pass (6,90 €)
+            CA Pass Premium Stripe
           </p>
           <p className="mt-1.5 text-2xl font-bold text-stone-900">
             {formatCurrencyCents(revenueSummary.passRevenueCents, "eur")}
@@ -1063,22 +1151,7 @@ export function AdminBackofficeClient() {
           <p className="mt-1 text-xs text-stone-500">
             {revenueSummary.passSalesCount} Pass • Conv.{" "}
             {revenueSummary.conversionRatePct.toFixed(1)} % (
-            {revenueSummary.premiumListsCount}/{revenueSummary.totalListsCount}{" "}
-            listes)
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-medium text-stone-500">
-            Pourboires invités
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-emerald-700">
-            {formatCurrencyCents(revenueSummary.tipRevenueCents, "eur")}
-          </p>
-          <p className="mt-1 text-xs text-stone-500">
-            {revenueSummary.tipSalesCount} pourboire
-            {revenueSummary.tipSalesCount > 1 ? "s" : ""} facultatif
-            {revenueSummary.tipSalesCount > 1 ? "s" : ""}
+            {revenueSummary.premiumListsCount}/{revenueSummary.totalListsCount})
           </p>
         </div>
 
@@ -1104,22 +1177,39 @@ export function AdminBackofficeClient() {
             {affiliationSummary.clicks30d}
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            {affiliationSummary.clicks7d} sur 7j •{" "}
-            {affiliationSummary.totalClicks} au total
+            {guestClicksTotal} invités • {parentClicksTotal} parents (total{" "}
+            {affiliationSummary.totalClicks})
           </p>
         </div>
 
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">
-            Taux de réservation
+            Participations directes
+          </p>
+          <p className="mt-1.5 text-2xl font-bold text-emerald-700">
+            {formatCurrencyCents(
+              affiliationSummary.directPledgedVolumeCents ?? 0,
+              "eur"
+            )}
+          </p>
+          <p className="mt-1 text-xs text-stone-500">
+            {affiliationSummary.partialPledgesCount ?? 0} partielles •{" "}
+            {affiliationSummary.fullReservationsCount ??
+              affiliationSummary.activeReservationsCount}{" "}
+            réservations
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-stone-500">
+            Cadeaux engagés
           </p>
           <p className="mt-1.5 text-2xl font-bold text-amber-700">
             {affiliationSummary.reservationRatePct.toFixed(1)} %
           </p>
           <p className="mt-1 text-xs text-stone-500">
             {affiliationSummary.takenGiftsCount}/
-            {affiliationSummary.totalGiftsCount} cadeaux (
-            {affiliationSummary.activeReservationsCount} en cours)
+            {affiliationSummary.totalGiftsCount} cadeaux réservés ou financés
           </p>
         </div>
       </div>
@@ -1212,7 +1302,7 @@ export function AdminBackofficeClient() {
           )}
         >
           <BarChart3 className="h-4 w-4" />
-          Revenus &amp; Pass
+          Revenus &amp; Pass Premium
           <span
             className={cn(
               "rounded-full px-2 py-0.5 text-xs font-bold",
@@ -1236,7 +1326,7 @@ export function AdminBackofficeClient() {
           )}
         >
           <MousePointerClick className="h-4 w-4" />
-          Affiliation &amp; Clics
+          Analytics Affiliation &amp; Participations
           <span
             className={cn(
               "rounded-full px-2 py-0.5 text-xs font-bold",
@@ -1260,7 +1350,7 @@ export function AdminBackofficeClient() {
           )}
         >
           <Mail className="h-4 w-4" />
-          Notifications email
+          Notifications e-mail
           {failedNotificationsCount > 0 ? (
             <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">
               {failedNotificationsCount} échec
@@ -1281,21 +1371,75 @@ export function AdminBackofficeClient() {
         </button>
       </div>
 
-      {/* TAB 1: DIGITAL SALES (PASS & TIPS) */}
+      {/* TAB 1: REVENUS & PASS PREMIUM PAR TIER */}
       {activeTab === "sales" && (
         <div className="mt-6 space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Radar Prix IA (4,90 €)
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {tierBreakdown.radar_pack.count} Pass
+              </p>
+              <p className="text-xs font-medium text-emerald-700">
+                {formatCurrencyCents(tierBreakdown.radar_pack.revenueCents, "eur")}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Pack Fête (7,90 €)
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {tierBreakdown.event_pack.count} Pass
+              </p>
+              <p className="text-xs font-medium text-emerald-700">
+                {formatCurrencyCents(tierBreakdown.event_pack.revenueCents, "eur")}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Pack Complet (9,90 €)
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {tierBreakdown.full_pack.count} Pass
+              </p>
+              <p className="text-xs font-medium text-emerald-700">
+                {formatCurrencyCents(tierBreakdown.full_pack.revenueCents, "eur")}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Historique V1 / Pourboires
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {tierBreakdown.legacy.count + revenueSummary.tipSalesCount}
+              </p>
+              <p className="text-xs text-stone-500">
+                {formatCurrencyCents(
+                  tierBreakdown.legacy.revenueCents +
+                    revenueSummary.tipRevenueCents,
+                  "eur"
+                )}
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Filtrer par type de vente"
+                aria-label="Filtrer par tier de Pass"
                 value={saleTypeFilter}
                 onChange={(e) =>
                   setSaleTypeFilter(e.target.value as SaleTypeFilter)
                 }
                 className="rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-800 focus:border-stone-900 focus:outline-none"
               >
-                <option value="all">Tous les types</option>
-                <option value="list_pass">Pass Liste Magique (6,90 €)</option>
+                <option value="all">Tous les produits</option>
+                <option value="radar_pack">Radar Prix IA (4,90 €)</option>
+                <option value="event_pack">Pack Fête (7,90 €)</option>
+                <option value="full_pack">Pack Complet (9,90 €)</option>
+                <option value="legacy">Ancien Pass (6,90 €)</option>
                 <option value="guest_tip">Pourboires invités</option>
               </select>
 
@@ -1341,7 +1485,7 @@ export function AdminBackofficeClient() {
                 <thead className="bg-stone-50 text-stone-600">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Date</th>
-                    <th className="px-4 py-3 font-semibold">Produit</th>
+                    <th className="px-4 py-3 font-semibold">Pass / Produit</th>
                     <th className="px-4 py-3 font-semibold">
                       Liste / Client / Cadeau
                     </th>
@@ -1371,6 +1515,11 @@ export function AdminBackofficeClient() {
                   ) : (
                     filteredSales.map((sale) => {
                       const statusMeta = SALE_STATUS_BADGES[sale.status];
+                      const tier =
+                        sale.resolved_tier ??
+                        (sale.sale_type === "guest_tip"
+                          ? "guest_tip"
+                          : "legacy");
                       const computedNet =
                         sale.net_cents ??
                         (sale.stripe_fee_cents !== null
@@ -1382,10 +1531,10 @@ export function AdminBackofficeClient() {
                             {formatDateTimeFr(sale.created_at)}
                           </td>
                           <td className="px-4 py-3">
-                            {sale.sale_type === "list_pass" ? (
+                            {tier !== "guest_tip" ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
                                 <Crown className="h-3 w-3" />
-                                Pass Liste Magique
+                                {PASS_TIER_LABELS[tier]}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
@@ -1485,28 +1634,106 @@ export function AdminBackofficeClient() {
         </div>
       )}
 
-      {/* TAB 2: AFFILIATION & OUTBOUND CLICKS */}
+      {/* TAB 2: ANALYTICS AFFILIATION & PARTICIPATIONS */}
       {activeTab === "affiliation" && (
         <div className="mt-6 space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Réservations entières
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {affiliationSummary.fullReservationsCount ??
+                  affiliationSummary.activeReservationsCount}
+              </p>
+              <p className="text-xs text-stone-500">
+                Cadeaux bloqués anti-doublon
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Participations partielles
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {affiliationSummary.partialPledgesCount ?? 0}
+              </p>
+              <p className="text-xs text-stone-500">
+                {affiliationSummary.confirmedParticipationsCount ?? 0} confirmées
+                reçues
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Volume direct promis (0 % frais)
+              </p>
+              <p className="mt-1 text-xl font-bold text-emerald-700">
+                {formatCurrencyCents(
+                  affiliationSummary.directPledgedVolumeCents ?? 0,
+                  "eur"
+                )}
+              </p>
+              <p className="text-xs text-stone-500">
+                Dont{" "}
+                {formatCurrencyCents(
+                  affiliationSummary.directConfirmedVolumeCents ?? 0,
+                  "eur"
+                )}{" "}
+                confirmés
+              </p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-stone-500">
+                Clics sortants (/api/out)
+              </p>
+              <p className="mt-1 text-xl font-bold text-stone-900">
+                {affiliationSummary.totalClicks}
+              </p>
+              <p className="text-xs text-stone-500">
+                {guestClicksTotal} invités • {parentClicksTotal} parents
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-stone-600">
-              Suivi des clics sortants trackés via{" "}
-              <code className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px]">
-                /api/out
-              </code>{" "}
-              (top marchands &amp; réseaux d&apos;affiliation).
-            </p>
-            <button
-              type="button"
-              disabled={exportingType === "clicks"}
-              onClick={() => void handleExportCsv("clicks")}
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {exportingType === "clicks"
-                ? "Export en cours..."
-                : "Exporter CSV (clics)"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filtrer par rôle de clic"
+                value={clickRoleFilter}
+                onChange={(e) =>
+                  setClickRoleFilter(e.target.value as ClickRoleFilter)
+                }
+                className="rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-800 focus:border-stone-900 focus:outline-none"
+              >
+                <option value="all">Tous les clics ({data.clicks.length})</option>
+                <option value="guest">Invités uniquement</option>
+                <option value="parent">Parents uniquement</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exportingType === "participations"}
+                onClick={() => void handleExportCsv("participations")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exportingType === "participations"
+                  ? "Export..."
+                  : "Exporter CSV (participations)"}
+              </button>
+              <button
+                type="button"
+                disabled={exportingType === "clicks"}
+                onClick={() => void handleExportCsv("clicks")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-semibold text-stone-800 transition hover:bg-stone-50 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exportingType === "clicks"
+                  ? "Export..."
+                  : "Exporter CSV (clics)"}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -1522,10 +1749,13 @@ export function AdminBackofficeClient() {
                 <thead className="bg-stone-50 text-stone-600">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Marchand</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">7j</th>
                     <th className="px-4 py-2.5 text-right font-semibold">
-                      30j
+                      Invités
                     </th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      Parents
+                    </th>
+                    <th className="px-4 py-2.5 text-right font-semibold">30j</th>
                     <th className="px-4 py-2.5 text-right font-semibold">
                       Total
                     </th>
@@ -1535,7 +1765,7 @@ export function AdminBackofficeClient() {
                   {data.merchantBreakdown.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={4}
+                        colSpan={5}
                         className="px-4 py-6 text-center text-stone-500"
                       >
                         Aucun clic marchand enregistré.
@@ -1548,7 +1778,10 @@ export function AdminBackofficeClient() {
                           {row.merchant}
                         </td>
                         <td className="px-4 py-2.5 text-right text-stone-600">
-                          {row.clicks7d}
+                          {row.guestClicks ?? row.total}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-stone-600">
+                          {row.parentClicks ?? 0}
                         </td>
                         <td className="px-4 py-2.5 text-right text-stone-600">
                           {row.clicks30d}
@@ -1629,6 +1862,7 @@ export function AdminBackofficeClient() {
                 <thead className="bg-stone-50 text-stone-600">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 font-semibold">Rôle</th>
                     <th className="px-4 py-3 font-semibold">Marchand</th>
                     <th className="px-4 py-3 font-semibold">Réseau</th>
                     <th className="px-4 py-3 font-semibold">Liste / Cadeau</th>
@@ -1639,7 +1873,7 @@ export function AdminBackofficeClient() {
                   {filteredClicks.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="px-4 py-8 text-center text-stone-500"
                       >
                         Aucun clic sortant ne correspond aux filtres.
@@ -1650,6 +1884,18 @@ export function AdminBackofficeClient() {
                       <tr key={click.id} className="hover:bg-stone-50/70">
                         <td className="whitespace-nowrap px-4 py-3 text-stone-500">
                           {formatDateTimeFr(click.created_at)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={cn(
+                              "inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                              click.actor_role === "parent"
+                                ? "bg-indigo-100 text-indigo-900"
+                                : "bg-emerald-100 text-emerald-900"
+                            )}
+                          >
+                            {click.actor_role === "parent" ? "Parent" : "Invité"}
+                          </span>
                         </td>
                         <td className="px-4 py-3 font-semibold text-stone-900">
                           {click.merchant}
@@ -1790,11 +2036,23 @@ export function AdminBackofficeClient() {
               className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 outline-none focus:border-stone-400"
             >
               <option value="all">Tous événements</option>
+              <option value="parent_participation_received">
+                Participation directe reçue (parent)
+              </option>
+              <option value="parent_rsvp_received">
+                Réponse RSVP reçue (parent)
+              </option>
+              <option value="guest_participation_recap">
+                Récap participation (invité)
+              </option>
+              <option value="guest_thank_you">
+                Remerciement IA envoyé (invité)
+              </option>
               <option value="parent_gift_reserved">
                 Cadeau réservé (V2 parent)
               </option>
               <option value="parent_pass_activated">
-                Pass Liste Magique activé (V2 parent)
+                Pass Premium activé (V2 parent)
               </option>
               <option value="parent_price_drop_alert">
                 Alerte baisse de prix (V2 parent)
