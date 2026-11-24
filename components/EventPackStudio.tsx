@@ -16,6 +16,11 @@ import {
   Users,
 } from "lucide-react";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
+import {
+  LIST_THEMES,
+  resolveListTheme,
+  type ListThemePreset,
+} from "@/lib/list-themes";
 import { hasEventPackAccess, type PaidPremiumTier } from "@/lib/payment-direct";
 import {
   fetchListRsvpsForParent,
@@ -26,46 +31,16 @@ import {
   type SupabaseRsvpItem,
   updateParentListSettings,
 } from "@/lib/supabase";
-import { cn, formatEuro } from "@/lib/utils";
+import { cn, formatEuro, formatEventDateFr } from "@/lib/utils";
 
 type StudioThemeStyle = "sage" | "terracotta" | "cosmos" | "pastel";
 
-const STUDIO_THEMES: Array<{
-  id: StudioThemeStyle;
-  label: string;
-  swatch: string;
-  cardClass: string;
-  badgeClass: string;
-}> = [
-  {
-    id: "sage",
-    label: "Sauge",
-    swatch: "#1f4e3d",
-    cardClass: "border-forest/25 bg-gradient-to-br from-forest-soft/80 via-white to-cream text-ink",
-    badgeClass: "bg-forest text-white",
-  },
-  {
-    id: "terracotta",
-    label: "Terracotta",
-    swatch: "#a34326",
-    cardClass: "border-terracotta/30 bg-gradient-to-br from-terracotta-soft via-white to-cream text-ink",
-    badgeClass: "bg-terracotta text-white",
-  },
-  {
-    id: "cosmos",
-    label: "Cosmos",
-    swatch: "#1e293b",
-    cardClass: "border-indigo-400/50 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-800 text-white",
-    badgeClass: "bg-amber-400 text-slate-950",
-  },
-  {
-    id: "pastel",
-    label: "Pastel",
-    swatch: "#e11d48",
-    cardClass: "border-rose-200 bg-gradient-to-br from-rose-50 via-amber-50/70 to-white text-rose-950",
-    badgeClass: "bg-rose-700 text-white",
-  },
-];
+function mapPresetToThemeStyle(preset: ListThemePreset): StudioThemeStyle {
+  if (preset === "starry") return "cosmos";
+  if (preset === "pastel") return "pastel";
+  if (preset === "festive" || preset === "adventure") return "terracotta";
+  return "sage";
+}
 
 interface EventPackStudioProps {
   list: SupabaseParentList;
@@ -82,6 +57,16 @@ interface EventPackStudioProps {
  * - Suivi RSVP & Allergies
  * - Remerciements IA (copie WhatsApp & envoi e-mail si `guest_email`)
  */
+function resolveInitialPreset(list: SupabaseParentList): ListThemePreset {
+  if (list.themePreset && LIST_THEMES.some((t) => t.id === list.themePreset)) {
+    return list.themePreset;
+  }
+  if (list.themeStyle === "cosmos") return "starry";
+  if (list.themeStyle === "pastel") return "pastel";
+  if (list.themeStyle === "terracotta") return "festive";
+  return "classic";
+}
+
 export function EventPackStudio({
   list,
   isDemo = false,
@@ -92,11 +77,10 @@ export function EventPackStudio({
 }: EventPackStudioProps) {
   const hasEventPack = hasEventPackAccess(list.premiumTier, list.isPremium);
 
-  const [themeStyle, setThemeStyle] = useState<StudioThemeStyle>(
-    (STUDIO_THEMES.some((t) => t.id === list.themeStyle)
-      ? list.themeStyle
-      : "sage") as StudioThemeStyle
+  const [themePreset, setThemePreset] = useState<ListThemePreset>(() =>
+    resolveInitialPreset(list)
   );
+  const themeStyle = mapPresetToThemeStyle(themePreset);
   const [eventTime, setEventTime] = useState(list.eventTime ?? "");
   const [eventLocation, setEventLocation] = useState(list.eventLocation ?? "");
   const [invitationText, setInvitationText] = useState(
@@ -151,8 +135,7 @@ export function EventPackStudio({
     };
   }, [list.id, hasEventPack, isDemo]);
 
-  const activeTheme =
-    STUDIO_THEMES.find((t) => t.id === themeStyle) ?? STUDIO_THEMES[0];
+  const activeTheme = resolveListTheme(themePreset);
 
   const handleGenerateInvitation = async () => {
     if (!hasEventPack) {
@@ -168,6 +151,7 @@ export function EventPackStudio({
       setInvitationText(sample);
       onDemoChange({
         ...list,
+        themePreset,
         themeStyle,
         eventTime,
         eventLocation,
@@ -212,6 +196,7 @@ export function EventPackStudio({
     if (isDemo && onDemoChange) {
       onDemoChange({
         ...list,
+        themePreset,
         themeStyle,
         eventTime: eventTime.trim() || null,
         eventLocation: eventLocation.trim() || null,
@@ -224,6 +209,7 @@ export function EventPackStudio({
 
     setSavingStudio(true);
     const res = await updateParentListSettings(list.id, {
+      themePreset,
       themeStyle,
       eventTime: eventTime.trim() || null,
       eventLocation: eventLocation.trim() || null,
@@ -246,6 +232,13 @@ export function EventPackStudio({
   };
 
   const handlePrintCard = () => {
+    if (!hasEventPack) {
+      onOpenUpgradePass(
+        "L'export PDF / impression du carton avec QR Code est inclus dans le Pack Fête (7,90 €).",
+        "event_pack"
+      );
+      return;
+    }
     if (typeof window === "undefined") return;
     document.body.classList.add("printing-invitation");
     const cleanup = () => {
@@ -258,6 +251,13 @@ export function EventPackStudio({
   };
 
   const handleCopyWhatsapp = async () => {
+    if (!hasEventPack) {
+      onOpenUpgradePass(
+        "Le partage WhatsApp clé-en-main du carton d'invitation est inclus dans le Pack Fête (7,90 €).",
+        "event_pack"
+      );
+      return;
+    }
     const content =
       invitationText.trim() ||
       `Bonjour ! Voici l'invitation pour ${list.title}${eventTime ? ` (${eventTime})` : ""}${eventLocation ? ` à ${eventLocation}` : ""} : ${publicListUrl}`;
@@ -369,21 +369,21 @@ export function EventPackStudio({
               1. Thème de la carte &amp; détails
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {STUDIO_THEMES.map((t) => (
+              {LIST_THEMES.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setThemeStyle(t.id)}
+                  onClick={() => setThemePreset(t.id)}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition",
-                    themeStyle === t.id
+                    themePreset === t.id
                       ? "border-forest bg-forest text-white"
                       : "border-cream-dark bg-white text-ink hover:border-forest/50"
                   )}
                 >
                   <span
                     className="h-2.5 w-2.5 rounded-full border border-white/60"
-                    style={{ backgroundColor: t.swatch }}
+                    style={{ backgroundColor: t.swatchPrimary }}
                   />
                   {t.label}
                 </button>
@@ -393,6 +393,8 @@ export function EventPackStudio({
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             <input
+              id={`studio-event-time-${list.id}`}
+              name="eventTime"
               type="text"
               value={eventTime}
               onChange={(e) => setEventTime(e.target.value)}
@@ -400,6 +402,8 @@ export function EventPackStudio({
               className="rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
             />
             <input
+              id={`studio-event-location-${list.id}`}
+              name="eventLocation"
               type="text"
               value={eventLocation}
               onChange={(e) => setEventLocation(e.target.value)}
@@ -411,6 +415,8 @@ export function EventPackStudio({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-ink">
               <input
+                id={`studio-rsvp-enabled-${list.id}`}
+                name="rsvpEnabled"
                 type="checkbox"
                 checked={rsvpEnabled}
                 onChange={(e) => setRsvpEnabled(e.target.checked)}
@@ -427,6 +433,8 @@ export function EventPackStudio({
             >
               {generatingInvite ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : !hasEventPack ? (
+                <Lock className="h-3.5 w-3.5" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
@@ -435,6 +443,8 @@ export function EventPackStudio({
           </div>
 
           <textarea
+            id={`studio-invitation-text-${list.id}`}
+            name="invitationText"
             rows={4}
             maxLength={2000}
             value={invitationText}
@@ -450,6 +460,7 @@ export function EventPackStudio({
               onClick={() => void handleSaveStudioSettings()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
             >
+              {!hasEventPack && <Lock className="h-3.5 w-3.5" />}
               {savingStudio ? "Enregistrement..." : "Enregistrer le studio"}
             </button>
             <button
@@ -457,7 +468,12 @@ export function EventPackStudio({
               onClick={() => void handleCopyWhatsapp()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-forest/35 bg-white px-3 py-2 text-xs font-semibold text-forest-ink hover:bg-forest-soft"
             >
-              {copiedWhatsapp ? (
+              {!hasEventPack ? (
+                <>
+                  <Lock className="h-3.5 w-3.5 text-terracotta" />
+                  Copier WhatsApp
+                </>
+              ) : copiedWhatsapp ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
                   Copié pour WhatsApp
@@ -474,8 +490,12 @@ export function EventPackStudio({
               onClick={handlePrintCard}
               className="inline-flex items-center gap-1.5 rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs font-semibold text-ink hover:border-forest"
             >
-              <Printer className="h-3.5 w-3.5" />
-              Imprimer / Enregistrer en PDF
+              {!hasEventPack ? (
+                <Lock className="h-3.5 w-3.5 text-terracotta" />
+              ) : (
+                <Printer className="h-3.5 w-3.5" />
+              )}
+              Imprimer / PDF
             </button>
           </div>
         </div>
@@ -485,7 +505,7 @@ export function EventPackStudio({
           <div
             className={cn(
               "printable-invitation-card flex flex-col justify-between gap-4 rounded-2xl border p-5 shadow-sm",
-              activeTheme.cardClass
+              activeTheme.bannerClass
             )}
           >
             <div>
@@ -496,19 +516,29 @@ export function EventPackStudio({
                 )}
               >
                 {list.occasion}
-                {list.eventDate ? ` • ${list.eventDate}` : ""}
+                {list.eventDate ? ` • ${formatEventDateFr(list.eventDate)}` : ""}
               </span>
-              <h4 className="mt-2 font-serif text-lg font-bold leading-snug">
+              <h4
+                className={cn(
+                  "mt-2 font-serif text-lg font-bold leading-snug",
+                  activeTheme.titleClass
+                )}
+              >
                 {list.title}
               </h4>
               {(eventTime || eventLocation) && (
-                <p className="mt-1 text-[11px] opacity-85">
+                <p className={cn("mt-1 text-[11px] opacity-85", activeTheme.textClass)}>
                   {eventTime ? `🕒 ${eventTime}` : ""}
                   {eventTime && eventLocation ? " • " : ""}
                   {eventLocation ? `📍 ${eventLocation}` : ""}
                 </p>
               )}
-              <p className="mt-3 whitespace-pre-line text-xs leading-relaxed opacity-90">
+              <p
+                className={cn(
+                  "mt-3 whitespace-pre-line text-xs leading-relaxed opacity-90",
+                  activeTheme.textClass
+                )}
+              >
                 {invitationText.trim() ||
                   "Votre invitation personnalisée apparaîtra ici avec le QR code vers la liste et le RSVP."}
               </p>
@@ -673,6 +703,8 @@ export function EventPackStudio({
                     >
                       {isBusy ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : !hasEventPack ? (
+                        <Lock className="h-3 w-3" />
                       ) : (
                         <Sparkles className="h-3 w-3" />
                       )}

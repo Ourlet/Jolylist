@@ -66,6 +66,25 @@ export function slugifyFrench(input: string): string {
 }
 
 /**
+ * Formate une date d'événement ISO (`YYYY-MM-DD`) en français lisible (`24 décembre 2026`).
+ */
+export function formatEventDateFr(rawDate?: string | null): string {
+  const clean = rawDate?.trim() || "";
+  if (!clean) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const parsed = new Date(`${clean}T12:00:00Z`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Intl.DateTimeFormat("fr-FR", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(parsed);
+    }
+  }
+  return clean;
+}
+
+/**
  * Décode un corps de requête JSON explicitement en UTF-8.
  */
 export async function readJsonUtf8<T>(request: Request): Promise<T> {

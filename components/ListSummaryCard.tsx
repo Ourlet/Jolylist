@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Crown, ExternalLink, Share2 } from "lucide-react";
 import type { SupabaseParentList } from "@/lib/supabase";
-import { cn } from "@/lib/utils";
+import { cn, formatEventDateFr } from "@/lib/utils";
 
 interface ListSummaryCardProps {
   list: SupabaseParentList;
@@ -86,7 +86,7 @@ export function ListSummaryCard({
           )}
           <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
             {list.occasion}
-            {list.eventDate ? ` • ${list.eventDate}` : ""}
+            {list.eventDate ? ` • ${formatEventDateFr(list.eventDate)}` : ""}
           </span>
           <span
             className={cn(

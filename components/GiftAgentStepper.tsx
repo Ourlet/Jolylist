@@ -28,8 +28,10 @@ export function GiftAgentStepper({
   logs,
   onOpenDetails,
 }: GiftAgentStepperProps) {
-  const isCompared =
-    Boolean(gift.offersUpdatedAt) || gift.comparedOffers.length > 0;
+  const hasComparisonLog = logs.some((l) =>
+    /compar|prix|radar|offre/i.test(`${l.badge} ${l.title}`)
+  );
+  const isCompared = gift.comparedOffers.length > 0 || hasComparisonLog;
   const isTaken =
     gift.status === "reserved" ||
     gift.status === "purchased" ||
@@ -45,7 +47,7 @@ export function GiftAgentStepper({
     {
       id: "compared",
       label: "Comparé IA",
-      state: isCompared ? "done" : isTaken ? "done" : "current",
+      state: isCompared ? "done" : isTaken ? "upcoming" : "current",
     },
     {
       id: "reserved",

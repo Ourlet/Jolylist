@@ -185,7 +185,11 @@ export async function savePublishedList(
         const giftRows = payload.gifts.map((gift, index) => ({
           list_id: insertedList.id,
           position: index,
-          source: gift.externalUrl ? "parent_url" : "ai_curated",
+          source:
+            gift.id.startsWith("url-") ||
+            gift.category === "Lien choisi par le parent"
+              ? "parent_url"
+              : "ai_curated",
           title: gift.title,
           category: gift.category,
           price_cents: Math.round(gift.price * 100),
@@ -1254,6 +1258,7 @@ export async function addGiftToSupabaseList(
     category?: string;
     whyIdeal?: string;
     position?: number;
+    source?: "ai_curated" | "parent_url";
   }
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
@@ -1263,7 +1268,7 @@ export async function addGiftToSupabaseList(
   const { error } = await client.from("gifts").insert({
     list_id: listId,
     position: gift.position ?? 0,
-    source: trimmedUrl ? "parent_url" : "ai_curated",
+    source: gift.source ?? (trimmedUrl ? "parent_url" : "ai_curated"),
     title: gift.title.trim(),
     category:
       gift.category?.trim() ||

@@ -14,6 +14,7 @@ import {
   Gift as GiftIcon,
   Link2,
   Loader2,
+  MapPin,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -66,12 +67,13 @@ import {
   updateParentListSettings,
   updateParticipationStatusByParent,
   verifyStripePremiumSession,
+  type ParentProfile,
   type SupabaseGiftItem,
   type SupabaseParentList,
   type SupabaseParticipationItem,
   type SupabaseReservationItem,
 } from "@/lib/supabase";
-import { cn, formatEuro } from "@/lib/utils";
+import { cn, formatEuro, formatEventDateFr } from "@/lib/utils";
 
 type DetailTab = "gifts" | "settings" | "activity";
 type GiftStatusFilter = "all" | "available" | "taken";
@@ -138,6 +140,9 @@ export function ParentListDetailClient({
   const supabaseConfigured = isSupabaseConfigured();
 
   const [loading, setLoading] = useState(!isDemo);
+  const [parentProfile, setParentProfile] = useState<ParentProfile | null>(
+    null
+  );
   const [list, setList] = useState<SupabaseParentList | null>(() =>
     isDemo ? buildDemoParentList() : null
   );
@@ -268,6 +273,7 @@ export function ParentListDetailClient({
       }
       const lists = profile ? await fetchParentSupabaseLists() : [];
       if (!active) return;
+      setParentProfile(profile);
       const matched =
         lists.find((l) => l.id === listId || l.slug === listId) ?? null;
       setList(matched);
@@ -694,6 +700,7 @@ export function ParentListDetailClient({
       imageUrl: newImageUrl || EDITORIAL_IMAGES.heroGiftBox,
       externalUrl: externalUrlInput.trim() || undefined,
       position: list.gifts.length,
+      source: "parent_url",
     });
     setIsAddingGift(false);
 
@@ -753,6 +760,7 @@ export function ParentListDetailClient({
         category: suggestion.category,
         whyIdeal: suggestion.whyIdeal,
         position: list.gifts.length,
+        source: "ai_curated",
       });
 
       if (!res.ok) {
@@ -1235,7 +1243,7 @@ export function ParentListDetailClient({
             )}
             <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
               {list.occasion}
-              {list.eventDate ? ` • ${list.eventDate}` : ""}
+              {list.eventDate ? ` • ${formatEventDateFr(list.eventDate)}` : ""}
             </span>
             <span
               className={cn(
@@ -1350,8 +1358,8 @@ export function ParentListDetailClient({
           className={cn(
             "inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition sm:text-sm",
             activeTab === "activity"
-              ? "border-terracotta bg-terracotta text-white"
-              : "border-cream-dark bg-white text-ink hover:border-terracotta/40"
+              ? "border-forest bg-forest text-white"
+              : "border-cream-dark bg-white text-ink hover:border-forest/40"
           )}
         >
           <CalendarHeart className="h-4 w-4" />
@@ -1404,7 +1412,8 @@ export function ParentListDetailClient({
                     : "border-terracotta/40 bg-terracotta-soft text-terracotta-ink hover:bg-terracotta hover:text-white"
                 )}
               >
-                <Sparkles className="h-3.5 w-3.5" />+ Suggestions IA
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Suggestions IA</span>
               </button>
 
               <button
@@ -1417,7 +1426,8 @@ export function ParentListDetailClient({
                     : "border-outline-variant bg-white text-ink hover:border-forest"
                 )}
               >
-                <Plus className="h-3.5 w-3.5" />+ Ajouter via URL
+                <Plus className="h-3.5 w-3.5" />
+                <span>Ajouter via URL</span>
               </button>
             </div>
           </div>
@@ -1692,6 +1702,20 @@ export function ParentListDetailClient({
                   gift.price > 0
                     ? Math.min(100, Math.round((fundedEuros / gift.price) * 100))
                     : 0;
+                const giverName =
+                  gift.participations.find(
+                    (p) =>
+                      p.status !== "cancelled" &&
+                      p.participationType === "full_reservation"
+                  )?.guestName ||
+                  gift.reservation?.guestName ||
+                  null;
+                const showGiverName =
+                  Boolean(giverName) &&
+                  (gift.status === "reserved" || gift.status === "purchased");
+                const showFundingProgress =
+                  (gift.status === "funding" || gift.status === "funded") &&
+                  fundedEuros > 0;
 
                 return (
                   <article
@@ -1722,7 +1746,7 @@ export function ParentListDetailClient({
                           </span>
                         ) : gift.status === "reserved" ? (
                           <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                            Réservé • {gift.reservation?.guestName || "Proche"}
+                            Réservé
                           </span>
                         ) : (
                           <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-ink shadow-xs">
@@ -1753,7 +1777,13 @@ export function ParentListDetailClient({
                           </span>
                         </div>
 
-                        {fundedEuros > 0 && (
+                        {showGiverName && (
+                          <p className="mt-1.5 text-[11px] font-medium text-forest-ink">
+                            Par <strong className="font-semibold">{giverName}</strong>
+                          </p>
+                        )}
+
+                        {showFundingProgress && (
                           <div className="mt-3 space-y-1">
                             <div className="flex items-center justify-between text-[11px]">
                               <span className="font-semibold text-forest-ink">
@@ -1796,11 +1826,19 @@ export function ParentListDetailClient({
         <section className="space-y-6">
           {/* Livraison */}
           <div className="rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
-            <h2 className="font-serif text-lg font-bold text-ink">
-              Adresse de livraison postale
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-serif text-lg font-bold text-ink">
+                Adresse de livraison postale
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
+                <Check className="h-3 w-3" />
+                Sauvegarde automatique
+              </span>
+            </div>
             <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5 text-xs">
               <input
+                id={`share-shipping-${list.id}`}
+                name="shareShippingOnReserve"
                 type="checkbox"
                 checked={shareShipping}
                 disabled={savingSettings}
@@ -1820,6 +1858,45 @@ export function ParentListDetailClient({
                 </p>
               </div>
             </label>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cream-dark bg-white px-3.5 py-3 text-xs">
+              <div className="flex items-start gap-2 text-muted">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
+                <div>
+                  <span className="block font-semibold text-ink">
+                    Adresse actuelle du profil :
+                  </span>
+                  {isDemo ? (
+                    <span>12 rue des Lilas, 69003 Lyon, France</span>
+                  ) : parentProfile &&
+                    (parentProfile.street ||
+                      parentProfile.postalCode ||
+                      parentProfile.city) ? (
+                    <span>
+                      {[
+                        parentProfile.street,
+                        [parentProfile.postalCode, parentProfile.city]
+                          .filter(Boolean)
+                          .join(" "),
+                        parentProfile.country,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  ) : (
+                    <span>
+                      Aucune adresse postale renseignée dans votre compte.
+                    </span>
+                  )}
+                </div>
+              </div>
+              <Link
+                href="/dashboard/compte"
+                className="font-semibold text-forest hover:underline"
+              >
+                Modifier dans Mon compte →
+              </Link>
+            </div>
           </div>
 
           {/* Participation partielle (0 % de frais) */}
@@ -1850,6 +1927,8 @@ export function ParentListDetailClient({
 
             <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-forest/25 bg-forest-soft/35 p-3.5">
               <input
+                id={`partial-funding-${list.id}`}
+                name="partialFundingEnabled"
                 type="checkbox"
                 checked={partialFundingEnabled}
                 disabled={savingSettings}
@@ -1868,19 +1947,32 @@ export function ParentListDetailClient({
                   <p className="font-bold text-ink">
                     Virement bancaire, Twint ou Wero (0 % de frais)
                   </p>
-                  <input
-                    type="text"
-                    value={paymentBeneficiary}
-                    disabled={savingSettings}
-                    onChange={(e) => setDraftBeneficiary(e.target.value)}
-                    placeholder="Nom du bénéficiaire (ex : Camille Martin)"
-                    className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
-                  />
+                  <div>
+                    <label
+                      htmlFor={`payment-beneficiary-${list.id}`}
+                      className="mb-1 block text-[11px] font-medium text-muted"
+                    >
+                      Nom du bénéficiaire
+                    </label>
+                    <input
+                      id={`payment-beneficiary-${list.id}`}
+                      name="paymentBeneficiary"
+                      type="text"
+                      value={paymentBeneficiary}
+                      disabled={savingSettings}
+                      onChange={(e) => setDraftBeneficiary(e.target.value)}
+                      placeholder="Ex : Camille Martin"
+                      className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                    />
+                  </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-muted">
+                      <label
+                        htmlFor={`payment-iban-${list.id}`}
+                        className="text-[11px] font-medium text-muted"
+                      >
                         IBAN (FR / CH / UE)
-                      </span>
+                      </label>
                       {ibanPreviewValid !== null && (
                         <span
                           className={cn(
@@ -1897,24 +1989,30 @@ export function ParentListDetailClient({
                       )}
                     </div>
                     <input
+                      id={`payment-iban-${list.id}`}
+                      name="paymentIban"
                       type="text"
                       value={paymentIban}
                       disabled={savingSettings}
                       onChange={(e) => setDraftIban(e.target.value)}
                       placeholder="FR76 3000 6000 0112 3456 7890 189"
-                      className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase outline-none focus:border-forest"
+                      className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase placeholder:normal-case outline-none focus:border-forest"
                     />
                   </div>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <input
+                      id={`payment-bic-${list.id}`}
+                      name="paymentBic"
                       type="text"
                       value={paymentBic}
                       disabled={savingSettings}
                       onChange={(e) => setDraftBic(e.target.value)}
                       placeholder="BIC / SWIFT (optionnel)"
-                      className="rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase outline-none focus:border-forest"
+                      className="rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase placeholder:normal-case outline-none focus:border-forest"
                     />
                     <input
+                      id={`payment-twint-${list.id}`}
+                      name="paymentTwintPhone"
                       type="text"
                       value={paymentTwintPhone}
                       disabled={savingSettings}
@@ -1924,6 +2022,8 @@ export function ParentListDetailClient({
                     />
                   </div>
                   <input
+                    id={`payment-wero-${list.id}`}
+                    name="paymentWeroContact"
                     type="text"
                     value={paymentWeroContact}
                     disabled={savingSettings}
@@ -1946,6 +2046,8 @@ export function ParentListDetailClient({
                     Lien de cagnotte externe (PayPal, Lydia, Leetchi…)
                   </p>
                   <input
+                    id={`external-pot-url-${list.id}`}
+                    name="externalPotUrl"
                     type="url"
                     value={externalPotInput}
                     disabled={savingSettings}
@@ -1954,6 +2056,8 @@ export function ParentListDetailClient({
                     className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                   />
                   <input
+                    id={`external-pot-label-${list.id}`}
+                    name="externalPotLabel"
                     type="text"
                     value={externalPotLabel}
                     disabled={savingSettings}
@@ -2022,7 +2126,7 @@ export function ParentListDetailClient({
               compact
               title={list.title}
               occasion={list.occasion}
-              eventDateLabel={list.eventDate || undefined}
+              eventDateLabel={formatEventDateFr(list.eventDate) || undefined}
               themePreset={selectedThemePreset}
               welcomeMessage={welcomeMessageInput}
               coverImageUrl={coverImageInput}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image, { type ImageProps } from "next/image";
+import { cn } from "@/lib/utils";
 
 interface SafeGiftImageProps extends Omit<ImageProps, "src" | "onError"> {
   src?: ImageProps["src"] | null;
@@ -106,6 +107,7 @@ export function SafeGiftImage({
   category,
   titleHint,
   unoptimized = true,
+  className,
   ...rest
 }: SafeGiftImageProps) {
   const [erroredSrc, setErroredSrc] = useState<string | null>(null);
@@ -147,6 +149,14 @@ export function SafeGiftImage({
       ? categoryOnlyFallback
       : effectiveFallback
     : normalizedSrc;
+  const isExternalPhoto =
+    typeof resolvedSrc === "string" && /^https?:\/\//i.test(resolvedSrc);
+  const resolvedClassName = isExternalPhoto
+    ? cn(
+        className ? className.replace(/\bobject-cover\b/g, "") : "",
+        "object-contain bg-white p-2"
+      )
+    : className;
   const resolvedSizes =
     rest.fill && !rest.sizes
       ? "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
@@ -159,6 +169,7 @@ export function SafeGiftImage({
       src={resolvedSrc}
       alt={alt}
       unoptimized={unoptimized}
+      className={resolvedClassName}
       onError={() => {
         if (!isFallbackActive && srcKey) {
           setErroredSrc(srcKey);

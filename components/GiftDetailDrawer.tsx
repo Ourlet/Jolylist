@@ -109,13 +109,19 @@ export function GiftDetailDrawer({
   const [imageUrlInput, setImageUrlInput] = useState(gift.imageUrl);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [onClose]);
 
   const isReserved = gift.status === "reserved";
@@ -144,6 +150,11 @@ export function GiftDetailDrawer({
   const activeParticipations = gift.participations.filter(
     (p) => p.status !== "cancelled"
   );
+  const hasFullReservation =
+    (isReserved || isPurchased) &&
+    (activeParticipations.some((p) => p.participationType === "full_reservation") ||
+      (activeParticipations.length === 0 && Boolean(gift.reservation)) ||
+      (!isFunding && !isFunded));
 
   const buildParentOutUrl = (offerIndex?: number) => {
     const params = new URLSearchParams({ giftId: gift.id, role: "parent" });
@@ -308,27 +319,28 @@ export function GiftDetailDrawer({
             </div>
           )}
 
-          {/* Jauge de financement direct */}
-          {(gift.fundedEuros > 0 || isFunding || isFunded) && (
-            <div className="rounded-xl border border-cream-dark bg-cream/55 p-4 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-                  <Wallet className="h-3.5 w-3.5 text-forest" />
-                  Financement direct auprès des proches
-                </span>
-                <span className="font-bold tabular-nums text-forest">
-                  {formatEuro(gift.fundedEuros)} / {formatEuro(gift.price)} (
-                  {fundingPct} %)
-                </span>
+          {/* Jauge de financement direct (uniquement si participation partielle) */}
+          {!hasFullReservation &&
+            (gift.fundedEuros > 0 || isFunding || isFunded) && (
+              <div className="rounded-xl border border-cream-dark bg-cream/55 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                    <Wallet className="h-3.5 w-3.5 text-forest" />
+                    Financement direct auprès des proches
+                  </span>
+                  <span className="font-bold tabular-nums text-forest">
+                    {formatEuro(gift.fundedEuros)} / {formatEuro(gift.price)} (
+                    {fundingPct} %)
+                  </span>
+                </div>
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-cream-dark">
+                  <div
+                    className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
+                    style={{ width: `${fundingPct}%` }}
+                  />
+                </div>
               </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                <div
-                  className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
-                  style={{ width: `${fundingPct}%` }}
-                />
-              </div>
-            </div>
-          )}
+            )}
 
           {/* Stepper 3 étapes */}
           <div className="overflow-hidden rounded-xl border border-cream-dark">
@@ -336,145 +348,166 @@ export function GiftDetailDrawer({
           </div>
 
           {/* BLOC D'ACHAT AFFILIÉ PARENT + RADAR PRIX IA */}
-          <div
-            className={cn(
-              "rounded-xl border p-4 text-xs",
-              isFunded
-                ? "border-forest bg-forest-soft/60 ring-1 ring-forest/20"
-                : "border-forest/30 bg-forest-soft/30"
-            )}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
-                  <ShoppingBag className="h-4 w-4 text-forest" />
-                  Commander au meilleur prix
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted">
-                  {isFunded
-                    ? "Objectif 100 % atteint ! Commandez directement chez le marchand de votre choix."
-                    : checkedLabel
-                      ? `Dernière vérification Radar : ${checkedLabel}`
-                      : "Comparez les offres marchands ou achetez directement."}
-                </p>
+          {hasFullReservation ? (
+            (gift.externalUrl || offers.length > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cream-dark bg-cream/45 px-4 py-3 text-xs">
+                <span className="text-muted">
+                  Cadeau pris en charge directement par le proche.
+                </span>
+                <a
+                  href={buildParentOutUrl(offers.length > 0 ? 0 : undefined)}
+                  target="_blank"
+                  rel="sponsored noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-forest hover:underline"
+                >
+                  <span>Voir la fiche produit</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )
+          ) : (
+            <div
+              className={cn(
+                "rounded-xl border p-4 text-xs",
+                isFunded
+                  ? "border-forest bg-forest-soft/60 ring-1 ring-forest/20"
+                  : "border-forest/30 bg-forest-soft/30"
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
+                    <ShoppingBag className="h-4 w-4 text-forest" />
+                    Commander au meilleur prix
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    {isFunded
+                      ? "Objectif 100 % atteint ! Commandez directement chez le marchand de votre choix."
+                      : checkedLabel
+                        ? `Dernière vérification Radar : ${checkedLabel}`
+                        : "Comparez les offres marchands ou achetez directement."}
+                  </p>
+                </div>
+
+                {hasRadar ? (
+                  <button
+                    type="button"
+                    disabled={isBusy || isPurchased}
+                    onClick={() => void onCompareOffers(gift)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    Actualiser les prix (IA)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenUpgradePass(
+                        "Débloquez le comparateur multi-marchands illimité et la veille 06h avec Radar Prix IA (4,90 €).",
+                        "radar_pack"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-terracotta/40 bg-white px-3 py-1.5 text-[11px] font-bold text-terracotta-ink hover:bg-terracotta-soft"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Débloquer Radar IA (4,90 €)
+                  </button>
+                )}
               </div>
 
-              {hasRadar ? (
-                <button
-                  type="button"
-                  disabled={isBusy || isPurchased}
-                  onClick={() => void onCompareOffers(gift)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                >
-                  {isBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
+              {visibleOffers.length > 0 ? (
+                <div className="mt-3 space-y-2">
+                  {visibleOffers.map((offer, idx) => (
+                    <div
+                      key={`${offer.merchant}-${idx}`}
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2.5",
+                        idx === 0
+                          ? "border-forest/45 ring-1 ring-forest/15"
+                          : "border-cream-dark"
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-ink">
+                          {offer.merchant}
+                        </span>
+                        {idx === 0 && visibleOffers.length > 1 && (
+                          <span className="ml-2 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
+                            Meilleur prix
+                          </span>
+                        )}
+                        {offer.inStock === false && (
+                          <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                            Stock incertain
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold tabular-nums text-forest">
+                          {formatEuro(offer.priceEuros)}
+                        </span>
+                        <a
+                          href={buildParentOutUrl(idx)}
+                          target="_blank"
+                          rel="sponsored noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-95"
+                        >
+                          Commander
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                  {!hasRadar && offers.length > 1 && (
+                    <p className="text-[11px] text-muted">
+                      +{offers.length - 1} autre(s) offre(s) comparée(s)
+                      masquée(s) sans le{" "}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenUpgradePass(undefined, "radar_pack")
+                        }
+                        className="font-semibold text-forest underline"
+                      >
+                        Pack Radar Prix IA (4,90 €)
+                      </button>
+                      .
+                    </p>
                   )}
-                  Actualiser les prix (IA)
-                </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenUpgradePass(
-                      "Débloquez le comparateur multi-marchands illimité et la veille 06h avec Radar Prix IA (4,90 €).",
-                      "radar_pack"
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-terracotta/40 bg-white px-3 py-1.5 text-[11px] font-bold text-terracotta-ink hover:bg-terracotta-soft"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Débloquer Radar IA (4,90 €)
-                </button>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2.5">
+                  <div>
+                    <span className="font-bold text-ink">{gift.merchant}</span>
+                    <span className="ml-2 text-muted">
+                      {formatEuro(gift.price)}
+                    </span>
+                  </div>
+                  {gift.externalUrl ? (
+                    <a
+                      href={buildParentOutUrl()}
+                      target="_blank"
+                      rel="sponsored noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md bg-forest px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+                    >
+                      Commander chez {gift.merchant}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-muted">
+                      Ajoutez une URL produit pour commander en 1 clic
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-
-            {visibleOffers.length > 0 ? (
-              <div className="mt-3 space-y-2">
-                {visibleOffers.map((offer, idx) => (
-                  <div
-                    key={`${offer.merchant}-${idx}`}
-                    className={cn(
-                      "flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2.5",
-                      idx === 0
-                        ? "border-forest/45 ring-1 ring-forest/15"
-                        : "border-cream-dark"
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-bold text-ink">
-                        {offer.merchant}
-                      </span>
-                      {idx === 0 && visibleOffers.length > 1 && (
-                        <span className="ml-2 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
-                          Meilleur prix
-                        </span>
-                      )}
-                      {offer.inStock === false && (
-                        <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                          Stock incertain
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="font-bold tabular-nums text-forest">
-                        {formatEuro(offer.priceEuros)}
-                      </span>
-                      <a
-                        href={buildParentOutUrl(idx)}
-                        target="_blank"
-                        rel="sponsored noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-95"
-                      >
-                        Commander
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </div>
-                ))}
-                {!hasRadar && offers.length > 1 && (
-                  <p className="text-[11px] text-muted">
-                    +{offers.length - 1} autre(s) offre(s) comparée(s) masquée(s)
-                    sans le{" "}
-                    <button
-                      type="button"
-                      onClick={() => onOpenUpgradePass(undefined, "radar_pack")}
-                      className="font-semibold text-forest underline"
-                    >
-                      Pack Radar Prix IA (4,90 €)
-                    </button>
-                    .
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2.5">
-                <div>
-                  <span className="font-bold text-ink">{gift.merchant}</span>
-                  <span className="ml-2 text-muted">
-                    {formatEuro(gift.price)}
-                  </span>
-                </div>
-                {gift.externalUrl ? (
-                  <a
-                    href={buildParentOutUrl()}
-                    target="_blank"
-                    rel="sponsored noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md bg-forest px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
-                  >
-                    Commander chez {gift.merchant}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                ) : (
-                  <span className="text-[11px] text-muted">
-                    Ajoutez une URL produit pour commander en 1 clic
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+          )}
 
           {/* LISTE DES PARTICIPATIONS DIRECTES (`gift_participations`) */}
           <div className="rounded-xl border border-cream-dark p-4 text-xs">
@@ -483,7 +516,9 @@ export function GiftDetailDrawer({
                 Participations &amp; Réservations ({activeParticipations.length})
               </p>
               <span className="text-[11px] text-muted">
-                Argent reçu directement chez vous
+                {hasFullReservation
+                  ? "Cadeau acheté directement par le proche"
+                  : "Argent reçu directement chez vous"}
               </span>
             </div>
 

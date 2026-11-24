@@ -700,13 +700,13 @@ export function GuestListClient({
         for (const alloc of allocations) {
           const targetGift = gifts.find((g) => g.id === alloc.giftId);
           if (!targetGift) continue;
-          const prevCents = getGiftFundedCents(targetGift);
-          const updatedCents = prevCents + alloc.allocatedCents;
-          nextCentsMap[alloc.giftId] = updatedCents;
-          const targetPriceCents = Math.round(targetGift.price * 100);
           if (drawerEffectiveTab === "full") {
             nextStatusMap[alloc.giftId] = "reserved";
           } else {
+            const prevCents = getGiftFundedCents(targetGift);
+            const updatedCents = prevCents + alloc.allocatedCents;
+            nextCentsMap[alloc.giftId] = updatedCents;
+            const targetPriceCents = Math.round(targetGift.price * 100);
             nextStatusMap[alloc.giftId] =
               updatedCents >= targetPriceCents ? "funded" : "funding";
           }
@@ -1614,8 +1614,9 @@ export function GuestListClient({
                           </div>
 
                           <div className="space-y-3">
-                            {gFundedCents > 0 && (
-                              <div className="space-y-1">
+                            {(gStatus === "funding" || gStatus === "funded") &&
+                              gFundedCents > 0 && (
+                                <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="font-semibold text-forest-ink">
                                     {formatEuro(gFundedEuros)} /{" "}
@@ -1765,11 +1766,12 @@ export function GuestListClient({
                   </div>
                 </div>
 
-                {/* Jauge de participation partielle si engagée */}
-                {(drawerFundedCents > 0 ||
-                  drawerStatus === "funding" ||
-                  drawerStatus === "funded") && (
-                  <div className="rounded-lg border border-forest/20 bg-white p-2.5 text-xs">
+                {/* Jauge de participation partielle (jamais sur réservation complète) */}
+                {(drawerStatus === "funding" || drawerStatus === "funded") &&
+                  drawerFundedCents > 0 &&
+                  drawerMyParticipation?.participationType !==
+                    "full_reservation" && (
+                    <div className="rounded-lg border border-forest/20 bg-white p-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-forest-ink">
                         Participations directes :{" "}
