@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -132,6 +132,30 @@ function inferChildDetails(list: SupabaseParentList): {
   };
 }
 
+const stripeVerifyPromiseCache = new Map<
+  string,
+  Promise<Awaited<ReturnType<typeof verifyStripePremiumSession>>>
+>();
+
+function verifyStripePremiumSessionOnce(
+  listId: string,
+  sessionId: string | null
+) {
+  const key = `${listId}:${sessionId ?? "latest"}`;
+  const existing = stripeVerifyPromiseCache.get(key);
+  if (existing) return existing;
+  const promise = verifyStripePremiumSession(listId, sessionId);
+  stripeVerifyPromiseCache.set(key, promise);
+  void promise.finally(() => {
+    window.setTimeout(() => {
+      if (stripeVerifyPromiseCache.get(key) === promise) {
+        stripeVerifyPromiseCache.delete(key);
+      }
+    }, 30_000);
+  });
+  return promise;
+}
+
 export function ParentListDetailClient({
   listId,
 }: ParentListDetailClientProps) {
@@ -140,6 +164,16 @@ export function ParentListDetailClient({
   const supabaseConfigured = isSupabaseConfigured();
 
   const [loading, setLoading] = useState(!isDemo);
+  const [loadingMessage, setLoadingMessage] = useState(
+    "Chargement de votre liste..."
+  );
+  const capturedUrlParamsRef = useRef<{
+    listId: string;
+    upgradeStatus: string | null;
+    upgradeTier: string | null;
+    sessionIdParam: string | null;
+    giftParam: string | null;
+  } | null>(null);
   const [parentProfile, setParentProfile] = useState<ParentProfile | null>(
     null
   );
@@ -249,17 +283,71 @@ export function ParentListDetailClient({
   }, [isDemo, listId]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    if (capturedUrlParamsRef.current?.listId !== listId) {
+      const params = new URLSearchParams(window.location.search);
+      capturedUrlParamsRef.current = {
+        listId,
+        upgradeStatus: params.get("upgrade") ?? params.get("pass"),
+        upgradeTier: params.get("tier"),
+        sessionIdParam: params.get("session_id")?.trim() || null,
+        giftParam: params.get("gift")?.trim() || null,
+      };
+    }
+
+    const { upgradeStatus, upgradeTier, sessionIdParam, giftParam } =
+      capturedUrlParamsRef.current;
+
+    const hasReturnParams =
+      upgradeStatus === "success" ||
+      upgradeStatus === "cancelled" ||
+      Boolean(giftParam);
+
+    const tierLabel =
+      upgradeTier === "radar_pack"
+        ? "Pack Radar Prix IA"
+        : upgradeTier === "event_pack"
+          ? "Pack Fête Clé-en-Main"
+          : "Pack Complet";
+
+    const cleanQueryParams = () => {
+      if (typeof window === "undefined" || !hasReturnParams) return;
+      const clean = new URLSearchParams(window.location.search);
+      clean.delete("upgrade");
+      clean.delete("pass");
+      clean.delete("tier");
+      clean.delete("gift");
+      clean.delete("session_id");
+      const query = clean.toString();
+      const cleanUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    };
+
     if (isDemo) {
       const demo = buildDemoParentList();
       const inf = inferChildDetails(demo);
       const frameId = window.requestAnimationFrame(() => {
         setAiChildName(inf.name);
         setAiAge(inf.age);
+        if (giftParam) {
+          setActiveDrawerGiftId(giftParam);
+        }
+        if (upgradeStatus === "cancelled") {
+          setNotice("Paiement annulé : aucun montant n'a été débité.");
+        } else if (upgradeStatus === "success") {
+          setNotice(
+            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+          );
+        }
+        cleanQueryParams();
       });
       return () => window.cancelAnimationFrame(frameId);
     }
 
     let active = true;
+    let retryTimer: number | null = null;
+
     async function load() {
       const profile = await fetchCurrentParentProfile();
       if (!active) return;
@@ -271,6 +359,20 @@ export function ParentListDetailClient({
         router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
         return;
       }
+
+      let verifyRes: Awaited<
+        ReturnType<typeof verifyStripePremiumSession>
+      > | null = null;
+
+      if (profile && upgradeStatus === "success") {
+        setLoadingMessage("Activation de votre Pass Premium...");
+        verifyRes = await verifyStripePremiumSessionOnce(
+          listId,
+          sessionIdParam
+        );
+        if (!active) return;
+      }
+
       const lists = profile ? await fetchParentSupabaseLists() : [];
       if (!active) return;
       setParentProfile(profile);
@@ -282,98 +384,40 @@ export function ParentListDetailClient({
         setAiChildName(inf.name);
         setAiAge(inf.age);
       }
+
+      if (giftParam) {
+        setActiveDrawerGiftId(giftParam);
+      }
+
+      if (upgradeStatus === "cancelled") {
+        setNotice("Paiement annulé : aucun montant n'a été débité.");
+      } else if (upgradeStatus === "success" && verifyRes) {
+        if (verifyRes.ok) {
+          setNotice(
+            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+          );
+        } else {
+          setNotice(
+            verifyRes.error ||
+              "Paiement enregistré, vérification de l'activation en cours..."
+          );
+          retryTimer = window.setTimeout(() => {
+            if (active) void refreshList();
+          }, 3000);
+        }
+      }
+
+      cleanQueryParams();
       setLoading(false);
     }
     void load();
     return () => {
       active = false;
-    };
-  }, [isDemo, listId, router, supabaseConfigured]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const upgradeStatus = params.get("upgrade") ?? params.get("pass");
-    const upgradeTier = params.get("tier");
-    const sessionIdParam = params.get("session_id")?.trim() || null;
-    const giftParam = params.get("gift")?.trim() || null;
-
-    if (
-      upgradeStatus !== "success" &&
-      upgradeStatus !== "cancelled" &&
-      !giftParam
-    ) {
-      return;
-    }
-
-    params.delete("upgrade");
-    params.delete("pass");
-    params.delete("tier");
-    params.delete("gift");
-    params.delete("session_id");
-    const query = params.toString();
-    const cleanUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
-    window.history.replaceState({}, "", cleanUrl);
-
-    const tierLabel =
-      upgradeTier === "radar_pack"
-        ? "Pack Radar Prix IA"
-        : upgradeTier === "event_pack"
-          ? "Pack Fête Clé-en-Main"
-          : "Pack Complet";
-
-    const frameId = window.requestAnimationFrame(() => {
-      if (giftParam) {
-        setActiveDrawerGiftId(giftParam);
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
       }
-      if (upgradeStatus === "cancelled") {
-        setNotice("Paiement annulé : aucun montant n'a été débité.");
-      } else if (upgradeStatus === "success" && isDemo) {
-        setNotice(
-          `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
-        );
-      }
-    });
-
-    if (upgradeStatus !== "success" || isDemo) {
-      return () => window.cancelAnimationFrame(frameId);
-    }
-
-    let cancelled = false;
-    const verifyAndRefresh = async () => {
-      const verifyRes = await verifyStripePremiumSession(
-        listId,
-        sessionIdParam
-      );
-      if (cancelled) return;
-      if (verifyRes.ok) {
-        await refreshList();
-        if (!cancelled) {
-          setNotice(
-            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
-          );
-        }
-        return;
-      }
-
-      setNotice(
-        verifyRes.error ||
-          "Paiement enregistré, vérification de l'activation en cours..."
-      );
-      await refreshList();
     };
-    void verifyAndRefresh();
-
-    const t1 = window.setTimeout(() => {
-      if (!cancelled) void refreshList();
-    }, 3000);
-
-    return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(t1);
-    };
-  }, [isDemo, listId, refreshList]);
+  }, [isDemo, listId, refreshList, router, supabaseConfigured]);
 
   const openUpgradeModal = (
     reason?: string,
@@ -407,7 +451,7 @@ export function ParentListDetailClient({
     return (
       <div className="mx-auto flex w-full max-w-5xl items-center justify-center px-4 py-20 text-sm text-muted">
         <Loader2 className="mr-2 h-4 w-4 animate-spin text-forest" />
-        Chargement de votre liste...
+        {loadingMessage}
       </div>
     );
   }
