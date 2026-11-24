@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bot,
+  CalendarHeart,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -13,30 +14,23 @@ import {
   LayoutGrid,
   Link2,
   Loader2,
-  Lock,
   MessageSquare,
   Plus,
   RefreshCw,
   Rows3,
   Save,
   Share2,
+  ShieldCheck,
   Sparkles,
   Tag,
   Trash2,
   Wallet,
 } from "lucide-react";
+import { EventPackStudio } from "@/components/EventPackStudio";
 import { GiftAgentStepper } from "@/components/GiftAgentStepper";
 import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
-import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { UpgradePassModal } from "@/components/UpgradePassModal";
-import {
-  EDITORIAL_COVER_PRESETS,
-  hasCustomListAppearance,
-  LIST_THEMES,
-  resolveListTheme,
-  type ListThemePreset,
-} from "@/lib/list-themes";
 import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
@@ -44,7 +38,14 @@ import {
   type GiftSuggestion,
   type ListOccasion,
 } from "@/lib/mock-data";
-import { LIST_PASS_PRICE_EUROS } from "@/lib/pricing";
+import {
+  formatIban,
+  hasEventPackAccess,
+  hasRadarAccess,
+  isValidBic,
+  isValidIban,
+  type PaidPremiumTier,
+} from "@/lib/payment-direct";
 import {
   addGiftToSupabaseList,
   deleteGiftFromSupabaseList,
@@ -54,15 +55,17 @@ import {
   updateGiftImageInSupabase,
   updateGiftReservationByParent,
   updateParentListSettings,
+  updateParticipationStatusByParent,
   type SupabaseGiftItem,
   type SupabaseParentList,
+  type SupabaseParticipationItem,
   type SupabaseReservationItem,
 } from "@/lib/supabase";
 import { cn, formatEuro } from "@/lib/utils";
 
 export type { SupabaseGiftItem, SupabaseParentList };
 
-type GiftStatusFilter = "all" | "available" | "reserved" | "purchased";
+type GiftStatusFilter = "all" | "available" | "funding" | "reserved" | "purchased";
 type GiftViewMode = "grid" | "carousel";
 type AddGiftTab = "ai" | "url";
 
@@ -138,47 +141,63 @@ export function ParentListCard({
   const [viewMode, setViewMode] = useState<GiftViewMode>("grid");
   const trackRef = useRef<HTMLDivElement | null>(null);
 
-  // Panneau latéral & Modale Pass Liste Magique
+  // Panneau latéral, onglet principal & Modale 3 Pass Premium
+  const [activeTab, setActiveTab] = useState<"gifts" | "party">("gifts");
   const [activeDrawerGiftId, setActiveDrawerGiftId] = useState<string | null>(
     null
   );
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+  const [upgradePreferredTier, setUpgradePreferredTier] =
+    useState<PaidPremiumTier>("full_pack");
 
-  const openUpgradeModal = (reason?: string) => {
+  const hasRadar = hasRadarAccess(list.premiumTier, list.isPremium);
+  const hasEventPack = hasEventPackAccess(list.premiumTier, list.isPremium);
+
+  const openUpgradeModal = (
+    reason?: string,
+    preferredTier: PaidPremiumTier = "full_pack"
+  ) => {
     setUpgradeReason(reason ?? null);
+    setUpgradePreferredTier(preferredTier);
     setUpgradeModalOpen(true);
   };
 
-  // Paramètres rapides de la liste (adresse après réservation + cagnotte externe)
+  // Paramètres paiement direct (Scénarios 1 & 2) + adresse après réservation
   const [draftShareShipping, setDraftShareShipping] = useState<boolean | null>(
     null
   );
+  const [draftPartialEnabled, setDraftPartialEnabled] = useState<
+    boolean | null
+  >(null);
+  const [draftBeneficiary, setDraftBeneficiary] = useState<string | null>(null);
+  const [draftIban, setDraftIban] = useState<string | null>(null);
+  const [draftBic, setDraftBic] = useState<string | null>(null);
+  const [draftTwint, setDraftTwint] = useState<string | null>(null);
+  const [draftWero, setDraftWero] = useState<string | null>(null);
   const [draftExternalPotInput, setDraftExternalPotInput] = useState<
+    string | null
+  >(null);
+  const [draftExternalPotLabel, setDraftExternalPotLabel] = useState<
     string | null
   >(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const shareShipping = draftShareShipping ?? list.shareShippingOnReserve;
+  const partialFundingEnabled =
+    draftPartialEnabled ?? list.partialFundingEnabled;
+  const paymentBeneficiary =
+    draftBeneficiary ?? (list.paymentBeneficiary ?? "");
+  const paymentIban = draftIban ?? (list.paymentIban ?? "");
+  const paymentBic = draftBic ?? (list.paymentBic ?? "");
+  const paymentTwintPhone =
+    draftTwint ?? (list.paymentTwintPhone ?? "");
+  const paymentWeroContact =
+    draftWero ?? (list.paymentWeroContact ?? "");
   const externalPotInput =
     draftExternalPotInput ?? (list.externalPotUrl ?? "");
-
-  // Personnalisation visuelle & éditoriale (Pass Liste Magique)
-  const [draftThemePreset, setDraftThemePreset] =
-    useState<ListThemePreset | null>(null);
-  const [draftWelcomeMessage, setDraftWelcomeMessage] = useState<string | null>(
-    null
-  );
-  const [draftCoverImageUrl, setDraftCoverImageUrl] = useState<string | null>(
-    null
-  );
-  const [savingCustomization, setSavingCustomization] = useState(false);
-
-  const selectedThemePreset: ListThemePreset =
-    draftThemePreset ?? list.themePreset ?? "classic";
-  const welcomeMessageInput =
-    draftWelcomeMessage ?? (list.welcomeMessage ?? "");
-  const coverImageInput = draftCoverImageUrl ?? (list.coverImageUrl ?? "");
+  const externalPotLabel =
+    draftExternalPotLabel ?? (list.externalPotLabel ?? "");
 
   useEffect(() => {
     if (!initialFocusGiftId) return;
@@ -238,12 +257,54 @@ export function ParentListCard({
     () => list.gifts.filter((g) => g.status === "purchased").length,
     [list.gifts]
   );
-  const takenGiftsCount = reservedGiftsCount + purchasedGiftsCount;
-  const availableGiftsCount = totalGiftsCount - takenGiftsCount;
+  const fundingOrFundedGiftsCount = useMemo(
+    () =>
+      list.gifts.filter(
+        (g) => g.status === "funding" || g.status === "funded"
+      ).length,
+    [list.gifts]
+  );
+  const financedOrReservedCount = useMemo(
+    () =>
+      list.gifts.filter(
+        (g) =>
+          g.status === "reserved" ||
+          g.status === "purchased" ||
+          g.status === "funded" ||
+          g.status === "funding"
+      ).length,
+    [list.gifts]
+  );
+  const availableGiftsCount = totalGiftsCount - financedOrReservedCount;
   const giftCompletionPct =
     totalGiftsCount > 0
-      ? Math.round((takenGiftsCount / totalGiftsCount) * 100)
+      ? Math.round((financedOrReservedCount / totalGiftsCount) * 100)
       : 0;
+
+  const activeParticipations = useMemo(
+    () =>
+      (list.participations ?? []).filter((p) => p.status !== "cancelled"),
+    [list.participations]
+  );
+  const totalPromisedEuros = useMemo(
+    () =>
+      Math.round(
+        activeParticipations.reduce((sum, p) => sum + p.amountEuros, 0) * 100
+      ) / 100,
+    [activeParticipations]
+  );
+  const totalConfirmedBankEuros = useMemo(
+    () =>
+      Math.round(
+        activeParticipations
+          .filter(
+            (p) =>
+              p.status === "confirmed_by_parent" || p.status === "purchased"
+          )
+          .reduce((sum, p) => sum + p.amountEuros, 0) * 100
+      ) / 100,
+    [activeParticipations]
+  );
 
   const totalSavingsEuros = useMemo(() => {
     const sum = list.gifts.reduce((acc, g) => {
@@ -267,6 +328,8 @@ export function ParentListCard({
   const filteredGifts = useMemo(() => {
     return list.gifts.filter((gift) => {
       if (statusFilter === "available") return gift.status === "available";
+      if (statusFilter === "funding")
+        return gift.status === "funding" || gift.status === "funded";
       if (statusFilter === "reserved") return gift.status === "reserved";
       if (statusFilter === "purchased") return gift.status === "purchased";
       return true;
@@ -338,15 +401,16 @@ export function ParentListCard({
         suggestions?: GiftSuggestion[];
       };
 
-      if (res.status === 402 && data.code === "PASS_REQUIRED") {
-        setAiError(
+      if (
+        res.status === 402 &&
+        (data.code === "PASS_REQUIRED" ||
+          data.code === "PREMIUM_RADAR_REQUIRED")
+      ) {
+        const msg =
           data.error ||
-          "Limite de 2 générations gratuites atteinte pour cette liste."
-        );
-        openUpgradeModal(
-          data.error ||
-          "Limite de 2 générations gratuites atteinte : passez au Pass Liste Magique pour des idées IA illimitées."
-        );
+          "La génération IA gratuite a déjà été utilisée sur cette liste. Passez au Radar Prix IA pour générer en illimité.";
+        setAiError(msg);
+        openUpgradeModal(msg, "radar_pack");
         return;
       }
 
@@ -431,99 +495,150 @@ export function ParentListCard({
     await onRefresh();
   };
 
-  const handleSaveExternalPotUrl = async (e: React.FormEvent) => {
+  const resetDirectPaymentDrafts = () => {
+    setDraftPartialEnabled(null);
+    setDraftBeneficiary(null);
+    setDraftIban(null);
+    setDraftBic(null);
+    setDraftTwint(null);
+    setDraftWero(null);
+    setDraftExternalPotInput(null);
+    setDraftExternalPotLabel(null);
+  };
+
+  const handleSaveDirectPaymentSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!list.isPremium) {
-      openUpgradeModal(
-        "Le lien vers une cagnotte externe (Twint, PayPal.me, Wero, Lydia) est inclus avec le Pass Liste Magique."
+    const ibanClean = paymentIban.replace(/\s+/g, "").toUpperCase();
+    if (ibanClean && !isValidIban(ibanClean)) {
+      onNotice(
+        "L'IBAN saisi n'est pas valide (vérifiez le code pays et les chiffres)."
       );
       return;
     }
-    const clean = externalPotInput.trim() || null;
-    if (clean && !clean.startsWith("https://")) {
+    const bicClean = paymentBic.replace(/\s+/g, "").toUpperCase();
+    if (bicClean && !isValidBic(bicClean)) {
+      onNotice(
+        "Le code BIC/SWIFT saisi est invalide (8 ou 11 caractères alphanumériques)."
+      );
+      return;
+    }
+    const potClean = externalPotInput.trim();
+    if (potClean && !potClean.startsWith("https://")) {
       onNotice("Le lien cagnotte externe doit commencer par https://");
       return;
     }
 
+    const payload = {
+      partialFundingEnabled,
+      paymentBeneficiary: paymentBeneficiary.trim() || null,
+      paymentIban: ibanClean ? formatIban(ibanClean) : null,
+      paymentBic: bicClean || null,
+      paymentTwintPhone: paymentTwintPhone.trim() || null,
+      paymentWeroContact: paymentWeroContact.trim() || null,
+      externalPotUrl: potClean || null,
+      externalPotLabel: externalPotLabel.trim() || null,
+    };
+
     if (isDemo && onDemoChange) {
-      onDemoChange({ ...list, externalPotUrl: clean });
-      setDraftExternalPotInput(null);
-      onNotice(
-        clean
-          ? "Lien cagnotte externe enregistré (démo) ✓"
-          : "Lien cagnotte externe retiré (démo)."
-      );
+      onDemoChange({
+        ...list,
+        partialFundingEnabled: payload.partialFundingEnabled,
+        paymentBeneficiary: payload.paymentBeneficiary,
+        paymentIban: ibanClean || null,
+        paymentBic: payload.paymentBic,
+        paymentTwintPhone: payload.paymentTwintPhone,
+        paymentWeroContact: payload.paymentWeroContact,
+        externalPotUrl: payload.externalPotUrl,
+        externalPotLabel: payload.externalPotLabel,
+      });
+      resetDirectPaymentDrafts();
+      onNotice("Paramètres de paiement direct enregistrés (démo) ✓");
       return;
     }
 
     setSavingSettings(true);
     const res = await updateParentListSettings(list.id, {
-      externalPotUrl: clean,
+      ...payload,
+      paymentIban: ibanClean || null,
     });
     setSavingSettings(false);
     if (!res.ok) {
-      if (res.code === "PASS_REQUIRED") {
-        openUpgradeModal(res.error);
-      } else {
-        onNotice(res.error || "Impossible d'enregistrer le lien cagnotte.");
-      }
+      onNotice(res.error || "Impossible d'enregistrer ces coordonnées.");
       return;
     }
-    setDraftExternalPotInput(null);
-    onNotice(
-      clean
-        ? "Lien cagnotte externe affiché sur votre liste invité ✓"
-        : "Lien cagnotte externe retiré."
-    );
+    resetDirectPaymentDrafts();
+    onNotice("Paramètres de paiement direct enregistrés ✓");
     await onRefresh();
   };
 
-  const handleSaveCustomization = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!list.isPremium) {
-      openUpgradeModal(
-        "Les thèmes visuels, le mot d'accueil personnalisé et la bannière de couverture sont inclus avec le Pass Liste Magique."
+  const handleUpdateParticipationStatus = async (
+    participation: SupabaseParticipationItem,
+    status: "confirmed_by_parent" | "purchased" | "cancelled"
+  ) => {
+    if (isDemo && onDemoChange) {
+      const nextParticipations = (list.participations ?? []).map((p) =>
+        p.id === participation.id ? { ...p, status } : p
+      );
+      const nextGifts = list.gifts.map((g) => {
+        if (g.id !== participation.giftId) return g;
+        const giftParts = nextParticipations.filter((p) => p.giftId === g.id);
+        const active = giftParts.filter((p) => p.status !== "cancelled");
+        const funded =
+          Math.round(active.reduce((s, p) => s + p.amountEuros, 0) * 100) /
+          100;
+        const hasFullPurchased = active.some(
+          (p) =>
+            p.participationType === "full_reservation" &&
+            p.status === "purchased"
+        );
+        const hasFull = active.some(
+          (p) => p.participationType === "full_reservation"
+        );
+        let nextStatus = g.status;
+        if (hasFullPurchased) nextStatus = "purchased";
+        else if (hasFull) nextStatus = "reserved";
+        else if (funded >= g.price - 0.01 && funded > 0) nextStatus = "funded";
+        else if (funded > 0) nextStatus = "funding";
+        else nextStatus = "available";
+        return {
+          ...g,
+          status: nextStatus,
+          fundedEuros: funded,
+          participations: giftParts,
+        };
+      });
+      onDemoChange({
+        ...list,
+        gifts: nextGifts,
+        participations: nextParticipations,
+      });
+      onNotice(
+        status === "confirmed_by_parent"
+          ? `Virement de ${participation.guestName} confirmé reçu ✓`
+          : status === "purchased"
+          ? `Cadeau marqué acheté ✓`
+          : `Participation de ${participation.guestName} annulée.`
       );
       return;
     }
 
-    const cleanWelcome = welcomeMessageInput.trim() || null;
-    const cleanCover = coverImageInput.trim() || null;
-
-    if (isDemo && onDemoChange) {
-      onDemoChange({
-        ...list,
-        themePreset: selectedThemePreset,
-        welcomeMessage: cleanWelcome,
-        coverImageUrl: cleanCover,
-      });
-      setDraftThemePreset(null);
-      setDraftWelcomeMessage(null);
-      setDraftCoverImageUrl(null);
-      onNotice("Personnalisation enregistrée (démo) ✓");
-      return;
-    }
-
-    setSavingCustomization(true);
-    const res = await updateParentListSettings(list.id, {
-      themePreset: selectedThemePreset,
-      welcomeMessage: cleanWelcome,
-      coverImageUrl: cleanCover,
-    });
-    setSavingCustomization(false);
+    setKeyBusy(participation.giftId, true);
+    const res = await updateParticipationStatusByParent(
+      participation.id,
+      status
+    );
+    setKeyBusy(participation.giftId, false);
     if (!res.ok) {
-      if (res.code === "PASS_REQUIRED") {
-        openUpgradeModal(res.error);
-      } else {
-        onNotice(res.error || "Impossible d'enregistrer la personnalisation.");
-      }
+      onNotice(res.error || "Impossible de mettre à jour la participation.");
       return;
     }
-
-    setDraftThemePreset(null);
-    setDraftWelcomeMessage(null);
-    setDraftCoverImageUrl(null);
-    onNotice("Personnalisation de la liste enregistrée ✓");
+    onNotice(
+      status === "confirmed_by_parent"
+        ? `Paiement de ${participation.guestName} confirmé reçu ✓`
+        : status === "purchased"
+        ? `Cadeau marqué acheté ✓`
+        : `Participation de ${participation.guestName} annulée.`
+    );
     await onRefresh();
   };
 
@@ -641,8 +756,15 @@ export function ParentListCard({
       );
 
       if (!res.ok) {
-        if (res.code === "PASS_REQUIRED") {
-          openUpgradeModal(res.error);
+        if (
+          res.code === "PASS_REQUIRED" ||
+          res.code === "PREMIUM_RADAR_REQUIRED"
+        ) {
+          openUpgradeModal(
+            res.error ||
+              "Le comparateur multi-marchands est inclus avec le Pass Radar Prix IA (4,90 €) ou le Pack Complet.",
+            "radar_pack"
+          );
           return;
         }
         onNotice(res.error || "Erreur lors du comparatif multi-marchands.");
@@ -820,10 +942,12 @@ export function ParentListCard({
         imageUrl: newImageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
         whyIdeal: "Ajouté par le parent.",
         status: "available",
+        fundedEuros: 0,
         comparedOffers: [],
         offersUpdatedAt: null,
         bestPriceEuros: null,
         reservation: null,
+        participations: [],
       };
       onDemoChange({
         ...list,
@@ -882,10 +1006,12 @@ export function ParentListCard({
           imageUrl: suggestion.imageUrl || EDITORIAL_IMAGES.heroGiftBox,
           whyIdeal: suggestion.whyIdeal,
           status: "available",
+          fundedEuros: 0,
           comparedOffers: [],
           offersUpdatedAt: null,
           bestPriceEuros: null,
           reservation: null,
+          participations: [],
         };
         onDemoChange({
           ...list,
@@ -919,6 +1045,30 @@ export function ParentListCard({
     }
   };
 
+  const tierBadge =
+    list.premiumTier === "full_pack"
+      ? {
+          label: "Pack Complet",
+          className: "bg-amber-100 text-amber-900",
+        }
+      : list.premiumTier === "event_pack"
+      ? {
+          label: "Pack Fête",
+          className: "bg-terracotta-soft text-terracotta-ink",
+        }
+      : list.premiumTier === "radar_pack"
+      ? {
+          label: "Radar IA",
+          className: "bg-forest-soft text-forest-ink",
+        }
+      : {
+          label: "Gratuit",
+          className: "bg-cream-dark text-ink",
+        };
+
+  const cleanDraftIban = paymentIban.replace(/\s+/g, "").toUpperCase();
+  const ibanPreviewValid = cleanDraftIban ? isValidIban(cleanDraftIban) : null;
+
   return (
     <article
       id={`list-${list.id}`}
@@ -937,20 +1087,24 @@ export function ParentListCard({
               {list.occasion}
               {list.eventDate ? ` • ${list.eventDate}` : ""}
             </span>
-            {list.isPremium ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                tierBadge.className
+              )}
+            >
+              {list.premiumTier !== "free" ? (
                 <Crown className="h-3 w-3" />
-                Pass Liste Magique actif
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openUpgradeModal()}
-                className="inline-flex items-center gap-1 rounded-full border border-terracotta/40 bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold text-terracotta-ink transition hover:bg-terracotta hover:text-white"
-              >
+              ) : (
                 <Sparkles className="h-3 w-3" />
-                Plan Gratuit • Passer au Pass ({formatEuro(LIST_PASS_PRICE_EUROS)})
-              </button>
+              )}
+              {tierBadge.label}
+            </span>
+            {list.partialFundingEnabled && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-forest/30 bg-forest-soft/60 px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink">
+                <Wallet className="h-3 w-3" />
+                Paiement direct actif (0 % frais)
+              </span>
             )}
           </div>
 
@@ -966,14 +1120,14 @@ export function ParentListCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!list.isPremium && (
+          {list.premiumTier !== "full_pack" && (
             <button
               type="button"
-              onClick={() => openUpgradeModal()}
+              onClick={() => openUpgradeModal(undefined, "full_pack")}
               className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
             >
               <Crown className="h-3.5 w-3.5" />
-              <span>Pass Liste Magique ({formatEuro(LIST_PASS_PRICE_EUROS)})</span>
+              <span>Pass Premium dès 4,90 €</span>
             </button>
           )}
 
@@ -1008,25 +1162,41 @@ export function ParentListCard({
         </div>
       </div>
 
-      {/* KPI Barre : Réservations & Économies IA */}
+      {/* KPI Barre : Cadeaux financés/réservés + Promis vs Confirmé reçu en banque */}
       <div className="rounded-xl border border-cream-dark bg-cream/45 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="font-serif text-lg font-bold tabular-nums text-ink">
-              {takenGiftsCount} / {totalGiftsCount} cadeaux réservés ou offerts
+              {financedOrReservedCount} / {totalGiftsCount} cadeaux financés ou
+              réservés
             </span>
             <span className="font-semibold tabular-nums text-forest">
               ({giftCompletionPct} %)
             </span>
           </div>
-          {totalSavingsEuros > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-bold text-forest-ink">
-              <Tag className="h-3 w-3" />
-              -{formatEuro(totalSavingsEuros)} économisés par le comparateur IA
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-cream-dark bg-white px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+              Promis :{" "}
+              <strong className="tabular-nums">
+                {formatEuro(totalPromisedEuros)}
+              </strong>
             </span>
-          )}
+            <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-bold text-forest-ink">
+              Confirmé reçu (banque) :{" "}
+              <strong className="tabular-nums">
+                {formatEuro(totalConfirmedBankEuros)}
+              </strong>
+            </span>
+            {totalSavingsEuros > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold text-terracotta-ink">
+                <Tag className="h-3 w-3" />-{formatEuro(totalSavingsEuros)}{" "}
+                détectés IA
+              </span>
+            )}
+          </div>
         </div>
-        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
+        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
           <div
             className="h-full rounded-full bg-forest transition-all duration-progress-fill ease-progress-fill"
             style={{ width: `${giftCompletionPct}%` }}
@@ -1034,313 +1204,273 @@ export function ParentListCard({
         </div>
       </div>
 
-      {/* Paramètres rapides de la liste (Adresse postale + Cagnotte externe) */}
-      <div className="grid gap-3 rounded-xl border border-cream-dark bg-white p-4 text-xs md:grid-cols-2">
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-cream-dark bg-cream/40 p-3">
-          <input
-            type="checkbox"
-            checked={shareShipping}
-            disabled={savingSettings}
-            onChange={(e) => void handleToggleShareShipping(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-forest"
-          />
-          <div>
-            <span className="font-semibold text-ink">
-              Partager mon adresse postale après réservation
-            </span>
-            <p className="mt-0.5 text-[11px] text-muted">
-              Dévoilée uniquement à l&apos;invité qui vient de réserver un
-              cadeau pour faciliter la livraison directe.
+      {/* Bandeau d'upgrade clair des 3 Pass uniques (si non full_pack) */}
+      {list.premiumTier !== "full_pack" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/75 p-4 text-xs">
+          <div className="space-y-1">
+            <p className="inline-flex items-center gap-1.5 font-bold text-ink">
+              <Crown className="h-4 w-4 text-amber-700" />
+              Passez à la vitesse supérieure sans abonnement (paiement unique)
             </p>
-          </div>
-        </label>
-
-        <form
-          onSubmit={handleSaveExternalPotUrl}
-          className="flex flex-col justify-between gap-2 rounded-lg border border-cream-dark bg-cream/40 p-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <Wallet className="h-3.5 w-3.5 text-forest" />
-              Lien cagnotte externe (Twint, PayPal.me, Wero…)
-            </span>
-            {!list.isPremium && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                <Lock className="h-2.5 w-2.5" />
-                Pass requis
-              </span>
-            )}
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="url"
-              value={externalPotInput}
-              disabled={!list.isPremium || savingSettings}
-              onChange={(e) => setDraftExternalPotInput(e.target.value)}
-              placeholder={
-                list.isPremium
-                  ? "https://paypal.me/monnom"
-                  : "Débloquez le Pass pour ajouter votre lien externe"
-              }
-              className="min-w-0 flex-1 rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-cream"
-            />
-            {list.isPremium ? (
-              <button
-                type="submit"
-                disabled={savingSettings}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
-              >
-                <Save className="h-3 w-3" />
-                Enregistrer
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  openUpgradeModal(
-                    "Ajoutez votre propre lien Twint, PayPal.me, Wero ou Lydia en activant le Pass Liste Magique."
-                  )
-                }
-                className="shrink-0 rounded-md border border-forest bg-white px-3 py-1.5 text-xs font-semibold text-forest hover:bg-forest-soft"
-              >
-                Débloquer
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-
-      {/* Personnalisation visuelle & éditoriale (aperçu gratuit en direct, activation avec le Pass) */}
-      <div className="rounded-xl border border-cream-dark bg-white p-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <Sparkles className="h-3.5 w-3.5 text-terracotta" />
-              Personnalisation de la liste (thème, mot d&apos;accueil &amp;
-              bannière)
-            </span>
-            <p className="mt-0.5 text-[11px] text-muted">
-              {list.isPremium ? (
-                <>
-                  Thème actif :{" "}
-                  <strong className="text-ink">
-                    {resolveListTheme(selectedThemePreset).label}
-                  </strong>{" "}
-                  •{" "}
-                  <Link
-                    href={`/liste/${list.slug}`}
-                    className="font-semibold text-forest underline"
-                  >
-                    Voir sur la liste invité →
-                  </Link>
-                </>
-              ) : (
-                <>
-                  Testez les thèmes, le mot d&apos;accueil et la bannière
-                  ci-dessous : l&apos;aperçu s&apos;actualise en direct.
-                </>
-              )}
-            </p>
-          </div>
-
-          {!list.isPremium && (
-            <button
-              type="button"
-              onClick={() =>
-                openUpgradeModal(
-                  "Activez cette personnalisation sur votre Vue Invité ainsi que tous les avantages du Pass Liste Magique."
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
-            >
-              <Lock className="h-3 w-3" />
-              Pass Liste Magique (6,90 €)
-            </button>
-          )}
-        </div>
-
-        {/* Aperçu en direct du rendu sur la Vue Invité */}
-        <div className="mt-3">
-          <ListThemeBanner
-            title={list.title}
-            occasion={list.occasion}
-            eventDateLabel={
-              list.eventDate
-                ? new Date(list.eventDate).toLocaleDateString("fr-FR", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })
-                : undefined
-            }
-            themePreset={selectedThemePreset}
-            welcomeMessage={welcomeMessageInput}
-            coverImageUrl={coverImageInput}
-            previewLabel={
-              list.isPremium
-                ? "Aperçu en direct • Vue Invité"
-                : "Prévisualisation (Pass requis pour publier)"
-            }
-            compact
-          />
-        </div>
-
-        <form
-          onSubmit={handleSaveCustomization}
-          className="mt-3 flex flex-col gap-4 border-t border-cream-dark pt-3"
-        >
-          {/* 1. Thèmes visuels */}
-          <div>
-            <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-muted">
-              1. Thème visuel
-            </span>
-            <div className="grid gap-2 sm:grid-cols-5">
-              {LIST_THEMES.map((theme) => {
-                const active = selectedThemePreset === theme.id;
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    disabled={savingCustomization}
-                    onClick={() => setDraftThemePreset(theme.id)}
-                    className={cn(
-                      "flex items-center gap-2 rounded-lg border p-2 text-left transition disabled:opacity-60",
-                      active
-                        ? "border-2 border-forest bg-forest-soft/60"
-                        : "border-cream-dark bg-cream/40 hover:border-forest/40"
-                    )}
-                  >
-                    <span
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white shadow-2xs"
-                      style={{ backgroundColor: theme.swatchPrimary }}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: theme.swatchAccent }}
-                      />
-                    </span>
-                    <span className="min-w-0 truncate font-semibold text-ink">
-                      {theme.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Mot d'accueil des parents */}
-          <div className="grid gap-3 md:grid-cols-2">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label
-                  htmlFor={`welcome-msg-${list.id}`}
-                  className="text-[11px] font-semibold uppercase tracking-wider text-muted"
-                >
-                  2. Mot d&apos;accueil aux proches
-                </label>
-                <span className="text-[10px] text-muted">
-                  {welcomeMessageInput.length}/400
-                </span>
-              </div>
-              <textarea
-                id={`welcome-msg-${list.id}`}
-                rows={3}
-                maxLength={400}
-                disabled={savingCustomization}
-                value={welcomeMessageInput}
-                onChange={(e) => setDraftWelcomeMessage(e.target.value)}
-                placeholder="Ex : Merci à tous de célébrer les 8 ans d'Emma avec nous ! Pensez à réserver votre cadeau avant de commander."
-                className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest disabled:opacity-60"
-              />
-            </div>
-
-            {/* 3. Bannière / Photo de couverture */}
-            <div>
-              <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">
-                3. Bannière de couverture (galerie ou URL https://)
-              </span>
-              <div className="mb-2 flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+              {!hasRadar && (
                 <button
                   type="button"
-                  disabled={savingCustomization}
-                  onClick={() => setDraftCoverImageUrl("")}
-                  className={cn(
-                    "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60",
-                    coverImageInput.trim() === ""
-                      ? "border-forest bg-forest-soft text-forest-ink"
-                      : "border-cream-dark bg-white text-muted hover:text-ink"
-                  )}
+                  onClick={() => openUpgradeModal(undefined, "radar_pack")}
+                  className="rounded-full border border-forest/30 bg-white px-2.5 py-0.5 font-semibold text-forest-ink hover:bg-forest-soft"
                 >
-                  Aucune
+                  Radar Prix IA — 4,90 €
                 </button>
-                {EDITORIAL_COVER_PRESETS.map((preset) => {
-                  const active = coverImageInput.trim() === preset.url;
-                  return (
-                    <button
-                      key={preset.url}
-                      type="button"
-                      disabled={savingCustomization}
-                      onClick={() => setDraftCoverImageUrl(preset.url)}
-                      className={cn(
-                        "rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60",
-                        active
-                          ? "border-forest bg-forest-soft text-forest-ink"
-                          : "border-cream-dark bg-white text-muted hover:text-ink"
-                      )}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                type="text"
-                disabled={savingCustomization}
-                value={coverImageInput}
-                onChange={(e) => setDraftCoverImageUrl(e.target.value)}
-                placeholder="https://... ou /images/telescope.svg"
-                aria-label="URL de la bannière de couverture"
-                className="w-full rounded-md border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {list.isPremium ? (
-              <button
-                type="submit"
-                disabled={savingCustomization}
-                className="inline-flex items-center gap-1.5 rounded-md bg-forest px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {savingCustomization
-                  ? "Enregistrement..."
-                  : "Enregistrer la personnalisation"}
-              </button>
-            ) : (
+              )}
+              {!hasEventPack && (
+                <button
+                  type="button"
+                  onClick={() => openUpgradeModal(undefined, "event_pack")}
+                  className="rounded-full border border-terracotta/30 bg-white px-2.5 py-0.5 font-semibold text-terracotta-ink hover:bg-terracotta-soft"
+                >
+                  Pack Fête Clé-en-Main — 7,90 €
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() =>
-                  openUpgradeModal(
-                    hasCustomListAppearance({
-                      themePreset: selectedThemePreset,
-                      welcomeMessage: welcomeMessageInput,
-                      coverImageUrl: coverImageInput,
-                    })
-                      ? `Activez votre thème « ${resolveListTheme(selectedThemePreset).label} » et toute votre personnalisation dès le paiement du Pass Liste Magique.`
-                      : "Débloquez la personnalisation complète de votre liste en activant le Pass Liste Magique."
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-md bg-terracotta px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
+                onClick={() => openUpgradeModal(undefined, "full_pack")}
+                className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 hover:bg-amber-200"
               >
-                <Crown className="h-3.5 w-3.5" />
-                Activer cette personnalisation avec le Pass (6,90 €)
+                Pack Complet — 9,90 € • Meilleure offre
               </button>
-            )}
+            </div>
           </div>
-        </form>
+          <button
+            type="button"
+            onClick={() => openUpgradeModal(undefined, "full_pack")}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Comparer les 3 Pass
+          </button>
+        </div>
+      )}
+
+      {/* Onglets : Cadeaux & Paiement direct vs Pack Fête */}
+      <div className="flex flex-wrap gap-2 border-b border-cream-dark pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("gifts")}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition",
+            activeTab === "gifts"
+              ? "border-forest bg-forest text-white"
+              : "border-cream-dark bg-cream/45 text-ink hover:border-forest/40"
+          )}
+        >
+          <Wallet className="h-3.5 w-3.5" />
+          Cadeaux &amp; Paiement direct ({totalGiftsCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("party")}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition",
+            activeTab === "party"
+              ? "border-terracotta bg-terracotta text-white"
+              : "border-cream-dark bg-cream/45 text-ink hover:border-terracotta/40"
+          )}
+        >
+          <CalendarHeart className="h-3.5 w-3.5" />
+          Pack Fête (Invitation QR • RSVP • Mercis)
+          {!hasEventPack && (
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+              7,90 €
+            </span>
+          )}
+        </button>
       </div>
+
+      {activeTab === "party" ? (
+        <EventPackStudio
+          list={list}
+          isDemo={isDemo}
+          onDemoChange={onDemoChange}
+          onRefresh={onRefresh}
+          onNotice={onNotice}
+          onOpenUpgradePass={openUpgradeModal}
+        />
+      ) : (
+        <>
+          {/* Paramètres gratuits : Adresse après réservation + Paiement direct (Scénarios 1 & 2) */}
+          <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/35 p-4 text-xs">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-cream-dark bg-white p-3">
+              <input
+                type="checkbox"
+                checked={shareShipping}
+                disabled={savingSettings}
+                onChange={(e) => void handleToggleShareShipping(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-forest"
+              />
+              <div>
+                <span className="font-semibold text-ink">
+                  Partager mon adresse postale uniquement au proche qui réserve
+                  un cadeau entier
+                </span>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Masquée sur la page publique, dévoilée seulement après
+                  validation de la réservation.
+                </p>
+              </div>
+            </label>
+
+            <form
+              onSubmit={handleSaveDirectPaymentSettings}
+              className="space-y-3 rounded-lg border border-cream-dark bg-white p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={partialFundingEnabled}
+                    disabled={savingSettings}
+                    onChange={(e) => setDraftPartialEnabled(e.target.checked)}
+                    className="h-4 w-4 shrink-0 rounded accent-forest"
+                  />
+                  <div>
+                    <span className="font-semibold text-ink">
+                      Activer la participation partielle (100 % gratuit, argent
+                      reçu directement chez vous)
+                    </span>
+                    <p className="text-[11px] text-muted">
+                      Zéro commission CadeauBot : les proches règlent par
+                      virement/Twint/Wero ou sur votre lien externe.
+                    </p>
+                  </div>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-forest px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingSettings ? "Enregistrement..." : "Enregistrer"}
+                </button>
+              </div>
+
+              {partialFundingEnabled && (
+                <div className="grid gap-3 border-t border-cream-dark pt-3 lg:grid-cols-2">
+                  {/* Scénario 1 : Virement / Paiement direct */}
+                  <div className="space-y-2.5 rounded-lg border border-cream-dark bg-cream/35 p-3">
+                    <p className="font-bold text-ink">
+                      Scénario 1 — Virement bancaire / Twint / Wero (0 % frais)
+                    </p>
+                    <input
+                      type="text"
+                      value={paymentBeneficiary}
+                      disabled={savingSettings}
+                      onChange={(e) => setDraftBeneficiary(e.target.value)}
+                      placeholder="Nom du bénéficiaire (ex : Camille Martin)"
+                      aria-label="Nom du bénéficiaire"
+                      className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-muted">
+                          IBAN (FR / CH / UE)
+                        </span>
+                        {ibanPreviewValid !== null && (
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold",
+                              ibanPreviewValid
+                                ? "text-forest"
+                                : "text-terracotta"
+                            )}
+                          >
+                            {ibanPreviewValid
+                              ? "IBAN valide ✓"
+                              : "IBAN incomplet ou invalide"}
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={paymentIban}
+                        disabled={savingSettings}
+                        onChange={(e) => setDraftIban(e.target.value)}
+                        placeholder="FR76 3000 6000 0112 3456 7890 189"
+                        aria-label="IBAN"
+                        className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 font-mono text-xs uppercase outline-none focus:border-forest"
+                      />
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        value={paymentBic}
+                        disabled={savingSettings}
+                        onChange={(e) => setDraftBic(e.target.value)}
+                        placeholder="BIC (optionnel)"
+                        aria-label="BIC"
+                        className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 font-mono text-xs uppercase outline-none focus:border-forest"
+                      />
+                      <input
+                        type="text"
+                        value={paymentTwintPhone}
+                        disabled={savingSettings}
+                        onChange={(e) => setDraftTwint(e.target.value)}
+                        placeholder="Twint (+41...)"
+                        aria-label="Numéro Twint"
+                        className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                      />
+                      <input
+                        type="text"
+                        value={paymentWeroContact}
+                        disabled={savingSettings}
+                        onChange={(e) => setDraftWero(e.target.value)}
+                        placeholder="Wero (+33...)"
+                        aria-label="Contact Wero"
+                        className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                      />
+                    </div>
+                    <p className="inline-flex items-start gap-1.5 text-[11px] text-muted">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
+                      <span>
+                        Votre IBAN n&apos;est jamais public sur Google : il est
+                        uniquement révélé aux proches qui valident une
+                        participation.
+                      </span>
+                    </p>
+                  </div>
+
+                  {/* Scénario 2 : Cagnotte externe */}
+                  <div className="space-y-2.5 rounded-lg border border-cream-dark bg-cream/35 p-3">
+                    <p className="font-bold text-ink">
+                      Scénario 2 — Lien de cagnotte externe
+                    </p>
+                    <input
+                      type="url"
+                      value={externalPotInput}
+                      disabled={savingSettings}
+                      onChange={(e) => setDraftExternalPotInput(e.target.value)}
+                      placeholder="https://paypal.me/monnom ou Lydia / Revolut.me"
+                      aria-label="URL cagnotte externe"
+                      className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                    <input
+                      type="text"
+                      value={externalPotLabel}
+                      disabled={savingSettings}
+                      onChange={(e) => setDraftExternalPotLabel(e.target.value)}
+                      placeholder="Libellé bouton (ex : Cagnotte PayPal de Léo)"
+                      aria-label="Libellé cagnotte externe"
+                      className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                    <p className="text-[11px] text-muted">
+                      Combinable avec le virement direct : le proche choisit son
+                      moyen favori après sa promesse de don.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </form>
+          </div>
 
       {/* Barre outils catalogue : Filtres + Ajout IA / URL + Switch Grille/Carrousel */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1353,6 +1483,10 @@ export function ParentListCard({
             [
               { id: "all", label: `Tous (${totalGiftsCount})` },
               { id: "available", label: `Disponibles (${availableGiftsCount})` },
+              {
+                id: "funding",
+                label: `Cagnottes (${fundingOrFundedGiftsCount})`,
+              },
               { id: "reserved", label: `Réservés (${reservedGiftsCount})` },
               { id: "purchased", label: `Offerts (${purchasedGiftsCount})` },
             ] as const
@@ -1465,9 +1599,9 @@ export function ParentListCard({
                     Suggestions personnalisées par IA
                   </h4>
                   <p className="text-xs text-muted">
-                    {list.isPremium
-                      ? "Pass actif : générations étendues et recherche web sur-mesure."
-                      : `Plan gratuit : ${list.aiGenerationsUsed} / 2 générations utilisées sur cette liste.`}
+                    {hasRadar
+                      ? "Radar Prix IA actif : générations d'idées illimitées."
+                      : `Plan gratuit : ${Math.min(1, list.aiGenerationsUsed)} / 1 génération IA gratuite utilisée sur cette liste.`}
                   </p>
                 </div>
                 <button
@@ -1718,6 +1852,14 @@ export function ParentListCard({
             const savedEuros = hasSavings
               ? Math.round((gift.price - gift.bestPriceEuros!) * 100) / 100
               : 0;
+            const activeGiftParticipations = (gift.participations ?? []).filter(
+              (p) => p.status !== "cancelled"
+            );
+            const fundedEuros = Math.max(0, gift.fundedEuros ?? 0);
+            const fundedPct =
+              gift.price > 0
+                ? Math.min(100, Math.round((fundedEuros / gift.price) * 100))
+                : 0;
 
             return (
               <div
@@ -1739,6 +1881,14 @@ export function ParentListCard({
                     {gift.status === "purchased" ? (
                       <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
                         Offert ✓
+                      </span>
+                    ) : gift.status === "funded" ? (
+                      <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                        Financé 100 % ✓
+                      </span>
+                    ) : gift.status === "funding" ? (
+                      <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                        En cours ({fundedPct} %)
                       </span>
                     ) : gift.status === "reserved" ? (
                       <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
@@ -1774,10 +1924,32 @@ export function ParentListCard({
                           : formatEuro(gift.price)}
                       </span>
                     </div>
+
+                    {(gift.status === "funding" ||
+                      gift.status === "funded" ||
+                      fundedEuros > 0) && (
+                      <div className="mt-2.5 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-forest-ink">
+                            {formatEuro(fundedEuros)} / {formatEuro(gift.price)}
+                          </span>
+                          <span className="text-muted">
+                            {activeGiftParticipations.length} participation
+                            {activeGiftParticipations.length > 1 ? "s" : ""}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
+                          <div
+                            className="h-full rounded-full bg-forest transition-all"
+                            style={{ width: `${fundedPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-3 flex items-center gap-2">
-                    {gift.status === "available" ? (
+                    {gift.status === "available" || gift.status === "funding" ? (
                       <button
                         type="button"
                         disabled={busy}
@@ -1800,7 +1972,7 @@ export function ParentListCard({
                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-cream-dark bg-cream/60 px-3 py-2 text-[11px] font-semibold text-ink hover:border-forest"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
-                        Gérer la réservation
+                        Gérer participations
                       </button>
                     )}
 
@@ -1825,24 +1997,64 @@ export function ParentListCard({
         </div>
       )}
 
-      {/* Mots privés des proches (issus de gift_reservations) */}
+      {/* Mots privés & participations des proches */}
       <div className="rounded-xl border border-cream-dark bg-cream/35 p-4 text-xs">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
             <MessageSquare className="h-3.5 w-3.5 text-forest" />
-            Mots privés des proches ({list.reservations.length})
+            Participations &amp; mots privés ({activeParticipations.length + list.reservations.length})
           </span>
           <span className="text-[11px] text-muted">
             Masqués sur la vue invité
           </span>
         </div>
 
-        {list.reservations.length === 0 ? (
+        {activeParticipations.length === 0 && list.reservations.length === 0 ? (
           <p className="mt-2 text-muted">
-            Aucune réservation enregistrée pour le moment.
+            Aucune participation ou réservation enregistrée pour le moment.
           </p>
         ) : (
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {activeParticipations.map((part) => {
+              const targetGift = list.gifts.find((g) => g.id === part.giftId);
+              return (
+                <div
+                  key={part.id}
+                  className="rounded-lg border border-cream-dark bg-white p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink">{part.guestName}</span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                        part.status === "confirmed_by_parent" ||
+                          part.status === "purchased"
+                          ? "bg-forest-soft text-forest-ink"
+                          : "bg-amber-100 text-amber-900"
+                      )}
+                    >
+                      {part.status === "purchased"
+                        ? "Acheté ✓"
+                        : part.status === "confirmed_by_parent"
+                        ? "Reçu ✓"
+                        : "Promis"}{" "}
+                      • {formatEuro(part.amountEuros)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    {targetGift?.title || "Cadeau"} • Réf.{" "}
+                    <span className="font-mono font-semibold text-ink">
+                      {part.paymentReference}
+                    </span>
+                  </p>
+                  <p className="mt-1.5 text-ink">
+                    {part.guestMessage
+                      ? `« ${part.guestMessage} »`
+                      : "(Aucun mot joint)"}
+                  </p>
+                </div>
+              );
+            })}
             {list.reservations.map((res: SupabaseReservationItem) => {
               const targetGift = list.gifts.find((g) => g.id === res.giftId);
               return (
@@ -1877,17 +2089,20 @@ export function ParentListCard({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Panneau latéral cadeau */}
       {activeDrawerGift && (
         <GiftDetailDrawer
           gift={activeDrawerGift}
           listTitle={list.title}
-          isPremium={list.isPremium}
+          hasRadar={hasRadar}
           logs={list.agentLogs.filter((l) => l.giftId === activeDrawerGift.id)}
           isBusy={isKeyBusy(activeDrawerGift.id)}
           onClose={() => setActiveDrawerGiftId(null)}
           onCompareOffers={handleComparePrices}
+          onUpdateParticipationStatus={handleUpdateParticipationStatus}
           onReleaseReservation={handleReleaseReservation}
           onMarkPurchased={handleMarkPurchased}
           onOpenUpgradePass={openUpgradeModal}
@@ -1896,37 +2111,25 @@ export function ParentListCard({
         />
       )}
 
-      {/* Modale Pass Liste Magique */}
+      {/* Modale 3 Pass Premium */}
       <UpgradePassModal
         open={upgradeModalOpen}
         listId={list.id}
         listTitle={list.title}
+        currentTier={list.premiumTier}
+        initialTier={upgradePreferredTier}
         reasonMessage={upgradeReason}
         isDemo={isDemo}
-        pendingCustomization={{
-          themePreset: selectedThemePreset,
-          welcomeMessage: welcomeMessageInput.trim() || null,
-          coverImageUrl: coverImageInput.trim() || null,
-        }}
         onClose={() => setUpgradeModalOpen(false)}
-        onDemoUnlock={(custom) => {
+        onDemoUnlock={(tier) => {
           if (isDemo && onDemoChange) {
             onDemoChange({
               ...list,
+              premiumTier: tier,
               isPremium: true,
               premiumUnlockedAt: new Date().toISOString(),
-              ...(custom?.themePreset ? { themePreset: custom.themePreset } : {}),
-              ...(custom?.welcomeMessage !== undefined
-                ? { welcomeMessage: custom.welcomeMessage }
-                : {}),
-              ...(custom?.coverImageUrl !== undefined
-                ? { coverImageUrl: custom.coverImageUrl }
-                : {}),
             });
-            setDraftThemePreset(null);
-            setDraftWelcomeMessage(null);
-            setDraftCoverImageUrl(null);
-            onNotice("Pass Liste Magique débloqué (mode démonstration) ✓");
+            onNotice(`Pass ${tier} débloqué (mode démonstration) ✓`);
           }
         }}
       />

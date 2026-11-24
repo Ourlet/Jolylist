@@ -13,8 +13,10 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import { GiftCard } from "@/components/GiftCard";
@@ -26,7 +28,14 @@ import {
   resolveListTheme,
   type ListThemePreset,
 } from "@/lib/list-themes";
-import { LIST_PASS_PRICE_EUROS } from "@/lib/pricing";
+import {
+  formatIban,
+  isValidBic,
+  isValidIban,
+  PREMIUM_PASSES,
+  type PaidPremiumTier,
+  type PremiumTier,
+} from "@/lib/payment-direct";
 import {
   EDITORIAL_IMAGES,
   LIST_OCCASIONS,
@@ -41,7 +50,7 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
   savePublishedList,
-  startListPassCheckout,
+  startPremiumTierCheckout,
   type ParentProfile,
 } from "@/lib/supabase";
 import { cn, formatEuro, slugifyFrench } from "@/lib/utils";
@@ -105,12 +114,35 @@ export default function NouvelleListePage() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null);
 
-  // Personnalisation & activation optionnelle du Pass Liste Magique (6,90 €)
+  // Personnalisation & activation optionnelle d'un Pass Premium
   const [themePreset, setThemePreset] = useState<ListThemePreset>("classic");
   const [welcomeMessage, setWelcomeMessage] = useState("");
   const [coverImageUrl, setCoverImageUrl] = useState("");
-  const [enablePassAtPublish, setEnablePassAtPublish] = useState(false);
+  const [selectedTierAtPublish, setSelectedTierAtPublish] =
+    useState<PremiumTier>("free");
+  const enablePassAtPublish = selectedTierAtPublish !== "free";
+  const setEnablePassAtPublish = (
+    updater: boolean | ((prev: boolean) => boolean)
+  ) => {
+    setSelectedTierAtPublish((prev) => {
+      const next =
+        typeof updater === "function" ? updater(prev !== "free") : updater;
+      if (!next) return "free";
+      return prev === "free" ? "full_pack" : prev;
+    });
+  };
   const [waivedWithdrawal, setWaivedWithdrawal] = useState(false);
+
+  // Scénarios 1 & 2 : Participation partielle directe au parent (100 % gratuit) + Adresse
+  const [shareShippingOnReserve, setShareShippingOnReserve] = useState(true);
+  const [partialFundingEnabled, setPartialFundingEnabled] = useState(false);
+  const [paymentBeneficiary, setPaymentBeneficiary] = useState("");
+  const [paymentIban, setPaymentIban] = useState("");
+  const [paymentBic, setPaymentBic] = useState("");
+  const [paymentTwintPhone, setPaymentTwintPhone] = useState("");
+  const [paymentWeroContact, setPaymentWeroContact] = useState("");
+  const [externalPotUrl, setExternalPotUrl] = useState("");
+  const [externalPotLabel, setExternalPotLabel] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -303,9 +335,42 @@ export default function NouvelleListePage() {
     setPublishError(null);
     setPendingEmailConfirm(false);
 
+    if (partialFundingEnabled) {
+      const cleanIban = paymentIban.trim();
+      const cleanBic = paymentBic.trim();
+      const cleanPot = externalPotUrl.trim();
+      if (cleanIban && !isValidIban(cleanIban)) {
+        setPublishError(
+          "L'IBAN saisi n'est pas valide. Vérifiez les caractères ou laissez le champ vide."
+        );
+        return;
+      }
+      if (cleanBic && !isValidBic(cleanBic)) {
+        setPublishError("Le code BIC saisi doit contenir 8 ou 11 caractères.");
+        return;
+      }
+      if (cleanPot && !cleanPot.startsWith("https://")) {
+        setPublishError(
+          "Le lien de cagnotte externe doit commencer par https://"
+        );
+        return;
+      }
+      if (
+        !cleanIban &&
+        !paymentTwintPhone.trim() &&
+        !paymentWeroContact.trim() &&
+        !cleanPot
+      ) {
+        setPublishError(
+          "Veuillez renseigner au moins un moyen de réception directe (IBAN, Twint, Wero ou lien cagnotte) ou désactiver la participation partielle."
+        );
+        return;
+      }
+    }
+
     if (enablePassAtPublish && !waivedWithdrawal) {
       setPublishError(
-        "Veuillez accepter l'activation immédiate du Pass Liste Magique (Art. L221-28 13°) ou publier gratuitement."
+        "Veuillez accepter l'activation immédiate du Pass (Art. L221-28 13°) ou choisir la Formule Gratuite."
       );
       return;
     }
@@ -363,6 +428,15 @@ export default function NouvelleListePage() {
                 city,
                 country: "France",
               },
+              partialFundingEnabled,
+              paymentBeneficiary: paymentBeneficiary.trim() || null,
+              paymentIban: paymentIban.trim() || null,
+              paymentBic: paymentBic.trim() || null,
+              paymentTwintPhone: paymentTwintPhone.trim() || null,
+              paymentWeroContact: paymentWeroContact.trim() || null,
+              externalPotUrl: externalPotUrl.trim() || null,
+              externalPotLabel: externalPotLabel.trim() || null,
+              shareShippingOnReserve,
               gifts: selectedGifts,
               createdAt: new Date().toISOString(),
             });
@@ -419,6 +493,15 @@ export default function NouvelleListePage() {
           city,
           country: "France",
         },
+        partialFundingEnabled,
+        paymentBeneficiary: paymentBeneficiary.trim() || null,
+        paymentIban: paymentIban.trim() || null,
+        paymentBic: paymentBic.trim() || null,
+        paymentTwintPhone: paymentTwintPhone.trim() || null,
+        paymentWeroContact: paymentWeroContact.trim() || null,
+        externalPotUrl: externalPotUrl.trim() || null,
+        externalPotLabel: externalPotLabel.trim() || null,
+        shareShippingOnReserve,
         gifts: selectedGifts,
         createdAt: new Date().toISOString(),
       });
@@ -427,12 +510,15 @@ export default function NouvelleListePage() {
         setPublishError(result.error);
       }
 
-      if (enablePassAtPublish && result.mode === "supabase" && result.listId) {
-        const checkout = await startListPassCheckout(result.listId, {
-          themePreset,
-          welcomeMessage: welcomeMessage.trim() || null,
-          coverImageUrl: coverImageUrl.trim() || null,
-        });
+      if (
+        selectedTierAtPublish !== "free" &&
+        result.mode === "supabase" &&
+        result.listId
+      ) {
+        const checkout = await startPremiumTierCheckout(
+          result.listId,
+          selectedTierAtPublish
+        );
         if (checkout.ok && checkout.checkoutUrl) {
           window.location.assign(checkout.checkoutUrl);
           return;
@@ -969,7 +1055,7 @@ export default function NouvelleListePage() {
             <div>
               <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-forest">
                 <Crown className="h-3.5 w-3.5 text-gold" />
-                Personnaliser votre liste (Option Pass Liste Magique — {formatEuro(LIST_PASS_PRICE_EUROS)})
+                Personnaliser votre liste (Option Pack Fête dès {formatEuro(PREMIUM_PASSES.event_pack.priceEuros)})
               </p>
               <p className="mt-1 text-xs text-muted">
                 Testez les thèmes, le mot d&apos;accueil et la bannière en direct ci-dessous avant de publier.
@@ -1404,8 +1490,7 @@ export default function NouvelleListePage() {
                     Adresse postale (facultative)
                   </div>
                   <p className="mb-3 text-[11px] text-muted">
-                    Vous pourrez choisir depuis votre Dashboard si elle est
-                    communiquée aux proches après réservation.
+                    Utile si vous souhaitez que le proche qui réserve un cadeau entier reçoive votre adresse de livraison.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <input
@@ -1430,9 +1515,141 @@ export default function NouvelleListePage() {
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                   </div>
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-ink">
+                    <input
+                      type="checkbox"
+                      checked={shareShippingOnReserve}
+                      onChange={(e) => setShareShippingOnReserve(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded accent-forest"
+                    />
+                    <span>
+                      Partager mon adresse uniquement au proche qui réserve un cadeau entier
+                    </span>
+                  </label>
                 </div>
 
-                {/* Choix de la formule à la publication : Gratuite ou Pass Liste Magique */}
+                {/* Scénarios 1 & 2 : Participation partielle directe au parent (100 % gratuit) */}
+                <div className="space-y-3 rounded-xl border border-forest/25 bg-forest-soft/30 p-4">
+                  <label className="flex cursor-pointer items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-forest-ink">
+                        <Wallet className="h-4 w-4 text-forest" />
+                        Activer la participation partielle (100 % gratuit, argent reçu directement chez vous)
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        Permet à plusieurs proches de financer un même cadeau par virement, Twint, Wero ou lien externe (0 % de commission).
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={partialFundingEnabled}
+                      onChange={(e) => setPartialFundingEnabled(e.target.checked)}
+                      className="mt-1 h-4 w-4 shrink-0 rounded accent-forest"
+                    />
+                  </label>
+
+                  {partialFundingEnabled && (
+                    <div className="space-y-3 border-t border-forest/20 pt-3 text-xs">
+                      {/* Scénario 1 : Virement IBAN / Twint / Wero */}
+                      <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-forest-ink">
+                          Scénario 1 — Virement bancaire / Paiement direct (0 % de frais)
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={paymentBeneficiary}
+                            onChange={(e) => setPaymentBeneficiary(e.target.value)}
+                            placeholder="Nom du bénéficiaire (ex : Camille Dupont)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 text-xs outline-none focus:border-forest sm:col-span-2"
+                          />
+                          <div className="sm:col-span-2">
+                            <input
+                              type="text"
+                              maxLength={42}
+                              value={paymentIban}
+                              onChange={(e) => setPaymentIban(e.target.value)}
+                              placeholder="IBAN FR / CH / UE (optionnel)"
+                              className="w-full rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 font-mono text-xs outline-none focus:border-forest"
+                            />
+                            {paymentIban.trim().length > 0 && (
+                              <p
+                                className={cn(
+                                  "mt-1 text-[10px] font-semibold",
+                                  isValidIban(paymentIban)
+                                    ? "text-forest"
+                                    : "text-terracotta-ink"
+                                )}
+                              >
+                                {isValidIban(paymentIban)
+                                  ? `✓ IBAN valide (${formatIban(paymentIban)}) — QR code SEPA EPC généré automatiquement`
+                                  : "IBAN incomplet ou invalide (vérifiez les caractères)"}
+                              </p>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={16}
+                            value={paymentBic}
+                            onChange={(e) => setPaymentBic(e.target.value)}
+                            placeholder="BIC / SWIFT (optionnel)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 font-mono text-xs outline-none focus:border-forest"
+                          />
+                          <input
+                            type="text"
+                            maxLength={30}
+                            value={paymentTwintPhone}
+                            onChange={(e) => setPaymentTwintPhone(e.target.value)}
+                            placeholder="Numéro Twint Suisse (optionnel)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 text-xs outline-none focus:border-forest"
+                          />
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={paymentWeroContact}
+                            onChange={(e) => setPaymentWeroContact(e.target.value)}
+                            placeholder="Contact Wero France (tél. ou e-mail, optionnel)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 text-xs outline-none focus:border-forest sm:col-span-2"
+                          />
+                        </div>
+                        <p className="flex items-start gap-1.5 rounded-md bg-forest-soft/60 px-2.5 py-1.5 text-[10px] text-forest-ink">
+                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
+                          <span>
+                            Votre IBAN n&apos;est jamais public sur Google : il est uniquement révélé aux proches qui valident une participation.
+                          </span>
+                        </p>
+                      </div>
+
+                      {/* Scénario 2 : Lien de cagnotte externe */}
+                      <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-forest-ink">
+                          Scénario 2 — Lien de cagnotte externe (combinable)
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <input
+                            type="url"
+                            maxLength={500}
+                            value={externalPotUrl}
+                            onChange={(e) => setExternalPotUrl(e.target.value)}
+                            placeholder="https://paypal.me/monnom (ou Lydia, Revolut.me, Leetchi…)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 text-xs outline-none focus:border-forest sm:col-span-2"
+                          />
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={externalPotLabel}
+                            onChange={(e) => setExternalPotLabel(e.target.value)}
+                            placeholder="Libellé affiché (ex : Cagnotte PayPal de Léo)"
+                            className="rounded-md border border-cream-dark bg-cream/30 px-3 py-1.5 text-xs outline-none focus:border-forest sm:col-span-2"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Choix de la formule à la publication : Gratuite ou l'un des 3 Pass */}
                 <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/40 p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-forest">
                     Formule de publication
@@ -1441,13 +1658,13 @@ export default function NouvelleListePage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setEnablePassAtPublish(false);
+                        setSelectedTierAtPublish("free");
                         setWaivedWithdrawal(false);
                       }}
                       className={cn(
                         "rounded-lg border p-2.5 text-left transition",
-                        !enablePassAtPublish
-                          ? "border-forest bg-white shadow-sm"
+                        selectedTierAtPublish === "free"
+                          ? "border-2 border-forest bg-white shadow-sm"
                           : "border-cream-dark bg-white/60 text-muted hover:border-forest/40",
                       )}
                     >
@@ -1456,44 +1673,53 @@ export default function NouvelleListePage() {
                         <span className="text-xs font-bold text-forest">0 €</span>
                       </div>
                       <p className="mt-1 text-[11px] text-muted">
-                        Liste classique, cagnotte &amp; anti-doublon inclus.
+                        Liste IA, réservation anti-doublon &amp; paiement direct inclus.
                       </p>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setEnablePassAtPublish(true)}
-                      className={cn(
-                        "rounded-lg border p-2.5 text-left transition",
-                        enablePassAtPublish
-                          ? "border-gold bg-white shadow-sm ring-1 ring-gold/40"
-                          : "border-cream-dark bg-white/60 text-muted hover:border-gold/60",
-                      )}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
-                          <Crown className="h-3.5 w-3.5 text-gold" />
-                          Pass Liste Magique
-                        </span>
-                        <span className="text-xs font-bold text-ink">
-                          {formatEuro(LIST_PASS_PRICE_EUROS)} TTC
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-muted">
-                        Thème, mot d&apos;accueil, bannière, tri &amp; exports.
-                      </p>
-                    </button>
+                    {(["radar_pack", "event_pack", "full_pack"] as PaidPremiumTier[]).map((tierKey) => {
+                      const def = PREMIUM_PASSES[tierKey];
+                      const active = selectedTierAtPublish === tierKey;
+                      return (
+                        <button
+                          key={tierKey}
+                          type="button"
+                          onClick={() => setSelectedTierAtPublish(tierKey)}
+                          className={cn(
+                            "rounded-lg border p-2.5 text-left transition",
+                            active
+                              ? "border-2 border-terracotta bg-white shadow-sm"
+                              : "border-cream-dark bg-white/60 text-muted hover:border-terracotta/40",
+                          )}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
+                              <Crown className="h-3.5 w-3.5 text-terracotta" />
+                              {def.shortLabel}
+                            </span>
+                            <span className="text-xs font-bold text-ink">
+                              {formatEuro(def.priceEuros)} TTC
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-muted">
+                            {def.description}
+                          </p>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {enablePassAtPublish && (
-                    <div className="space-y-2.5 rounded-lg border border-gold/40 bg-white p-3">
+                    <div className="space-y-2.5 rounded-lg border border-terracotta/30 bg-white p-3">
                       <p className="text-[11px] text-ink">
-                        Style appliqué après paiement :{" "}
+                        Formule sélectionnée :{" "}
+                        <span className="font-semibold">
+                          {PREMIUM_PASSES[selectedTierAtPublish].name}
+                        </span>{" "}
+                        • Thème aperçu :{" "}
                         <span className="font-semibold">
                           {resolveListTheme(themePreset).label}
                         </span>
-                        {welcomeMessage.trim() ? " • Mot d'accueil inclus" : ""}
-                        {coverImageUrl.trim() ? " • Bannière incluse" : ""}
                       </p>
                       <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-ink">
                         <input
@@ -1533,12 +1759,13 @@ export default function NouvelleListePage() {
                   {enablePassAtPublish && <Lock className="h-4 w-4" />}
                   {isPublishing
                     ? "Publication en cours..."
-                    : enablePassAtPublish && isSupabaseConfigured()
+                    : enablePassAtPublish &&
+                        isSupabaseConfigured()
                       ? !signedInProfile
                         ? publishAuthMode === "signup"
-                          ? `Créer mon compte, publier & payer (${formatEuro(LIST_PASS_PRICE_EUROS)})`
-                          : `Me connecter, publier & payer (${formatEuro(LIST_PASS_PRICE_EUROS)})`
-                        : `Publier & payer le Pass (${formatEuro(LIST_PASS_PRICE_EUROS)})`
+                          ? `Créer mon compte, publier & payer (${formatEuro(PREMIUM_PASSES[selectedTierAtPublish].priceEuros)})`
+                          : `Me connecter, publier & payer (${formatEuro(PREMIUM_PASSES[selectedTierAtPublish].priceEuros)})`
+                        : `Publier & payer (${formatEuro(PREMIUM_PASSES[selectedTierAtPublish].priceEuros)})`
                       : !signedInProfile && isSupabaseConfigured()
                         ? publishAuthMode === "signup"
                           ? "Créer mon compte & publier la liste"

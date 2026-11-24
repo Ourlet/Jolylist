@@ -30,12 +30,16 @@ export function GiftAgentStepper({
 }: GiftAgentStepperProps) {
   const isCompared =
     Boolean(gift.offersUpdatedAt) || gift.comparedOffers.length > 0;
-  const isTaken = gift.status === "reserved" || gift.status === "purchased";
+  const isTaken =
+    gift.status === "reserved" ||
+    gift.status === "purchased" ||
+    gift.status === "funded";
+  const isFunding = gift.status === "funding";
 
   const steps: StepItem[] = [
     {
       id: "available",
-      label: "En liste",
+      label: isFunding ? "En cours" : "En liste",
       state: "done",
     },
     {
@@ -45,8 +49,13 @@ export function GiftAgentStepper({
     },
     {
       id: "reserved",
-      label: gift.status === "purchased" ? "Offert" : "Réservé",
-      state: isTaken ? "done" : isCompared ? "current" : "upcoming",
+      label:
+        gift.status === "purchased"
+          ? "Offert"
+          : gift.status === "funded"
+            ? "Financé"
+            : "Réservé",
+      state: isTaken ? "done" : isCompared || isFunding ? "current" : "upcoming",
     },
   ];
 
@@ -57,14 +66,18 @@ export function GiftAgentStepper({
 
   const defaultSummary =
     gift.status === "purchased"
-      ? `Offert par ${gift.reservation?.guestName || "un proche"} ✓`
-      : gift.status === "reserved"
-        ? `Réservé par ${gift.reservation?.guestName || "un proche"}`
-        : hasSavings
-          ? `Meilleur prix IA : ${formatEuro(gift.bestPriceEuros!)}`
-          : isCompared
-            ? `${gift.comparedOffers.length} offre(s) comparée(s)`
-            : "Prêt à comparer les prix";
+      ? `Offert ✓`
+      : gift.status === "funded"
+        ? `Financé à 100 % (${formatEuro(gift.fundedEuros)}) ✓`
+        : gift.status === "funding"
+          ? `${formatEuro(gift.fundedEuros)} / ${formatEuro(gift.price)} promis`
+          : gift.status === "reserved"
+            ? `Réservé par ${gift.reservation?.guestName || "un proche"}`
+            : hasSavings
+              ? `Meilleur prix IA : ${formatEuro(gift.bestPriceEuros!)}`
+              : isCompared
+                ? `${gift.comparedOffers.length} offre(s) comparée(s)`
+                : "Prêt à comparer les prix";
 
   const summaryText = logs[0]?.title || defaultSummary;
 

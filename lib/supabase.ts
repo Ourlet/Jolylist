@@ -14,7 +14,20 @@ import {
   type GiftSuggestion,
   type ListOccasion,
 } from "@/lib/mock-data";
+import {
+  hasEventPackAccess,
+  hasRadarAccess,
+  isValidBic,
+  isValidIban,
+  normalizeBic,
+  normalizeIban,
+  normalizePremiumTier,
+  type PaidPremiumTier,
+  type PremiumTier,
+} from "@/lib/payment-direct";
 import { slugifyFrench } from "@/lib/utils";
+
+export { hasEventPackAccess, hasRadarAccess };
 
 export interface ShippingAddress {
   fullName: string;
@@ -35,6 +48,15 @@ export interface PublishedListPayload {
   eventDate: string;
   parentEmail: string;
   shippingAddress: ShippingAddress;
+  partialFundingEnabled?: boolean;
+  paymentBeneficiary?: string | null;
+  paymentIban?: string | null;
+  paymentBic?: string | null;
+  paymentTwintPhone?: string | null;
+  paymentWeroContact?: string | null;
+  externalPotUrl?: string | null;
+  externalPotLabel?: string | null;
+  shareShippingOnReserve?: boolean;
   gifts: GiftSuggestion[];
   createdAt: string;
 }
@@ -99,19 +121,65 @@ export async function savePublishedList(
         slugifyFrench(payload.slug) ||
         `${slugifyFrench(payload.childName) || "liste"}-${payload.childAge}ans`;
 
-      const { data: insertedList } = await client
+      const cleanIban =
+        payload.paymentIban && isValidIban(payload.paymentIban)
+          ? normalizeIban(payload.paymentIban)
+          : null;
+      const cleanBic =
+        payload.paymentBic && isValidBic(payload.paymentBic)
+          ? normalizeBic(payload.paymentBic)
+          : null;
+      const cleanPotUrl =
+        payload.externalPotUrl && payload.externalPotUrl.trim().startsWith("https://")
+          ? payload.externalPotUrl.trim()
+          : null;
+
+      const baseInsert = {
+        slug: normalizedSlug,
+        parent_id: user.id,
+        title: payload.title,
+        occasion: payload.occasion,
+        event_date: payload.eventDate || null,
+        status: "active",
+        shipping_address_json: payload.shippingAddress,
+      };
+
+      const extendedInsert = {
+        ...baseInsert,
+        partial_funding_enabled: Boolean(payload.partialFundingEnabled),
+        payment_beneficiary: payload.paymentBeneficiary?.trim() || null,
+        payment_iban: cleanIban,
+        payment_bic: cleanBic,
+        payment_twint_phone: payload.paymentTwintPhone?.trim() || null,
+        payment_wero_contact: payload.paymentWeroContact?.trim() || null,
+        external_pot_url: cleanPotUrl,
+        external_pot_label: payload.externalPotLabel?.trim() || null,
+        share_shipping_on_reserve: Boolean(payload.shareShippingOnReserve),
+      };
+
+      let { data: insertedList, error: insertListErr } = await client
         .from("lists")
-        .insert({
-          slug: normalizedSlug,
-          parent_id: user.id,
-          title: payload.title,
-          occasion: payload.occasion,
-          event_date: payload.eventDate || null,
-          status: "active",
-          shipping_address_json: payload.shippingAddress,
-        })
+        .insert(extendedInsert)
         .select("id, slug")
         .single();
+
+      if (
+        insertListErr &&
+        (insertListErr.code === "42703" ||
+          /does not exist|column/i.test(insertListErr.message))
+      ) {
+        const fallback = await client
+          .from("lists")
+          .insert(baseInsert)
+          .select("id, slug")
+          .single();
+        insertedList = fallback.data;
+        insertListErr = fallback.error;
+      }
+
+      if (insertListErr) {
+        console.error("savePublishedList insert error:", insertListErr.message);
+      }
 
       if (insertedList) {
         const giftRows = payload.gifts.map((gift, index) => ({
@@ -270,6 +338,47 @@ export interface SupabaseReservationItem {
   createdAtLabel: string;
 }
 
+export interface SupabaseParticipationItem {
+  id: string;
+  listId: string;
+  giftId: string;
+  participationType: "full_reservation" | "partial_pledge";
+  guestName: string;
+  guestEmail: string | null;
+  guestMessage: string;
+  amountCents: number;
+  amountEuros: number;
+  paymentMethod:
+    | "direct_purchase"
+    | "bank_transfer"
+    | "twint_wero"
+    | "external_pot";
+  paymentReference: string;
+  status: "pledged" | "confirmed_by_parent" | "purchased" | "cancelled";
+  thankYouSentAt: string | null;
+  createdAtLabel: string;
+}
+
+export interface SupabaseRsvpItem {
+  id: string;
+  guest_name: string;
+  guest_email: string | null;
+  attending: boolean;
+  adults_count: number;
+  children_count: number;
+  allergies_notes: string | null;
+  created_at: string;
+}
+
+export interface RsvpSummary {
+  totalResponses: number;
+  attendingCount: number;
+  declinedCount: number;
+  totalAdults: number;
+  totalChildren: number;
+  allergies: Array<{ guestName: string; note: string }>;
+}
+
 export interface SupabaseGiftItem {
   id: string;
   position: number;
@@ -277,15 +386,17 @@ export interface SupabaseGiftItem {
   title: string;
   category: string;
   price: number;
+  fundedEuros: number;
   merchant: string;
   externalUrl: string | null;
   imageUrl: string;
   whyIdeal: string;
-  status: "available" | "reserved" | "purchased";
+  status: "available" | "funding" | "reserved" | "funded" | "purchased";
   comparedOffers: ComparedOffer[];
   offersUpdatedAt: string | null;
   bestPriceEuros: number | null;
   reservation: SupabaseReservationItem | null;
+  participations: SupabaseParticipationItem[];
 }
 
 export interface SupabaseParentList {
@@ -296,16 +407,30 @@ export interface SupabaseParentList {
   eventDate: string | null;
   status: string;
   isPremium: boolean;
+  premiumTier: PremiumTier;
   premiumUnlockedAt: string | null;
   aiGenerationsUsed: number;
+  partialFundingEnabled: boolean;
+  paymentBeneficiary: string | null;
+  paymentIban: string | null;
+  paymentBic: string | null;
+  paymentTwintPhone: string | null;
+  paymentWeroContact: string | null;
   externalPotUrl: string | null;
+  externalPotLabel: string | null;
   shareShippingOnReserve: boolean;
   themePreset: ListThemePreset;
+  themeStyle: string;
   welcomeMessage: string | null;
   coverImageUrl: string | null;
+  eventTime: string | null;
+  eventLocation: string | null;
+  rsvpEnabled: boolean;
+  invitationText: string | null;
   giftsCount: number;
   gifts: SupabaseGiftItem[];
   reservations: SupabaseReservationItem[];
+  participations: SupabaseParticipationItem[];
   agentLogs: AgentLog[];
 }
 
@@ -421,8 +546,24 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       external_pot_url,
       share_shipping_on_reserve,`;
 
-  const relationsSelect = `
-      gifts (
+  const lot1ListSelect = `
+      partial_funding_enabled,
+      payment_beneficiary,
+      payment_iban,
+      payment_bic,
+      payment_twint_phone,
+      payment_wero_contact,
+      external_pot_label,
+      premium_tier,
+      ai_curation_count,
+      theme_style,
+      cover_image_url,
+      event_time,
+      event_location,
+      rsvp_enabled,
+      invitation_text,`;
+
+  const giftBaseCols = `
         id,
         position,
         source,
@@ -436,7 +577,11 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         status,
         compared_offers_json,
         offers_updated_at,
-        best_price_cents
+        best_price_cents`;
+
+  const relationsLegacySelect = `
+      gifts (
+        ${giftBaseCols}
       ),
       gift_reservations (
         id,
@@ -458,25 +603,64 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         created_at
       )`;
 
+  const relationsFullSelect = `
+      gifts (
+        ${giftBaseCols},
+        funded_cents
+      ),
+      gift_reservations (
+        id,
+        gift_id,
+        guest_name,
+        guest_message,
+        selected_merchant,
+        status,
+        created_at
+      ),
+      gift_participations (
+        id,
+        list_id,
+        gift_id,
+        participation_type,
+        guest_name,
+        guest_email,
+        guest_message,
+        amount_cents,
+        payment_method,
+        payment_reference,
+        status,
+        thank_you_sent_at,
+        created_at
+      ),
+      agent_logs (
+        id,
+        list_id,
+        gift_id,
+        status,
+        title,
+        detail,
+        badge,
+        created_at
+      )`;
+
   let { data, error } = await client
     .from("lists")
     .select(
       `${baseSelect}
-      theme_preset,
-      welcome_message,
-      cover_image_url,
-      ${relationsSelect}`
+      ${lot1ListSelect}
+      ${relationsFullSelect}`
     )
     .eq("parent_id", userRes.user.id)
     .order("created_at", { ascending: false });
 
   if (
     error &&
-    (error.code === "42703" || /does not exist|column/i.test(error.message))
+    (error.code === "42703" ||
+      /does not exist|column|relationship|gift_participations/i.test(error.message))
   ) {
     const fallback = await client
       .from("lists")
-      .select(`${baseSelect}\n${relationsSelect}`)
+      .select(`${baseSelect}\n${relationsLegacySelect}`)
       .eq("parent_id", userRes.user.id)
       .order("created_at", { ascending: false });
     data = fallback.data as typeof data;
@@ -526,6 +710,79 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       }
     }
 
+    const rawParticipations = Array.isArray(
+      (row as { gift_participations?: unknown }).gift_participations
+    )
+      ? ((row as { gift_participations: unknown[] }).gift_participations as {
+          id: string;
+          list_id: string;
+          gift_id: string;
+          participation_type: string;
+          guest_name: string;
+          guest_email: string | null;
+          guest_message: string | null;
+          amount_cents: number;
+          payment_method: string;
+          payment_reference: string;
+          status: string;
+          thank_you_sent_at: string | null;
+          created_at: string;
+        }[])
+      : [];
+
+    const participations: SupabaseParticipationItem[] = rawParticipations
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      .map((p) => {
+        const cents = Math.max(0, Number(p.amount_cents ?? 0));
+        const method: SupabaseParticipationItem["paymentMethod"] =
+          p.payment_method === "bank_transfer" ||
+          p.payment_method === "twint_wero" ||
+          p.payment_method === "external_pot"
+            ? p.payment_method
+            : "direct_purchase";
+        const status: SupabaseParticipationItem["status"] =
+          p.status === "confirmed_by_parent" ||
+          p.status === "purchased" ||
+          p.status === "cancelled"
+            ? p.status
+            : "pledged";
+        return {
+          id: p.id,
+          listId: p.list_id,
+          giftId: p.gift_id,
+          participationType:
+            p.participation_type === "partial_pledge"
+              ? "partial_pledge"
+              : "full_reservation",
+          guestName: p.guest_name,
+          guestEmail: p.guest_email ?? null,
+          guestMessage: p.guest_message ?? "",
+          amountCents: cents,
+          amountEuros: Math.round(cents) / 100,
+          paymentMethod: method,
+          paymentReference: p.payment_reference,
+          status,
+          thankYouSentAt: p.thank_you_sent_at ?? null,
+          createdAtLabel: p.created_at
+            ? new Date(p.created_at).toLocaleDateString("fr-FR", {
+                day: "numeric",
+                month: "short",
+              })
+            : "Récent",
+        };
+      });
+
+    const participationsByGiftId = new Map<string, SupabaseParticipationItem[]>();
+    for (const p of participations) {
+      const bucket = participationsByGiftId.get(p.giftId) ?? [];
+      bucket.push(p);
+      participationsByGiftId.set(p.giftId, bucket);
+    }
+
     const rawGifts = Array.isArray(row.gifts)
       ? (row.gifts as {
           id: string;
@@ -534,6 +791,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
           title: string;
           category: string;
           price_cents: number;
+          funded_cents?: number | null;
           merchant: string;
           external_url: string | null;
           image_url: string | null;
@@ -560,8 +818,11 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
               : comparedOffers.length > 0
                 ? comparedOffers[0].priceEuros
                 : null;
-        const normalizedStatus: "available" | "reserved" | "purchased" =
-          g.status === "reserved" || g.status === "purchased"
+        const normalizedStatus: SupabaseGiftItem["status"] =
+          g.status === "funding" ||
+          g.status === "reserved" ||
+          g.status === "funded" ||
+          g.status === "purchased"
             ? g.status
             : "available";
 
@@ -572,6 +833,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
           title: g.title,
           category: g.category || "Sélection",
           price: Math.round(Number(g.price_cents ?? 0)) / 100,
+          fundedEuros: Math.round(Math.max(0, Number(g.funded_cents ?? 0))) / 100,
           merchant: g.merchant || "Boutique",
           externalUrl: g.external_url ?? null,
           imageUrl: g.image_url || EDITORIAL_IMAGES.heroGiftBox,
@@ -581,6 +843,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
           offersUpdatedAt: g.offers_updated_at ?? null,
           bestPriceEuros,
           reservation: reservationByGiftId.get(g.id) ?? null,
+          participations: participationsByGiftId.get(g.id) ?? [],
         };
       });
 
@@ -624,6 +887,14 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
         badge: l.badge || "Agent IA",
       }));
 
+    const rowAny = row as Record<string, unknown>;
+    const legacyIsPremium = Boolean(rowAny.is_premium);
+    const premiumTier = normalizePremiumTier(rowAny.premium_tier, legacyIsPremium);
+    const aiUsed = Math.max(
+      Number(rowAny.ai_curation_count ?? 0),
+      Number(rowAny.ai_generations_used ?? 0)
+    );
+
     return {
       id: row.id as string,
       slug: row.slug as string,
@@ -631,32 +902,36 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       occasion: row.occasion as string,
       eventDate: (row.event_date as string | null) ?? null,
       status: row.status as string,
-      isPremium: Boolean((row as { is_premium?: boolean }).is_premium),
-      premiumUnlockedAt:
-        ((row as { premium_unlocked_at?: string | null })
-          .premium_unlocked_at) ?? null,
-      aiGenerationsUsed: Number(
-        (row as { ai_generations_used?: number | null }).ai_generations_used ?? 0
-      ),
-      externalPotUrl:
-        ((row as { external_pot_url?: string | null }).external_pot_url) ??
-        null,
-      shareShippingOnReserve: Boolean(
-        (row as { share_shipping_on_reserve?: boolean })
-          .share_shipping_on_reserve
-      ),
-      themePreset: isValidListThemePreset(
-        (row as { theme_preset?: unknown }).theme_preset
-      )
-        ? ((row as { theme_preset: ListThemePreset }).theme_preset)
+      isPremium: premiumTier !== "free",
+      premiumTier,
+      premiumUnlockedAt: (rowAny.premium_unlocked_at as string | null) ?? null,
+      aiGenerationsUsed: aiUsed,
+      partialFundingEnabled: Boolean(rowAny.partial_funding_enabled),
+      paymentBeneficiary: (rowAny.payment_beneficiary as string | null) ?? null,
+      paymentIban: (rowAny.payment_iban as string | null) ?? null,
+      paymentBic: (rowAny.payment_bic as string | null) ?? null,
+      paymentTwintPhone: (rowAny.payment_twint_phone as string | null) ?? null,
+      paymentWeroContact: (rowAny.payment_wero_contact as string | null) ?? null,
+      externalPotUrl: (rowAny.external_pot_url as string | null) ?? null,
+      externalPotLabel: (rowAny.external_pot_label as string | null) ?? null,
+      shareShippingOnReserve: Boolean(rowAny.share_shipping_on_reserve),
+      themePreset: isValidListThemePreset(rowAny.theme_preset)
+        ? (rowAny.theme_preset as ListThemePreset)
         : "classic",
-      welcomeMessage:
-        ((row as { welcome_message?: string | null }).welcome_message) ?? null,
-      coverImageUrl:
-        ((row as { cover_image_url?: string | null }).cover_image_url) ?? null,
+      themeStyle:
+        typeof rowAny.theme_style === "string" && rowAny.theme_style
+          ? rowAny.theme_style
+          : "sage",
+      welcomeMessage: (rowAny.welcome_message as string | null) ?? null,
+      coverImageUrl: (rowAny.cover_image_url as string | null) ?? null,
+      eventTime: (rowAny.event_time as string | null) ?? null,
+      eventLocation: (rowAny.event_location as string | null) ?? null,
+      rsvpEnabled: Boolean(rowAny.rsvp_enabled),
+      invitationText: (rowAny.invitation_text as string | null) ?? null,
       giftsCount: gifts.length,
       gifts,
       reservations: activeReservations,
+      participations,
       agentLogs,
     };
   });
@@ -1024,10 +1299,22 @@ export async function updateParentListSettings(
   listId: string,
   settings: {
     shareShippingOnReserve?: boolean;
+    partialFundingEnabled?: boolean;
+    paymentBeneficiary?: string | null;
+    paymentIban?: string | null;
+    paymentBic?: string | null;
+    paymentTwintPhone?: string | null;
+    paymentWeroContact?: string | null;
     externalPotUrl?: string | null;
+    externalPotLabel?: string | null;
     themePreset?: ListThemePreset;
+    themeStyle?: string;
     welcomeMessage?: string | null;
     coverImageUrl?: string | null;
+    eventTime?: string | null;
+    eventLocation?: string | null;
+    rsvpEnabled?: boolean;
+    invitationText?: string | null;
   }
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
   const client = getSupabaseClient();
@@ -1039,6 +1326,35 @@ export async function updateParentListSettings(
   if (typeof settings.shareShippingOnReserve === "boolean") {
     patch.share_shipping_on_reserve = settings.shareShippingOnReserve;
   }
+  if (typeof settings.partialFundingEnabled === "boolean") {
+    patch.partial_funding_enabled = settings.partialFundingEnabled;
+  }
+  if (settings.paymentBeneficiary !== undefined) {
+    patch.payment_beneficiary =
+      settings.paymentBeneficiary?.trim().slice(0, 120) || null;
+  }
+  if (settings.paymentIban !== undefined) {
+    const rawIban = settings.paymentIban?.trim() || "";
+    if (rawIban && !isValidIban(rawIban)) {
+      return { ok: false, error: "Format IBAN invalide (vérifiez les chiffres)." };
+    }
+    patch.payment_iban = rawIban ? normalizeIban(rawIban) : null;
+  }
+  if (settings.paymentBic !== undefined) {
+    const rawBic = settings.paymentBic?.trim() || "";
+    if (rawBic && !isValidBic(rawBic)) {
+      return { ok: false, error: "Format BIC / SWIFT invalide (8 ou 11 caractères)." };
+    }
+    patch.payment_bic = rawBic ? normalizeBic(rawBic) : null;
+  }
+  if (settings.paymentTwintPhone !== undefined) {
+    patch.payment_twint_phone =
+      settings.paymentTwintPhone?.trim().slice(0, 30) || null;
+  }
+  if (settings.paymentWeroContact !== undefined) {
+    patch.payment_wero_contact =
+      settings.paymentWeroContact?.trim().slice(0, 120) || null;
+  }
   if (settings.externalPotUrl !== undefined) {
     const clean = settings.externalPotUrl?.trim() || null;
     if (clean && !clean.startsWith("https://")) {
@@ -1049,11 +1365,18 @@ export async function updateParentListSettings(
     }
     patch.external_pot_url = clean;
   }
+  if (settings.externalPotLabel !== undefined) {
+    patch.external_pot_label =
+      settings.externalPotLabel?.trim().slice(0, 80) || null;
+  }
   if (settings.themePreset !== undefined) {
     if (!isValidListThemePreset(settings.themePreset)) {
       return { ok: false, error: "Thème visuel invalide." };
     }
     patch.theme_preset = settings.themePreset;
+  }
+  if (settings.themeStyle !== undefined) {
+    patch.theme_style = settings.themeStyle.trim().slice(0, 40) || "sage";
   }
   if (settings.welcomeMessage !== undefined) {
     const cleanMsg = settings.welcomeMessage?.trim().slice(0, 400) || null;
@@ -1070,6 +1393,19 @@ export async function updateParentListSettings(
     }
     patch.cover_image_url = cleanCover;
   }
+  if (settings.eventTime !== undefined) {
+    patch.event_time = settings.eventTime?.trim().slice(0, 32) || null;
+  }
+  if (settings.eventLocation !== undefined) {
+    patch.event_location = settings.eventLocation?.trim().slice(0, 240) || null;
+  }
+  if (typeof settings.rsvpEnabled === "boolean") {
+    patch.rsvp_enabled = settings.rsvpEnabled;
+  }
+  if (settings.invitationText !== undefined) {
+    patch.invitation_text =
+      settings.invitationText?.trim().slice(0, 2000) || null;
+  }
 
   const { error } = await client.from("lists").update(patch).eq("id", listId);
   if (error) {
@@ -1078,7 +1414,7 @@ export async function updateParentListSettings(
         ok: false,
         code: "PASS_REQUIRED",
         error:
-          "Cette option de personnalisation est réservée aux listes équipées du Pass Liste Magique.",
+          "Cette option de personnalisation est réservée aux formules Pack Fête / Pack Complet.",
       };
     }
     return { ok: false, error: error.message };
@@ -1086,9 +1422,9 @@ export async function updateParentListSettings(
   return { ok: true };
 }
 
-export async function startListPassCheckout(
+export async function startPremiumTierCheckout(
   listId: string,
-  customization?: Partial<ListCustomizationDraft>
+  tier: PaidPremiumTier
 ): Promise<{ ok: boolean; code?: string; checkoutUrl?: string; error?: string }> {
   const res = await postAuthenticatedParentApi<{
     ok?: boolean;
@@ -1098,12 +1434,11 @@ export async function startListPassCheckout(
   }>(
     "/api/stripe/checkout",
     {
-      checkoutType: "list_pass",
       listId,
+      tier,
       waivedWithdrawalRight: true,
-      ...(customization ? { customization } : {}),
     },
-    "Impossible d'ouvrir le paiement Stripe du Pass Liste Magique."
+    "Impossible d'ouvrir le paiement Stripe."
   );
 
   if (!res.ok) {
@@ -1115,6 +1450,173 @@ export async function startListPassCheckout(
   }
 
   return { ok: true, checkoutUrl: res.data.checkoutUrl };
+}
+
+export async function startListPassCheckout(
+  listId: string,
+  customization?: Partial<ListCustomizationDraft>
+): Promise<{ ok: boolean; code?: string; checkoutUrl?: string; error?: string }> {
+  void customization;
+  return startPremiumTierCheckout(listId, "full_pack");
+}
+
+export async function updateParticipationStatusByParent(
+  participationId: string,
+  status: "confirmed_by_parent" | "purchased" | "cancelled"
+): Promise<{ ok: boolean; giftStatus?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: "Supabase non configuré." };
+
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      return { ok: false, error: "Session parent expirée." };
+    }
+
+    const res = await fetch("/api/participations", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ participationId, status }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      giftStatus?: string;
+      error?: string;
+    };
+
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || "Impossible de mettre à jour la participation.",
+      };
+    }
+    return { ok: true, giftStatus: data.giftStatus };
+  } catch {
+    return {
+      ok: false,
+      error: "Erreur réseau lors de la mise à jour de la participation.",
+    };
+  }
+}
+
+export async function fetchListRsvpsForParent(listId: string): Promise<{
+  ok: boolean;
+  rsvps: SupabaseRsvpItem[];
+  summary: RsvpSummary | null;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, rsvps: [], summary: null };
+
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) return { ok: false, rsvps: [], summary: null };
+
+    const res = await fetch(`/api/rsvp?listId=${encodeURIComponent(listId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      rsvps?: SupabaseRsvpItem[];
+      summary?: RsvpSummary;
+      error?: string;
+    };
+
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        rsvps: [],
+        summary: null,
+        error: data.error,
+      };
+    }
+    return {
+      ok: true,
+      rsvps: data.rsvps ?? [],
+      summary: data.summary ?? null,
+    };
+  } catch {
+    return { ok: false, rsvps: [], summary: null };
+  }
+}
+
+export async function generateInvitationForList(
+  listId: string,
+  options?: { eventTime?: string; eventLocation?: string; tone?: string }
+): Promise<{
+  ok: boolean;
+  code?: string;
+  invitationText?: string;
+  listUrl?: string;
+  error?: string;
+}> {
+  const res = await postAuthenticatedParentApi<{
+    ok?: boolean;
+    code?: string;
+    invitationText?: string;
+    listUrl?: string;
+    error?: string;
+  }>(
+    "/api/parent/generate-invitation",
+    { listId, ...(options ?? {}) },
+    "Impossible de générer l'invitation."
+  );
+
+  if (!res.ok) {
+    return { ok: false, code: res.data?.code, error: res.error };
+  }
+  return {
+    ok: true,
+    invitationText: res.data.invitationText,
+    listUrl: res.data.listUrl,
+  };
+}
+
+export async function generateThankYouForParticipation(payload: {
+  listId: string;
+  participationId: string;
+  sendEmail?: boolean;
+  customText?: string;
+}): Promise<{
+  ok: boolean;
+  code?: string;
+  thankYouText?: string;
+  emailSent?: boolean;
+  emailError?: string;
+  error?: string;
+}> {
+  const res = await postAuthenticatedParentApi<{
+    ok?: boolean;
+    code?: string;
+    thankYouText?: string;
+    emailSent?: boolean;
+    emailError?: string;
+    error?: string;
+  }>(
+    "/api/parent/generate-thank-you",
+    payload,
+    "Impossible de générer le message de remerciement."
+  );
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      code: res.data?.code,
+      thankYouText: res.data?.thankYouText,
+      error: res.error,
+    };
+  }
+  return {
+    ok: true,
+    thankYouText: res.data.thankYouText,
+    emailSent: res.data.emailSent,
+    emailError: res.data.emailError,
+  };
 }
 
 export async function updateGiftReservationByParent(

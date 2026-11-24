@@ -68,6 +68,7 @@ function buildDemoParentList(): SupabaseParentList {
       title: gift.title,
       category: gift.category,
       price: gift.price,
+      fundedEuros: status === "purchased" ? gift.price : 0,
       merchant: gift.merchant,
       externalUrl: gift.externalUrl ?? null,
       imageUrl: gift.imageUrl,
@@ -77,6 +78,7 @@ function buildDemoParentList(): SupabaseParentList {
       offersUpdatedAt: gift.offersUpdatedAt ?? null,
       bestPriceEuros: gift.bestPriceEuros ?? null,
       reservation,
+      participations: [],
     };
   });
 
@@ -92,16 +94,30 @@ function buildDemoParentList(): SupabaseParentList {
     eventDate: demo.eventDateLabel,
     status: "active",
     isPremium: Boolean(demo.isPremium),
+    premiumTier: demo.isPremium ? "full_pack" : "free",
     premiumUnlockedAt: null,
     aiGenerationsUsed: 1,
+    partialFundingEnabled: false,
+    paymentBeneficiary: null,
+    paymentIban: null,
+    paymentBic: null,
+    paymentTwintPhone: null,
+    paymentWeroContact: null,
     externalPotUrl: demo.externalPotUrl ?? null,
+    externalPotLabel: null,
     shareShippingOnReserve: Boolean(demo.shareShippingOnReserve),
     themePreset: demo.themePreset ?? "classic",
+    themeStyle: "sage",
     welcomeMessage: demo.welcomeMessage ?? null,
     coverImageUrl: demo.coverImageUrl ?? null,
+    eventTime: null,
+    eventLocation: null,
+    rsvpEnabled: false,
+    invitationText: null,
     giftsCount: gifts.length,
     gifts,
     reservations,
+    participations: [],
     agentLogs: DEMO_AGENT_LOGS,
   };
 }
@@ -159,11 +175,12 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const passStatus = params.get("pass");
+    const upgradeStatus = params.get("upgrade") ?? params.get("pass");
+    const upgradeTier = params.get("tier");
     const listParam = params.get("list")?.trim() || null;
     const giftParam = params.get("gift")?.trim() || null;
 
-    if (passStatus !== "success" && passStatus !== "cancelled") {
+    if (upgradeStatus !== "success" && upgradeStatus !== "cancelled") {
       if (!listParam && !giftParam) return;
       params.delete("list");
       params.delete("gift");
@@ -178,7 +195,9 @@ export default function DashboardPage() {
       };
     }
 
+    params.delete("upgrade");
     params.delete("pass");
+    params.delete("tier");
     params.delete("list");
     params.delete("gift");
     params.delete("session_id");
@@ -186,18 +205,25 @@ export default function DashboardPage() {
     const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
     window.history.replaceState({}, "", nextUrl);
 
+    const tierLabel =
+      upgradeTier === "radar_pack"
+        ? "Pack Radar Prix IA"
+        : upgradeTier === "event_pack"
+          ? "Pack Fête Clé-en-Main"
+          : "Pack Complet";
+
     const frameId = window.requestAnimationFrame(() => {
       if (listParam || giftParam) {
         setDeepLink({ listId: listParam, giftId: giftParam });
       }
       setNotice(
-        passStatus === "success"
-          ? "Pass Liste Magique activé ✓ Le comparateur multi-marchands et la veille quotidienne 06h sont en cours de lancement."
-          : "Paiement du Pass Liste Magique annulé : aucun montant n'a été débité."
+        upgradeStatus === "success"
+          ? `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes sur votre liste.`
+          : "Paiement annulé : aucun montant n'a été débité."
       );
     });
 
-    if (passStatus !== "success") {
+    if (upgradeStatus !== "success") {
       return () => {
         window.cancelAnimationFrame(frameId);
       };
@@ -266,10 +292,14 @@ export default function DashboardPage() {
     let premiumListsCount = 0;
 
     for (const list of sourceLists) {
-      if (list.isPremium) premiumListsCount += 1;
+      if (list.isPremium || list.premiumTier !== "free") premiumListsCount += 1;
       for (const gift of list.gifts) {
         totalGiftsCount += 1;
-        if (gift.status === "reserved" || gift.status === "purchased") {
+        if (
+          gift.status === "reserved" ||
+          gift.status === "purchased" ||
+          gift.status === "funded"
+        ) {
           takenGiftsCount += 1;
         }
         if (gift.status === "purchased") {

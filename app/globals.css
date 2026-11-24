@@ -116,3 +116,31 @@ body {
 .animate-badge-pop {
   animation: badge-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  body.printing-invitation * {
+    visibility: hidden !important;
+  }
+
+  body.printing-invitation .printable-invitation-card,
+  body.printing-invitation .printable-invitation-card * {
+    visibility: visible !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body.printing-invitation .printable-invitation-card {
+    position: fixed !important;
+    inset: 16mm auto auto 50% !important;
+    transform: translateX(-50%) !important;
+    width: 150mm !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 16px !important;
+  }
+}

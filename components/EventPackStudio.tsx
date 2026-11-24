@@ -1,0 +1,743 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  CalendarHeart,
+  Check,
+  Copy,
+  Heart,
+  Loader2,
+  Lock,
+  Mail,
+  Printer,
+  Send,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import { QrCodeSvg } from "@/components/QrCodeSvg";
+import { hasEventPackAccess, type PaidPremiumTier } from "@/lib/payment-direct";
+import {
+  fetchListRsvpsForParent,
+  generateInvitationForList,
+  generateThankYouForParticipation,
+  type RsvpSummary,
+  type SupabaseParentList,
+  type SupabaseRsvpItem,
+  updateParentListSettings,
+} from "@/lib/supabase";
+import { cn, formatEuro } from "@/lib/utils";
+
+type StudioThemeStyle = "sage" | "terracotta" | "cosmos" | "pastel";
+
+const STUDIO_THEMES: Array<{
+  id: StudioThemeStyle;
+  label: string;
+  swatch: string;
+  cardClass: string;
+  badgeClass: string;
+}> = [
+  {
+    id: "sage",
+    label: "Sauge",
+    swatch: "#1f4e3d",
+    cardClass: "border-forest/25 bg-gradient-to-br from-forest-soft/80 via-white to-cream text-ink",
+    badgeClass: "bg-forest text-white",
+  },
+  {
+    id: "terracotta",
+    label: "Terracotta",
+    swatch: "#a34326",
+    cardClass: "border-terracotta/30 bg-gradient-to-br from-terracotta-soft via-white to-cream text-ink",
+    badgeClass: "bg-terracotta text-white",
+  },
+  {
+    id: "cosmos",
+    label: "Cosmos",
+    swatch: "#1e293b",
+    cardClass: "border-indigo-400/50 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-800 text-white",
+    badgeClass: "bg-amber-400 text-slate-950",
+  },
+  {
+    id: "pastel",
+    label: "Pastel",
+    swatch: "#e11d48",
+    cardClass: "border-rose-200 bg-gradient-to-br from-rose-50 via-amber-50/70 to-white text-rose-950",
+    badgeClass: "bg-rose-700 text-white",
+  },
+];
+
+interface EventPackStudioProps {
+  list: SupabaseParentList;
+  isDemo?: boolean;
+  onDemoChange?: (updated: SupabaseParentList) => void;
+  onRefresh: () => Promise<void>;
+  onNotice: (message: string) => void;
+  onOpenUpgradePass: (reason?: string, preferredTier?: PaidPremiumTier) => void;
+}
+
+/**
+ * Tiroir « Pack Fête » (Opportunité 1) :
+ * - Studio Invitation (thème, heure/lieu, texte IA, QR code, Print PDF, Copier WhatsApp)
+ * - Suivi RSVP & Allergies
+ * - Remerciements IA (copie WhatsApp & envoi e-mail si `guest_email`)
+ */
+export function EventPackStudio({
+  list,
+  isDemo = false,
+  onDemoChange,
+  onRefresh,
+  onNotice,
+  onOpenUpgradePass,
+}: EventPackStudioProps) {
+  const hasEventPack = hasEventPackAccess(list.premiumTier, list.isPremium);
+
+  const [themeStyle, setThemeStyle] = useState<StudioThemeStyle>(
+    (STUDIO_THEMES.some((t) => t.id === list.themeStyle)
+      ? list.themeStyle
+      : "sage") as StudioThemeStyle
+  );
+  const [eventTime, setEventTime] = useState(list.eventTime ?? "");
+  const [eventLocation, setEventLocation] = useState(list.eventLocation ?? "");
+  const [invitationText, setInvitationText] = useState(
+    list.invitationText ?? ""
+  );
+  const [rsvpEnabled, setRsvpEnabled] = useState(list.rsvpEnabled);
+  const [generatingInvite, setGeneratingInvite] = useState(false);
+  const [savingStudio, setSavingStudio] = useState(false);
+  const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
+
+  // RSVP state
+  const [rsvpLoading, setRsvpLoading] = useState(false);
+  const [rsvps, setRsvps] = useState<SupabaseRsvpItem[]>([]);
+  const [rsvpSummary, setRsvpSummary] = useState<RsvpSummary | null>(null);
+
+  // Remerciements IA state
+  const [thankYouTexts, setThankYouTexts] = useState<Record<string, string>>(
+    {}
+  );
+  const [thankYouBusyId, setThankYouBusyId] = useState<string | null>(null);
+  const [copiedThankId, setCopiedThankId] = useState<string | null>(null);
+
+  const publicListUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/liste/${list.slug}`
+      : `https://cadeaubot.fr/liste/${list.slug}`;
+
+  useEffect(() => {
+    if (isDemo || !hasEventPack) return;
+    let active = true;
+    const timerId = window.setTimeout(() => {
+      if (!active) return;
+      setRsvpLoading(true);
+      void fetchListRsvpsForParent(list.id).then((res) => {
+        if (!active) return;
+        setRsvpLoading(false);
+        if (res.ok) {
+          setRsvps(res.rsvps);
+          setRsvpSummary(res.summary);
+        }
+      });
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+    };
+  }, [list.id, hasEventPack, isDemo]);
+
+  const activeTheme =
+    STUDIO_THEMES.find((t) => t.id === themeStyle) ?? STUDIO_THEMES[0];
+
+  const handleGenerateInvitation = async () => {
+    if (!hasEventPack) {
+      onOpenUpgradePass(
+        "Débloquez le générateur d'invitations IA et le QR code imprimable avec le Pack Fête (7,90 €).",
+        "event_pack"
+      );
+      return;
+    }
+
+    if (isDemo && onDemoChange) {
+      const sample = `Vous êtes chaleureusement invité(e) à célébrer ${list.title} !\n\n🕒 ${eventTime || "14h30"} • 📍 ${eventLocation || "À la maison"}\n\nConfirmez votre présence et découvrez les idées cadeaux ici :\n${publicListUrl}`;
+      setInvitationText(sample);
+      onDemoChange({
+        ...list,
+        themeStyle,
+        eventTime,
+        eventLocation,
+        invitationText: sample,
+      });
+      onNotice("Texte d'invitation généré (aperçu démo) ✓");
+      return;
+    }
+
+    setGeneratingInvite(true);
+    const res = await generateInvitationForList(list.id, {
+      eventTime: eventTime.trim() || undefined,
+      eventLocation: eventLocation.trim() || undefined,
+    });
+    setGeneratingInvite(false);
+
+    if (!res.ok) {
+      if (res.code === "PREMIUM_EVENT_PACK_REQUIRED") {
+        onOpenUpgradePass(res.error, "event_pack");
+      } else {
+        onNotice(res.error || "Impossible de générer l'invitation.");
+      }
+      return;
+    }
+
+    if (res.invitationText) {
+      setInvitationText(res.invitationText);
+    }
+    onNotice("Invitation générée et sauvegardée ✓");
+    await onRefresh();
+  };
+
+  const handleSaveStudioSettings = async () => {
+    if (!hasEventPack) {
+      onOpenUpgradePass(
+        "Les réglages du Studio Invitation et RSVP nécessitent le Pack Fête (7,90 €).",
+        "event_pack"
+      );
+      return;
+    }
+
+    if (isDemo && onDemoChange) {
+      onDemoChange({
+        ...list,
+        themeStyle,
+        eventTime: eventTime.trim() || null,
+        eventLocation: eventLocation.trim() || null,
+        rsvpEnabled,
+        invitationText: invitationText.trim() || null,
+      });
+      onNotice("Réglages Pack Fête enregistrés (démo) ✓");
+      return;
+    }
+
+    setSavingStudio(true);
+    const res = await updateParentListSettings(list.id, {
+      themeStyle,
+      eventTime: eventTime.trim() || null,
+      eventLocation: eventLocation.trim() || null,
+      rsvpEnabled,
+      invitationText: invitationText.trim() || null,
+    });
+    setSavingStudio(false);
+
+    if (!res.ok) {
+      if (res.code === "PASS_REQUIRED") {
+        onOpenUpgradePass(res.error, "event_pack");
+      } else {
+        onNotice(res.error || "Impossible d'enregistrer les réglages Pack Fête.");
+      }
+      return;
+    }
+
+    onNotice("Studio Pack Fête mis à jour ✓");
+    await onRefresh();
+  };
+
+  const handlePrintCard = () => {
+    if (typeof window === "undefined") return;
+    document.body.classList.add("printing-invitation");
+    const cleanup = () => {
+      document.body.classList.remove("printing-invitation");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+    window.setTimeout(cleanup, 1500);
+  };
+
+  const handleCopyWhatsapp = async () => {
+    const content =
+      invitationText.trim() ||
+      `Bonjour ! Voici l'invitation pour ${list.title}${eventTime ? ` (${eventTime})` : ""}${eventLocation ? ` à ${eventLocation}` : ""} : ${publicListUrl}`;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedWhatsapp(true);
+      window.setTimeout(() => setCopiedWhatsapp(false), 2500);
+    } catch {
+      onNotice("Copie impossible depuis ce navigateur.");
+    }
+  };
+
+  const handleGenerateThankYou = async (
+    participationId: string,
+    sendEmail: boolean
+  ) => {
+    if (!hasEventPack) {
+      onOpenUpgradePass(
+        "Les remerciements personnalisés par IA sont inclus dans le Pack Fête (7,90 €).",
+        "event_pack"
+      );
+      return;
+    }
+    if (isDemo) {
+      const part = list.participations.find((p) => p.id === participationId);
+      setThankYouTexts((prev) => ({
+        ...prev,
+        [participationId]: `Un grand merci ${part?.guestName || "cher proche"} pour votre belle attention à l'occasion de ${list.title} ! Nous avons hâte de vous voir très vite.`,
+      }));
+      onNotice("Message de remerciement généré (démo) ✓");
+      return;
+    }
+
+    setThankYouBusyId(participationId);
+    const res = await generateThankYouForParticipation({
+      listId: list.id,
+      participationId,
+      sendEmail,
+      customText: sendEmail ? thankYouTexts[participationId] : undefined,
+    });
+    setThankYouBusyId(null);
+
+    if (res.thankYouText) {
+      setThankYouTexts((prev) => ({
+        ...prev,
+        [participationId]: res.thankYouText!,
+      }));
+    }
+
+    if (!res.ok) {
+      if (res.code === "PREMIUM_EVENT_PACK_REQUIRED") {
+        onOpenUpgradePass(res.error, "event_pack");
+      } else {
+        onNotice(res.error || "Impossible de générer ce remerciement.");
+      }
+      return;
+    }
+
+    if (sendEmail && res.emailSent) {
+      onNotice("E-mail de remerciement envoyé ✓");
+      await onRefresh();
+    } else if (sendEmail && res.emailError) {
+      onNotice(res.emailError);
+    } else {
+      onNotice("Merci personnalisé prêt à copier ✓");
+    }
+  };
+
+  const activeParticipations = list.participations.filter(
+    (p) => p.status !== "cancelled"
+  );
+
+  return (
+    <div className="space-y-5 rounded-xl border border-gold/40 bg-cream/35 p-4 text-xs sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-dark pb-3">
+        <div>
+          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-forest-ink">
+            <CalendarHeart className="h-4 w-4 text-terracotta" />
+            Pack Fête Clé-en-Main
+          </span>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Invitations IA + QR Code imprimable, suivi RSVP/allergies et
+            remerciements personnalisés.
+          </p>
+        </div>
+
+        {!hasEventPack && (
+          <button
+            type="button"
+            onClick={() =>
+              onOpenUpgradePass(
+                "Débloquez le Studio Invitation, le QR Code PDF, le RSVP et les remerciements IA.",
+                "event_pack"
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-full bg-terracotta px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+          >
+            <Lock className="h-3 w-3" />
+            Débloquer Pack Fête (7,90 €)
+          </button>
+        )}
+      </div>
+
+      {/* 1. STUDIO INVITATION + QR CODE */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="space-y-3 lg:col-span-7">
+          <div>
+            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted">
+              1. Thème de la carte &amp; détails
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {STUDIO_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setThemeStyle(t.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition",
+                    themeStyle === t.id
+                      ? "border-forest bg-forest text-white"
+                      : "border-cream-dark bg-white text-ink hover:border-forest/50"
+                  )}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-white/60"
+                    style={{ backgroundColor: t.swatch }}
+                  />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <input
+              type="text"
+              value={eventTime}
+              onChange={(e) => setEventTime(e.target.value)}
+              placeholder="Heure (ex : 14h30 – 17h30)"
+              className="rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+            />
+            <input
+              type="text"
+              value={eventLocation}
+              onChange={(e) => setEventLocation(e.target.value)}
+              placeholder="Lieu (ex : 12 rue Victor Hugo, Lyon)"
+              className="rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={rsvpEnabled}
+                onChange={(e) => setRsvpEnabled(e.target.checked)}
+                className="h-4 w-4 rounded accent-forest"
+              />
+              Activer le formulaire RSVP &amp; allergies pour les invités
+            </label>
+
+            <button
+              type="button"
+              disabled={generatingInvite}
+              onClick={() => void handleGenerateInvitation()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-terracotta px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-60"
+            >
+              {generatingInvite ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              Générer le texte par IA
+            </button>
+          </div>
+
+          <textarea
+            rows={4}
+            maxLength={2000}
+            value={invitationText}
+            onChange={(e) => setInvitationText(e.target.value)}
+            placeholder="Cliquez sur « Générer le texte par IA » ou rédigez votre carton d'invitation..."
+            className="w-full rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+          />
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={savingStudio}
+              onClick={() => void handleSaveStudioSettings()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            >
+              {savingStudio ? "Enregistrement..." : "Enregistrer le studio"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyWhatsapp()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-forest/35 bg-white px-3 py-2 text-xs font-semibold text-forest-ink hover:bg-forest-soft"
+            >
+              {copiedWhatsapp ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Copié pour WhatsApp
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copier pour WhatsApp
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintCard}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs font-semibold text-ink hover:border-forest"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Imprimer / Enregistrer en PDF
+            </button>
+          </div>
+        </div>
+
+        {/* Aperçu carte imprimable + QR Code */}
+        <div className="lg:col-span-5">
+          <div
+            className={cn(
+              "printable-invitation-card flex flex-col justify-between gap-4 rounded-2xl border p-5 shadow-sm",
+              activeTheme.cardClass
+            )}
+          >
+            <div>
+              <span
+                className={cn(
+                  "inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                  activeTheme.badgeClass
+                )}
+              >
+                {list.occasion}
+                {list.eventDate ? ` • ${list.eventDate}` : ""}
+              </span>
+              <h4 className="mt-2 font-serif text-lg font-bold leading-snug">
+                {list.title}
+              </h4>
+              {(eventTime || eventLocation) && (
+                <p className="mt-1 text-[11px] opacity-85">
+                  {eventTime ? `🕒 ${eventTime}` : ""}
+                  {eventTime && eventLocation ? " • " : ""}
+                  {eventLocation ? `📍 ${eventLocation}` : ""}
+                </p>
+              )}
+              <p className="mt-3 whitespace-pre-line text-xs leading-relaxed opacity-90">
+                {invitationText.trim() ||
+                  "Votre invitation personnalisée apparaîtra ici avec le QR code vers la liste et le RSVP."}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-white/90 p-3 text-ink">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-forest-ink">
+                  Scannez pour voir la liste &amp; confirmer
+                </p>
+                <p className="mt-0.5 truncate text-[10px] text-muted">
+                  {publicListUrl}
+                </p>
+              </div>
+              <QrCodeSvg
+                value={publicListUrl}
+                size={84}
+                label={`QR Code vers ${list.title}`}
+                className="shrink-0 rounded-md border border-cream-dark"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. SUIVI RSVP & ALLERGIES */}
+      <div className="rounded-xl border border-cream-dark bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
+            <Users className="h-3.5 w-3.5 text-forest" />
+            Suivi RSVP &amp; Allergies
+          </span>
+          {rsvpSummary && (
+            <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+              <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-forest-ink">
+                {rsvpSummary.attendingCount} présent(s)
+              </span>
+              <span className="rounded-full bg-cream px-2.5 py-0.5 text-ink">
+                {rsvpSummary.totalAdults} adulte(s) • {rsvpSummary.totalChildren}{" "}
+                enfant(s)
+              </span>
+              {rsvpSummary.allergies.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-950">
+                  <AlertTriangle className="h-3 w-3" />
+                  {rsvpSummary.allergies.length} allergie(s)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {!hasEventPack ? (
+          <p className="mt-2 text-muted">
+            Activez le Pack Fête pour recueillir les présences et allergies
+            alimentaires directement depuis la page invité.
+          </p>
+        ) : rsvpLoading ? (
+          <p className="mt-2 text-muted">Chargement des réponses RSVP...</p>
+        ) : rsvps.length === 0 ? (
+          <p className="mt-2 text-muted">
+            Aucune réponse RSVP reçue pour le moment.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-cream-dark text-[11px] text-muted">
+                <tr>
+                  <th className="py-1.5 pr-3">Invité</th>
+                  <th className="py-1.5 pr-3">Statut</th>
+                  <th className="py-1.5 pr-3">Adultes / Enfants</th>
+                  <th className="py-1.5">Allergies / Notes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-cream-dark/60">
+                {rsvps.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-2 pr-3 font-semibold text-ink">
+                      {r.guest_name}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                          r.attending
+                            ? "bg-forest-soft text-forest-ink"
+                            : "bg-cream-dark text-muted"
+                        )}
+                      >
+                        {r.attending ? "Vient ✓" : "Absent"}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 tabular-nums text-muted">
+                      {r.attending
+                        ? `${r.adults_count} ad. / ${r.children_count} enf.`
+                        : "—"}
+                    </td>
+                    <td className="py-2">
+                      {r.allergies_notes ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          {r.allergies_notes}
+                        </span>
+                      ) : (
+                        <span className="text-muted">Aucune</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* 3. REMERCIEMENTS IA */}
+      <div className="rounded-xl border border-cream-dark bg-white p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
+            <Heart className="h-3.5 w-3.5 text-terracotta" />
+            Remerciements personnalisés IA ({activeParticipations.length})
+          </span>
+        </div>
+
+        {activeParticipations.length === 0 ? (
+          <p className="mt-2 text-muted">
+            Les proches qui réservent ou participent apparaîtront ici pour
+            recevoir leur mot de remerciement.
+          </p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {activeParticipations.map((p) => {
+              const giftTitle =
+                list.gifts.find((g) => g.id === p.giftId)?.title || "Cadeau";
+              const draftText = thankYouTexts[p.id];
+              const isBusy = thankYouBusyId === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-xl border border-cream-dark bg-cream/35 p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-ink">{p.guestName}</span>
+                      <span className="ml-2 text-[11px] text-muted">
+                        {giftTitle} •{" "}
+                        {p.participationType === "full_reservation"
+                          ? "Cadeau réservé"
+                          : formatEuro(p.amountEuros)}
+                      </span>
+                      {p.thankYouSentAt && (
+                        <span className="ml-2 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
+                          Merci envoyé ✓
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleGenerateThankYou(p.id, false)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-forest px-2.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      Générer un merci personnalisé
+                    </button>
+                  </div>
+
+                  {draftText && (
+                    <div className="mt-2.5 space-y-2">
+                      <textarea
+                        rows={3}
+                        value={draftText}
+                        onChange={(e) =>
+                          setThankYouTexts((prev) => ({
+                            ...prev,
+                            [p.id]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(draftText);
+                            setCopiedThankId(p.id);
+                            window.setTimeout(() => setCopiedThankId(null), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-cream-dark bg-white px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-forest"
+                        >
+                          {copiedThankId === p.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-forest" />
+                              Copié !
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copier WhatsApp
+                            </>
+                          )}
+                        </button>
+
+                        {p.guestEmail ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleGenerateThankYou(p.id, true)
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                          >
+                            <Send className="h-3 w-3" />
+                            Envoyer par e-mail ({p.guestEmail})
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-muted">
+                            <Mail className="h-3 w-3" />
+                            Pas d&apos;e-mail saisi par l&apos;invité (copiez via
+                            WhatsApp)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
