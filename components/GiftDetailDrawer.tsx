@@ -196,6 +196,7 @@ export function GiftDetailDrawer({
               <SafeGiftImage
                 src={gift.imageUrl}
                 alt={gift.title}
+                category={gift.category}
                 fill
                 className="object-cover"
               />

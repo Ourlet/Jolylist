@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="bookBg" x1="0" y1="0" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF6F0" />
+      <stop offset="100%" stop-color="#EFE8DC" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#bookBg)" />
+
+  <!-- Soft backdrop aura -->
+  <circle cx="400" cy="265" r="185" fill="#E6F0EC" />
+  <circle cx="620" cy="120" r="42" fill="#FBECE7" />
+  <circle cx="170" cy="150" r="28" fill="#D4A359" opacity="0.22" />
+
+  <!-- Botanical leaves -->
+  <path d="M165 375 C140 315, 165 255, 205 235 C195 290, 185 335, 165 375 Z" fill="#1F4E3D" opacity="0.22" />
+  <path d="M640 370 C665 310, 645 255, 605 235 C615 288, 622 332, 640 370 Z" fill="#1F4E3D" opacity="0.22" />
+
+  <!-- Open hardcover book -->
+  <rect x="190" y="170" width="420" height="235" rx="18" fill="#1F4E3D" />
+  <path d="M210 154 Q305 140 400 172 Q495 140 590 154 L590 380 Q495 366 400 392 Q305 366 210 380 Z" fill="#FAF6F0" stroke="#DFD5C5" stroke-width="4" />
+  <!-- Center spine crease -->
+  <path d="M400 172 L400 392" stroke="#DFD5C5" stroke-width="5" />
+
+  <!-- Left page illustration & text lines -->
+  <rect x="236" y="196" width="136" height="84" rx="10" fill="#E6F0EC" />
+  <circle cx="282" cy="232" r="20" fill="#A34326" opacity="0.85" />
+  <path d="M248 270 L292 238 L325 258 L350 232 L364 270 Z" fill="#1F4E3D" opacity="0.85" />
+  <rect x="236" y="300" width="136" height="10" rx="5" fill="#DFD5C5" />
+  <rect x="236" y="322" width="110" height="10" rx="5" fill="#DFD5C5" />
+  <rect x="236" y="344" width="124" height="10" rx="5" fill="#DFD5C5" />
+
+  <!-- Right page lines & stars -->
+  <rect x="428" y="200" width="136" height="10" rx="5" fill="#DFD5C5" />
+  <rect x="428" y="222" width="120" height="10" rx="5" fill="#DFD5C5" />
+  <rect x="428" y="244" width="132" height="10" rx="5" fill="#DFD5C5" />
+  <rect x="428" y="266" width="96" height="10" rx="5" fill="#DFD5C5" />
+  <path d="M510 295 L517 315 L537 322 L517 329 L510 349 L503 329 L483 322 L503 315 Z" fill="#D4A359" />
+
+  <!-- Bookmark ribbon -->
+  <path d="M438 158 L468 164 L468 240 L453 226 L438 240 Z" fill="#A34326" />
+
+  <!-- Floating sparkles -->
+  <path d="M398 92 L404 110 L422 116 L404 122 L398 140 L392 122 L374 116 L392 110 Z" fill="#D4A359" />
+  <circle cx="315" cy="112" r="5" fill="#A34326" opacity="0.65" />
+  <circle cx="490" cy="118" r="4" fill="#1F4E3D" opacity="0.65" />
+</svg>

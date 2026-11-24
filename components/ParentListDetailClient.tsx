@@ -1514,6 +1514,7 @@ export function ParentListDetailClient({
                                 <SafeGiftImage
                                   src={s.imageUrl}
                                   alt={s.title}
+                                  category={s.category}
                                   fill
                                   className="object-cover"
                                 />
@@ -1679,6 +1680,7 @@ export function ParentListDetailClient({
                       <SafeGiftImage
                         src={gift.imageUrl}
                         alt={gift.title}
+                        category={gift.category}
                         fill
                         className="object-cover"
                       />
