@@ -877,3 +877,113 @@ Vérifier les alternatives : ${dashboardUrl}`;
     },
   });
 }
+
+export async function notifyParentRsvpReceived(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    listId: string;
+    listTitle: string;
+    parentId: string | null;
+    rsvpId: string;
+    guestName: string;
+    guestEmail?: string | null;
+    attending: boolean;
+    adultsCount: number;
+    childrenCount: number;
+    allergiesNotes?: string | null;
+  }
+): Promise<void> {
+  if (!params.parentId) return;
+  const parent = await resolveParentContact(supabaseAdmin, params.parentId);
+  if (!parent.email) return;
+
+  const baseUrl = getAppBaseUrl();
+  const dashboardUrl = `${baseUrl}/dashboard?list=${encodeURIComponent(
+    params.listId
+  )}`;
+  const cleanGuest = sanitizePromptText(params.guestName, 80) || "Un proche";
+  const cleanAllergies = sanitizePromptText(params.allergiesNotes, 500);
+  const statusLabel = params.attending
+    ? `Sera présent(e) (${params.adultsCount} adulte(s), ${params.childrenCount} enfant(s))`
+    : "Ne pourra malheureusement pas venir";
+
+  const subject = params.attending
+    ? `RSVP confirmé : ${cleanGuest} vient à « ${params.listTitle} »`
+    : `RSVP : ${cleanGuest} a répondu pour « ${params.listTitle} »`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
+    <p style="margin:0 0 14px 0;">
+      <strong>${escapeHtml(cleanGuest)}</strong>${params.guestEmail ? ` (${escapeHtml(params.guestEmail)})` : ""} vient de répondre à l&apos;invitation pour <em>${escapeHtml(params.listTitle)}</em>.
+    </p>
+    <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:13px;font-weight:700;color:#1F4D36;">${escapeHtml(statusLabel)}</div>
+      ${
+        cleanAllergies
+          ? `<div style="margin-top:8px;font-size:13px;color:#1C241E;"><strong>Allergies / remarques :</strong> ${escapeHtml(cleanAllergies)}</div>`
+          : ""
+      }
+    </div>
+    <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
+      Voir mes réponses RSVP →
+    </a>
+  `;
+
+  const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
+${cleanGuest} a répondu pour "${params.listTitle}" : ${statusLabel}.${cleanAllergies ? `\nAllergies / remarques : ${cleanAllergies}` : ""}
+Dashboard : ${dashboardUrl}`;
+
+  await dispatchAndAuditEmail(supabaseAdmin, {
+    idempotencyKey: `parent_rsvp:${params.rsvpId}`,
+    eventType: "parent_gift_reserved",
+    recipientRole: "parent",
+    recipientEmail: parent.email,
+    subject,
+    html: wrapEmailLayout("Nouvelle réponse RSVP", "Pack Fête • RSVP", bodyHtml),
+    text,
+    listId: params.listId,
+    giftId: null,
+    metadata: {
+      rsvp_id: params.rsvpId,
+      guest_name: cleanGuest,
+      attending: params.attending,
+      adults_count: params.adultsCount,
+      children_count: params.childrenCount,
+    },
+  });
+}
+
+export async function sendGuestThankYouEmail(params: {
+  toEmail: string;
+  guestName: string;
+  listTitle: string;
+  listUrl: string;
+  thankYouText: string;
+}): Promise<DispatchOutcome> {
+  const cleanGuest = sanitizePromptText(params.guestName, 80) || "cher proche";
+  const subject = `Merci beaucoup ${cleanGuest} ! — ${params.listTitle}`;
+  const paragraphsHtml = params.thankYouText
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 12px 0;">${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`)
+    .join("");
+
+  const bodyHtml = `
+    ${paragraphsHtml}
+    <div style="margin-top:18px;">
+      <a href="${escapeHtml(params.listUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:10px 18px;border-radius:8px;">
+        Revoir la liste de cadeaux →
+      </a>
+    </div>
+  `;
+
+  return sendEmailViaConfiguredProvider({
+    to: params.toEmail,
+    subject,
+    html: wrapEmailLayout(
+      `Merci ${cleanGuest}`,
+      "Mot de remerciement",
+      bodyHtml
+    ),
+    text: `${params.thankYouText}\n\nVoir la liste : ${params.listUrl}`,
+  });
+}

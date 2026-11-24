@@ -10,6 +10,7 @@ import {
   type GiftSuggestion,
 } from "@/lib/mock-data";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
+import { hasRadarAccess } from "@/lib/payment-direct";
 import {
   checkRateLimit,
   getClientIp,
@@ -735,14 +736,14 @@ async function callDirectGeminiApi(
 
 const CURATION_RATE_LIMIT = 12;
 const CURATION_WINDOW_MS = 5 * 60_000;
-const FREE_AI_GENERATIONS_LIMIT = 2;
+const FREE_AI_GENERATIONS_LIMIT = 1;
 const PREMIUM_DAILY_AI_LIMIT = 20;
 const PREMIUM_DAILY_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
  * Route API interne Next.js pour la curation IA hybride V2 :
  * - Priorise `curated_catalog` (coût 0 €) en mode gratuit ou "Try-before-signup"
- * - Applique les quotas par liste (max 2 en gratuit, 20/j anti-abus en Premium)
+ * - Applique les quotas par liste (max 1 gratuite sur liste créée, illimité avec Radar Prix IA)
  * - Pipeline complet : 1) n8n  2) Google Gemini direct  3) Catalogue Supabase.
  */
 export async function POST(request: Request) {
@@ -771,6 +772,7 @@ export async function POST(request: Request) {
     let trackedListId: string | null = null;
     let usedGenerations = 0;
     let quotaAdmin: SupabaseClient | null = null;
+    let hasNewQuotaColumn = true;
 
     if (requestedListId) {
       if (!isUuid(requestedListId)) {
@@ -783,28 +785,63 @@ export async function POST(request: Request) {
       const auth = await requireAuthenticatedParent(request);
       if (!auth.ok) return auth.response;
 
-      const { data: listRow, error: listErr } = await auth.supabaseAdmin
-        .from("lists")
-        .select("id, parent_id, is_premium, ai_generations_used")
-        .eq("id", requestedListId)
-        .maybeSingle();
+      interface MockListRow {
+        id: string;
+        parent_id: string;
+        is_premium?: boolean;
+        premium_tier?: string | null;
+        ai_curation_count?: number | null;
+        ai_generations_used?: number | null;
+      }
 
-      if (listErr || !listRow || listRow.parent_id !== auth.userId) {
+      const listRow: MockListRow | null = await (async () => {
+        const { data: fullListRow, error: listErr } = await auth.supabaseAdmin
+          .from("lists")
+          .select(
+            "id, parent_id, is_premium, premium_tier, ai_curation_count, ai_generations_used"
+          )
+          .eq("id", requestedListId)
+          .maybeSingle();
+
+        if (
+          listErr &&
+          (listErr.message.includes("premium_tier") ||
+            listErr.message.includes("ai_curation_count"))
+        ) {
+          hasNewQuotaColumn = false;
+          const { data: legacyListRow } = await auth.supabaseAdmin
+            .from("lists")
+            .select("id, parent_id, is_premium, ai_generations_used")
+            .eq("id", requestedListId)
+            .maybeSingle();
+          return (legacyListRow as MockListRow | null) ?? null;
+        }
+        return (fullListRow as MockListRow | null) ?? null;
+      })();
+
+      if (!listRow || listRow.parent_id !== auth.userId) {
         return jsonUtf8(
           { ok: false, error: "Accès refusé à cette liste." },
           403
         );
       }
 
-      isPremiumList = Boolean(listRow.is_premium);
-      usedGenerations = Number(listRow.ai_generations_used ?? 0);
+      isPremiumList = hasRadarAccess(
+        listRow.premium_tier,
+        Boolean(listRow.is_premium)
+      );
+      usedGenerations = Math.max(
+        Number(listRow.ai_curation_count ?? 0),
+        Number(listRow.ai_generations_used ?? 0)
+      );
 
       if (!isPremiumList && usedGenerations >= FREE_AI_GENERATIONS_LIMIT) {
         return jsonUtf8(
           {
             ok: false,
-            code: "PASS_REQUIRED",
-            error: "Limite de 2 générations gratuites atteinte pour cette liste.",
+            code: "PREMIUM_RADAR_REQUIRED",
+            message: "Passez au Pack Radar IA pour régénérer des idées en illimité.",
+            error: "Passez au Pack Radar IA pour régénérer des idées en illimité.",
             limit: FREE_AI_GENERATIONS_LIMIT,
             used: usedGenerations,
           },
@@ -845,12 +882,21 @@ export async function POST(request: Request) {
     } | null> => {
       if (!trackedListId || !quotaAdmin) return null;
       const nextUsed = usedGenerations + 1;
+      const nowIso = new Date().toISOString();
       await quotaAdmin
         .from("lists")
-        .update({
-          ai_generations_used: nextUsed,
-          updated_at: new Date().toISOString(),
-        })
+        .update(
+          hasNewQuotaColumn
+            ? {
+                ai_curation_count: nextUsed,
+                ai_generations_used: nextUsed,
+                updated_at: nowIso,
+              }
+            : {
+                ai_generations_used: nextUsed,
+                updated_at: nowIso,
+              }
+        )
         .eq("id", trackedListId);
 
       return {
@@ -864,9 +910,9 @@ export async function POST(request: Request) {
 
     const parsedAge =
       typeof body.age === "number" &&
-      Number.isFinite(body.age) &&
-      body.age >= 0 &&
-      body.age <= 18
+        Number.isFinite(body.age) &&
+        body.age >= 0 &&
+        body.age <= 18
         ? Math.round(body.age)
         : 7;
 
@@ -877,18 +923,18 @@ export async function POST(request: Request) {
       occasion: body.occasion ?? "Anniversaire",
       passions: Array.isArray(body.passions)
         ? body.passions
-            .map((p) => sanitizePromptText(p, 30))
-            .filter(Boolean)
-            .slice(0, 8)
+          .map((p) => sanitizePromptText(p, 30))
+          .filter(Boolean)
+          .slice(0, 8)
         : [],
       description: sanitizePromptText(body.description, 300),
     };
 
     const excludeTitles = Array.isArray(body.excludeTitles)
       ? body.excludeTitles
-          .map((t) => sanitizePromptText(t, 120))
-          .filter(Boolean)
-          .slice(0, 20)
+        .map((t) => sanitizePromptText(t, 120))
+        .filter(Boolean)
+        .slice(0, 20)
       : [];
     const excludeSet = new Set(excludeTitles.map((t) => t.toLowerCase()));
 

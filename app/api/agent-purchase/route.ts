@@ -1,5 +1,5 @@
-import { buildStructuredProposal } from "@/lib/concierge";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
+import { hasRadarAccess } from "@/lib/payment-direct";
 import { compareGiftPricesWithCache } from "@/lib/price-comparator";
 import {
   checkRateLimit,
@@ -12,22 +12,18 @@ import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
 interface AgentPurchaseBody {
   listId?: string;
-  listTitle?: string;
   giftId?: string;
-  giftTitle?: string;
-  merchant?: string;
-  priceEuros?: number;
-  externalUrl?: string | null;
 }
 
 const AGENT_PURCHASE_RATE_LIMIT = 10;
 const AGENT_PURCHASE_WINDOW_MS = 5 * 60_000;
-const FREE_COMPARISON_PREVIEW_LIMIT = 1;
 
 /**
- * POST /api/agent-purchase (V2)
- * Comparateur multi-marchands avec cache mutualisé 24h (`product_price_cache`)
- * et règle Freemium (1 cadeau offert en aperçu sur liste gratuite, illimité avec Pass).
+ * POST /api/agent-purchase
+ * Radar Prix IA (Opportunité 2) :
+ * - Requiert le JWT Parent propriétaire et un accès `radar_pack` ou `full_pack`
+ * - Vérifie `product_price_cache` (TTL 24h) avant d'interroger n8n Agent 2
+ * - Met à jour `gifts.compared_offers_json`, `gifts.offers_updated_at` et `agent_logs`.
  */
 export async function POST(request: Request) {
   try {
@@ -46,188 +42,118 @@ export async function POST(request: Request) {
       );
     }
 
+    const auth = await requireAuthenticatedParent(request);
+    if (!auth.ok) return auth.response;
+
     const body = await readJsonUtf8<AgentPurchaseBody>(request);
     const listId = body.listId?.trim() || "";
     const giftId = body.giftId?.trim() || "";
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const isSupabaseActive = Boolean(
-      supabaseUrl &&
-        supabaseAnonKey &&
-        !supabaseUrl.includes("votre-projet") &&
-        !supabaseAnonKey.includes("votre-cle")
-    );
-
-    if (isSupabaseActive) {
-      const auth = await requireAuthenticatedParent(request);
-      if (!auth.ok) return auth.response;
-
-      if (!isUuid(listId) || !isUuid(giftId)) {
-        return jsonUtf8(
-          { ok: false, error: "Identifiants de liste ou de cadeau invalides." },
-          400
-        );
-      }
-
-      const [{ data: listRow }, { data: giftRow }] = await Promise.all([
-        auth.supabaseAdmin
-          .from("lists")
-          .select("id, title, parent_id, is_premium")
-          .eq("id", listId)
-          .maybeSingle(),
-        auth.supabaseAdmin
-          .from("gifts")
-          .select(
-            "id, list_id, title, merchant, price_cents, external_url, status, offers_updated_at"
-          )
-          .eq("id", giftId)
-          .eq("list_id", listId)
-          .maybeSingle(),
-      ]);
-
-      if (!listRow || listRow.parent_id !== auth.userId) {
-        return jsonUtf8(
-          { ok: false, error: "Accès refusé à cette liste ou à ce cadeau." },
-          403
-        );
-      }
-
-      if (!giftRow) {
-        return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
-      }
-
-      if (giftRow.status === "purchased") {
-        return jsonUtf8(
-          { ok: false, error: "Ce cadeau a déjà été offert." },
-          400
-        );
-      }
-
-      const isPremium = Boolean(listRow.is_premium);
-      if (!isPremium) {
-        const { count: comparedCount, error: countErr } =
-          await auth.supabaseAdmin
-            .from("gifts")
-            .select("id", { count: "exact", head: true })
-            .eq("list_id", listId)
-            .not("offers_updated_at", "is", null);
-
-        if (countErr) {
-          return jsonUtf8(
-            { ok: false, error: "Impossible de vérifier votre quota comparateur." },
-            500
-          );
-        }
-
-        const used = Number(comparedCount ?? 0);
-        if (used >= FREE_COMPARISON_PREVIEW_LIMIT) {
-          return jsonUtf8(
-            {
-              ok: false,
-              code: "PASS_REQUIRED",
-              error:
-                "Le plan gratuit inclut 1 aperçu du comparateur IA. Débloquez le Pass Liste Magique (6,90 €) pour comparer tous vos cadeaux.",
-              freeLimit: FREE_COMPARISON_PREVIEW_LIMIT,
-              used,
-            },
-            402
-          );
-        }
-      }
-
-      const listTitle =
-        sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
-      const giftTitle = sanitizePromptText(giftRow.title, 140) || "Cadeau";
-      const merchant =
-        sanitizePromptText(giftRow.merchant, 80) || "Boutique partenaire";
-      const priceCents = Math.max(100, Number(giftRow.price_cents ?? 100));
-      const externalUrl = isSafeHttpsProductUrl(giftRow.external_url) ?? null;
-
-      const result = await compareGiftPricesWithCache(auth.supabaseAdmin, {
-        listId,
-        listTitle,
-        giftId,
-        giftTitle,
-        merchant,
-        priceCents,
-        externalUrl,
-      });
-
-      return jsonUtf8({
-        ok: true,
-        fromCache: result.fromCache,
-        source: result.source,
-        isPremium,
-        offers: result.offers,
-        bestPriceCents: result.bestPriceCents,
-        bestPriceEuros: result.bestPriceCents / 100,
-        savingsEuros: result.savingsEuros,
-        updatedAt: result.updatedAt,
-        proposal: result.proposal,
-        verifiedMerchant: result.proposal.recommendedMerchant,
-        verifiedPriceEuros: result.proposal.recommendedPriceEuros,
-        stockConfirmed: result.proposal.stockConfirmed,
-        badge: result.proposal.badge,
-        agentLogDetail: result.proposal.agentLogDetail,
-      });
-    }
-
-    // Repli démo locale si Supabase n'est pas configuré
-    const giftTitle = sanitizePromptText(body.giftTitle, 140) || "";
-    const merchant =
-      sanitizePromptText(body.merchant, 80) || "Boutique partenaire";
-    const priceEuros =
-      typeof body.priceEuros === "number" &&
-      Number.isFinite(body.priceEuros) &&
-      body.priceEuros > 0
-        ? Math.round(body.priceEuros * 100) / 100
-        : 0;
-    const externalUrl = isSafeHttpsProductUrl(body.externalUrl) ?? null;
-
-    if (!giftTitle || priceEuros <= 0) {
+    if (!isUuid(listId) || !isUuid(giftId)) {
       return jsonUtf8(
-        { ok: false, error: "Informations cadeau invalides pour le comparateur." },
+        { ok: false, error: "Identifiants de liste ou de cadeau invalides." },
         400
       );
     }
 
-    const proposal = buildStructuredProposal({
-      giftTitle,
-      targetPriceEuros: priceEuros,
-      defaultMerchant: merchant,
-      defaultUrl: externalUrl,
-      source: "concierge-fallback",
-      verifiedMerchant: merchant,
-      verifiedPriceEuros: priceEuros,
-      verifiedUrl: externalUrl,
-      stockConfirmed: true,
-      badge: "Comparatif IA",
-    });
+    interface AgentListRow {
+      id: string;
+      title: string;
+      parent_id: string;
+      is_premium?: boolean;
+      premium_tier?: string | null;
+    }
 
-    const bestPriceCents = Math.max(
-      100,
-      Math.round(
-        (proposal.offers[0]?.priceEuros ?? priceEuros) * 100
-      )
-    );
+    const listRow: AgentListRow | null = await (async () => {
+      const { data: fullListRow, error: fullListErr } = await auth.supabaseAdmin
+        .from("lists")
+        .select("id, title, parent_id, is_premium, premium_tier")
+        .eq("id", listId)
+        .maybeSingle();
+
+      if (fullListErr && fullListErr.message.includes("premium_tier")) {
+        const { data: legacyListRow } = await auth.supabaseAdmin
+          .from("lists")
+          .select("id, title, parent_id, is_premium")
+          .eq("id", listId)
+          .maybeSingle();
+        return (legacyListRow as AgentListRow | null) ?? null;
+      }
+      return (fullListRow as AgentListRow | null) ?? null;
+    })();
+
+    if (!listRow || listRow.parent_id !== auth.userId) {
+      return jsonUtf8(
+        { ok: false, error: "Accès refusé à cette liste." },
+        403
+      );
+    }
+
+    if (!hasRadarAccess(listRow.premium_tier, Boolean(listRow.is_premium))) {
+      return jsonUtf8(
+        {
+          ok: false,
+          code: "PREMIUM_RADAR_REQUIRED",
+          message:
+            "Le comparateur multi-marchands est réservé au Pack Radar Prix IA (4,90 €) ou au Pack Complet (9,90 €).",
+          error:
+            "Le comparateur multi-marchands est réservé au Pack Radar Prix IA (4,90 €) ou au Pack Complet (9,90 €).",
+        },
+        402
+      );
+    }
+
+    const { data: giftRow, error: giftErr } = await auth.supabaseAdmin
+      .from("gifts")
+      .select("id, list_id, title, merchant, price_cents, external_url, status")
+      .eq("id", giftId)
+      .eq("list_id", listId)
+      .maybeSingle();
+
+    if (giftErr || !giftRow) {
+      return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
+    }
+
+    if (giftRow.status === "purchased") {
+      return jsonUtf8(
+        { ok: false, error: "Ce cadeau a déjà été offert." },
+        400
+      );
+    }
+
+    const listTitle =
+      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+    const giftTitle = sanitizePromptText(giftRow.title, 140) || "Cadeau";
+    const merchant =
+      sanitizePromptText(giftRow.merchant, 80) || "Boutique partenaire";
+    const priceCents = Math.max(100, Number(giftRow.price_cents ?? 100));
+    const externalUrl = isSafeHttpsProductUrl(giftRow.external_url) ?? null;
+
+    const result = await compareGiftPricesWithCache(auth.supabaseAdmin, {
+      listId,
+      listTitle,
+      giftId,
+      giftTitle,
+      merchant,
+      priceCents,
+      externalUrl,
+    });
 
     return jsonUtf8({
       ok: true,
-      fromCache: false,
-      source: "concierge-fallback",
-      isPremium: false,
-      offers: proposal.offers,
-      bestPriceCents,
-      bestPriceEuros: bestPriceCents / 100,
-      savingsEuros: proposal.savingsEuros,
-      updatedAt: proposal.checkedAt,
-      proposal,
-      verifiedMerchant: proposal.recommendedMerchant,
-      verifiedPriceEuros: proposal.recommendedPriceEuros,
-      stockConfirmed: proposal.stockConfirmed,
-      badge: proposal.badge,
-      agentLogDetail: proposal.agentLogDetail,
+      fromCache: result.fromCache,
+      source: result.source,
+      offers: result.offers,
+      bestPriceCents: result.bestPriceCents,
+      bestPriceEuros: result.bestPriceCents / 100,
+      savingsEuros: result.savingsEuros,
+      updatedAt: result.updatedAt,
+      proposal: result.proposal,
+      verifiedMerchant: result.proposal.recommendedMerchant,
+      verifiedPriceEuros: result.proposal.recommendedPriceEuros,
+      stockConfirmed: result.proposal.stockConfirmed,
+      badge: result.proposal.badge,
+      agentLogDetail: result.proposal.agentLogDetail,
     });
   } catch {
     return jsonUtf8(

@@ -107,16 +107,42 @@ export async function compareGiftPricesWithCache(
   const { cacheKey, normalizedTitle } = normalizePriceCacheKey(input.giftTitle);
   const cutoffIso = new Date(Date.now() - PRICE_CACHE_TTL_MS).toISOString();
 
-  // 1. Lecture du cache mutualisé < 24h
-  const { data: cached } = await supabaseAdmin
-    .from("product_price_cache")
-    .select("offers_json, best_price_cents, updated_at")
-    .eq("cache_key", cacheKey)
-    .gte("updated_at", cutoffIso)
-    .maybeSingle();
+  // 1. Lecture du cache mutualisé < 24h (double compatibilité normalized_key / cache_key)
+  interface CachedPriceRow {
+    offers_json?: unknown;
+    compared_offers_json?: unknown;
+    best_price_cents?: unknown;
+    updated_at?: unknown;
+  }
 
-  const cachedOffers = normalizeCachedOffers(cached?.offers_json);
-  if (cached && cachedOffers.length > 0) {
+  const cachedRow: CachedPriceRow | null = await (async () => {
+    const { data: dualCached, error: dualCacheErr } = await supabaseAdmin
+      .from("product_price_cache")
+      .select("offers_json, compared_offers_json, best_price_cents, updated_at")
+      .or(`normalized_key.eq.${cacheKey},cache_key.eq.${cacheKey}`)
+      .gte("updated_at", cutoffIso)
+      .maybeSingle();
+
+    if (dualCacheErr) {
+      const { data: legacyCached } = await supabaseAdmin
+        .from("product_price_cache")
+        .select("offers_json, best_price_cents, updated_at")
+        .eq("cache_key", cacheKey)
+        .gte("updated_at", cutoffIso)
+        .maybeSingle();
+      return (legacyCached as CachedPriceRow | null) ?? null;
+    }
+    return (dualCached as CachedPriceRow | null) ?? null;
+  })();
+
+  const rawCachedOffers =
+    Array.isArray(cachedRow?.compared_offers_json) &&
+    cachedRow.compared_offers_json.length > 0
+      ? cachedRow.compared_offers_json
+      : cachedRow?.offers_json;
+
+  const cachedOffers = normalizeCachedOffers(rawCachedOffers);
+  if (cachedRow && cachedOffers.length > 0) {
     const inStockOffers = cachedOffers.filter((o) => o.inStock !== false);
     const bestOffer =
       cachedOffers.find((o) => o.isRecommended) ??
@@ -126,8 +152,8 @@ export async function compareGiftPricesWithCache(
       inStockOffers[0]?.priceEuros ?? cachedOffers[0]?.priceEuros ?? priceEuros;
     const computedBestCents = Math.max(100, Math.round(lowestEuros * 100));
     const bestPriceCents =
-      typeof cached.best_price_cents === "number" && cached.best_price_cents > 0
-        ? Math.min(cached.best_price_cents, computedBestCents)
+      typeof cachedRow.best_price_cents === "number" && cachedRow.best_price_cents > 0
+        ? Math.min(cachedRow.best_price_cents, computedBestCents)
         : computedBestCents;
     const savingsEuros =
       bestPriceCents < safePriceCents
@@ -245,17 +271,39 @@ export async function compareGiftPricesWithCache(
       : 0;
   const nowIso = new Date().toISOString();
 
+  const upsertPriceCache = async () => {
+    const { error: dualErr } = await supabaseAdmin
+      .from("product_price_cache")
+      .upsert(
+        {
+          normalized_key: cacheKey,
+          title: normalizedTitle,
+          compared_offers_json: proposal.offers,
+          cache_key: cacheKey,
+          normalized_title: normalizedTitle,
+          offers_json: proposal.offers,
+          best_price_cents: bestPriceCents,
+          updated_at: nowIso,
+        },
+        { onConflict: "cache_key" }
+      );
+
+    if (dualErr) {
+      await supabaseAdmin.from("product_price_cache").upsert(
+        {
+          cache_key: cacheKey,
+          normalized_title: normalizedTitle,
+          offers_json: proposal.offers,
+          best_price_cents: bestPriceCents,
+          updated_at: nowIso,
+        },
+        { onConflict: "cache_key" }
+      );
+    }
+  };
+
   await Promise.all([
-    supabaseAdmin.from("product_price_cache").upsert(
-      {
-        cache_key: cacheKey,
-        normalized_title: normalizedTitle,
-        offers_json: proposal.offers,
-        best_price_cents: bestPriceCents,
-        updated_at: nowIso,
-      },
-      { onConflict: "cache_key" }
-    ),
+    upsertPriceCache(),
     supabaseAdmin
       .from("gifts")
       .update({
