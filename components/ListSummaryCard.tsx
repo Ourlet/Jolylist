@@ -61,7 +61,7 @@ export function ListSummaryCard({
     const shareUrl =
       typeof window !== "undefined"
         ? `${window.location.origin}/liste/${list.slug}`
-        : `https://cadeaubot.fr/liste/${list.slug}`;
+        : `https://jolylist.com/liste/${list.slug}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);

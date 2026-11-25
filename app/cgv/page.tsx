@@ -4,9 +4,9 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "CGU / CGV — Pass Numériques & Affiliation — CadeauBot",
+  title: "CGU / CGV — Pass Numériques & Affiliation — Jolylist",
   description:
-    "Conditions générales d'utilisation et de vente CadeauBot : offre gratuite Freemium, Pass numériques (Radar Prix IA 4,90 € TTC, Pack Fête 7,90 € TTC, Pack Complet 9,90 € TTC), paiement direct entre proches (0 % frais), transparence affiliation et médiation.",
+    "Conditions générales d'utilisation et de vente Jolylist : offre gratuite Freemium, Pass numériques (Radar Prix IA 4,90 € TTC, Pack Fête 7,90 € TTC, Pack Complet 9,90 € TTC), paiement direct entre proches (0 % frais), transparence affiliation et médiation.",
 };
 
 export default function CgvPage() {
@@ -14,7 +14,7 @@ export default function CgvPage() {
     <LegalPageShell
       eyebrow="Cadre contractuel & Transparence V2"
       title="Conditions Générales d'Utilisation & de Vente"
-      summary="Ce document encadre l'utilisation gratuite et payante de CadeauBot (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente des Pass numériques (4,90 €, 7,90 € et 9,90 € TTC), le paiement direct entre proches sans frais ainsi que nos liens affiliés marchands."
+      summary="Ce document encadre l'utilisation gratuite et payante de Jolylist (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente des Pass numériques (4,90 €, 7,90 € et 9,90 € TTC), le paiement direct entre proches sans frais ainsi que nos liens affiliés marchands."
       currentPath="/cgv"
     >
       <section className="space-y-2">
@@ -33,12 +33,12 @@ export default function CgvPage() {
         </p>
         <p>
           <strong>
-            CadeauBot n&apos;encaisse jamais de fonds pour le compte d&apos;un
+            Jolylist n&apos;encaisse jamais de fonds pour le compte d&apos;un
             tiers, ne gère aucune cagnotte financière interne et n&apos;agit à
             aucun titre comme mandataire d&apos;achat ou prestataire de services
             de paiement.
           </strong>{" "}
-          Les seuls paiements traités sur CadeauBot via{" "}
+          Les seuls paiements traités sur Jolylist via{" "}
           <strong>Stripe</strong> concernent exclusivement les{" "}
           <strong>Pass numériques facultatifs</strong> fournis directement par{" "}
           {LEGAL_ENTITY.brandName} (<strong>Radar Prix IA</strong>,{" "}
@@ -122,7 +122,7 @@ export default function CgvPage() {
           instantanés (Twint, Wero) ou transferts vers une cagnotte externe
           (PayPal, Lydia/Sumeria, Leetchi…) s&apos;effectuent{" "}
           <strong>directement entre l&apos;Invité et le Parent</strong>, sans
-          aucun transit de fonds par CadeauBot ni aucune commission prélevée par
+          aucun transit de fonds par Jolylist ni aucune commission prélevée par
           l&apos;éditeur.
         </p>
       </section>
@@ -138,7 +138,7 @@ export default function CgvPage() {
             <code>/api/out</code>) contiennent un identifiant d&apos;affiliation
             (notamment Amazon Partenaires, Skimlinks ou partenaires directs).{" "}
             <strong>
-              CadeauBot peut percevoir une commission sur les achats éligibles,
+              Jolylist peut percevoir une commission sur les achats éligibles,
               sans aucun surcoût pour l&apos;utilisateur.
             </strong>
           </li>
@@ -152,7 +152,7 @@ export default function CgvPage() {
             prix croissant des offres comparées.
           </li>
           <li>
-            Les prix et disponibilités affichés sur CadeauBot restent
+            Les prix et disponibilités affichés sur Jolylist restent
             indicatifs : seul le prix figurant sur le site du marchand au moment
             du paiement fait foi.
           </li>
@@ -176,7 +176,7 @@ export default function CgvPage() {
           directe (virement IBAN / QR-facture suisse SIX / QR SEPA / Twint /
           Wero) ou d&apos;afficher un lien vers une solution de cagnotte externe
           (PayPal.me, Lydia/Sumeria, Leetchi…). Ces moyens de réception sont
-          configurés sous la seule responsabilité du Parent ; CadeauBot
+          configurés sous la seule responsabilité du Parent ; Jolylist
           n&apos;intervient pas dans ces transferts et n&apos;y prélève aucune
           commission.
         </p>

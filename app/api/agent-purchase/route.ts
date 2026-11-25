@@ -122,7 +122,7 @@ export async function POST(request: Request) {
     }
 
     const listTitle =
-      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+      sanitizePromptText(listRow.title, 120) || "Liste Jolylist";
     const giftTitle = sanitizePromptText(giftRow.title, 140) || "Cadeau";
     const merchant =
       sanitizePromptText(giftRow.merchant, 80) || "Boutique partenaire";

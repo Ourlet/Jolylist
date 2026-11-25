@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lock, Menu, X } from "lucide-react";
+import { JolylistLogo } from "@/components/JolylistLogo";
 import { isRealGuestListPathname } from "@/lib/auth-helpers";
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
@@ -45,9 +46,7 @@ export function Navbar() {
       <header className="sticky top-0 z-30 border-b border-cream-dark bg-cream/95 backdrop-blur-sm">
         <div className="mx-auto grid h-16 max-w-6xl grid-cols-3 items-center gap-2 px-4 sm:h-20 sm:px-8">
           <div />
-          <span className="justify-self-center font-serif text-xl font-bold tracking-tight text-forest sm:text-2xl">
-            CadeauBot
-          </span>
+          <JolylistLogo size="md" className="justify-self-center" />
           <span className="inline-flex items-center gap-1.5 justify-self-end text-xs font-semibold text-forest">
             <Lock className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden sm:inline">
@@ -132,9 +131,9 @@ export function Navbar() {
           <Link
             href="/"
             onClick={() => setMobileOpen(false)}
-            className="justify-self-center font-serif text-xl font-bold tracking-tight text-forest focus:outline-none sm:text-2xl"
+            className="justify-self-center focus:outline-none"
           >
-            CadeauBot
+            <JolylistLogo size="md" />
           </Link>
 
           {/* Colonne Droite : Mon compte / Connexion + CTA */}

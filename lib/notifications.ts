@@ -91,7 +91,7 @@ async function sendEmailViaConfiguredProvider(params: {
   if (resendKey && !resendKey.includes("votre")) {
     const fromEmail =
       process.env.RESEND_FROM_EMAIL?.trim() ||
-      "CadeauBot <notifications@cadeaubot.fr>";
+      "Jolylist <notifications@jolylist.com>";
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -224,7 +224,7 @@ async function dispatchAndAuditEmail(
       recipient_role: params.recipientRole,
       recipient_email: params.recipientEmail,
       subject:
-        sanitizePromptText(params.subject, 240) || "Notification CadeauBot",
+        sanitizePromptText(params.subject, 240) || "Notification Jolylist",
       list_id: params.listId ?? null,
       gift_id: params.giftId ?? null,
       provider: outcome.provider,
@@ -275,8 +275,8 @@ export async function retryNotificationEvent(
 
   const fallbackHtml = wrapEmailLayout(
     row.subject,
-    "Relance notification CadeauBot",
-    `<p>${escapeHtml(row.subject)}</p><p><a href="${escapeHtml(getAppBaseUrl())}/dashboard">Ouvrir CadeauBot →</a></p>`
+    "Relance notification Jolylist",
+    `<p>${escapeHtml(row.subject)}</p><p><a href="${escapeHtml(getAppBaseUrl())}/dashboard">Ouvrir Jolylist →</a></p>`
   );
 
   const outcome = await sendEmailViaConfiguredProvider({
@@ -312,17 +312,17 @@ function wrapEmailLayout(
   return `<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:24px;background-color:#FAF8F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1C241E;">
-  <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #EAE4DC;border-radius:16px;overflow:hidden;">
-    <div style="background:#1F4D36;padding:18px 24px;color:#FFFFFF;">
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#D8EFE2;">${escapeHtml(badge)}</div>
-      <div style="margin-top:4px;font-size:20px;font-weight:700;">CadeauBot • ${escapeHtml(title)}</div>
+<body style="margin:0;padding:24px;background-color:#FAF6F0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#241E1A;">
+  <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #EFE8DC;border-radius:16px;overflow:hidden;">
+    <div style="background:#1F4E3D;padding:18px 24px;color:#FFFFFF;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#E6F0EC;">${escapeHtml(badge)}</div>
+      <div style="margin-top:4px;font-size:20px;font-weight:700;">Jolylist • ${escapeHtml(title)}</div>
     </div>
-    <div style="padding:24px;font-size:14px;line-height:1.6;color:#273129;">
+    <div style="padding:24px;font-size:14px;line-height:1.6;color:#241E1A;">
       ${bodyHtml}
     </div>
-    <div style="padding:14px 24px;background:#FAF8F5;border-top:1px solid #EAE4DC;font-size:11px;color:#6E756F;">
-      CadeauBot — Notification transactionnelle automatique.
+    <div style="padding:14px 24px;background:#FAF6F0;border-top:1px solid #EFE8DC;font-size:11px;color:#665D55;">
+      Jolylist — Notification transactionnelle automatique.
     </div>
   </div>
 </body>
@@ -816,7 +816,7 @@ export async function notifyParentPriceDropAlert(
     ? `
       <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
       <p style="margin:0 0 14px 0;">
-        La veille quotidienne CadeauBot a repéré une baisse de prix sur <strong>« ${escapeHtml(params.giftTitle)} »</strong>
+        La veille quotidienne Jolylist a repéré une baisse de prix sur <strong>« ${escapeHtml(params.giftTitle)} »</strong>
         (liste <em>${escapeHtml(params.listTitle)}</em>).
       </p>
       <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">

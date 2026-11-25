@@ -172,7 +172,7 @@ export async function POST(request: Request) {
     const rsvpId = String(inserted.id);
     const parentId = (listRow.parent_id as string | null) ?? null;
     const listTitle =
-      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+      sanitizePromptText(listRow.title, 120) || "Liste Jolylist";
 
     if (parentId) {
       after(async () => {

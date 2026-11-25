@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
+import { JolylistLogo } from "@/components/JolylistLogo";
 import { sanitizeNextPath, translateAuthError } from "@/lib/auth-helpers";
 import {
   getSupabaseClient,
@@ -189,9 +190,7 @@ export default function LoginPage() {
     <div className="flex flex-1 items-center justify-center px-4 py-14 sm:px-8">
       <div className="flex w-full max-w-md flex-col gap-5 rounded-2xl border border-cream-dark bg-white p-8 shadow-sm sm:p-10">
         <div className="flex flex-col gap-2 text-center">
-          <span className="font-serif text-2xl font-bold text-forest">
-            CadeauBot
-          </span>
+          <JolylistLogo size="md" className="mx-auto" />
           <h1 className="font-serif text-3xl font-bold text-ink">
             {mode === "forgot"
               ? "Mot de passe oublié"

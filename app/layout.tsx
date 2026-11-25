@@ -20,7 +20,7 @@ const playfairDisplay = Playfair_Display({
 });
 
 const DEFAULT_TITLE =
-  "CadeauBot — Listes de cadeaux enfants, comparateur IA & zéro doublon";
+  "Jolylist — Listes de cadeaux enfants, comparateur IA & zéro doublon";
 const DEFAULT_DESCRIPTION =
   "Confiez-nous l'âge et les passions de votre enfant. Notre IA imagine une sélection sur-mesure, vos proches réservent sans doublon et achètent au meilleur prix.";
 
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "fr_FR",
-    siteName: "CadeauBot",
+    siteName: "Jolylist",
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
   },

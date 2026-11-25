@@ -4,9 +4,9 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "Mentions légales — CadeauBot",
+  title: "Mentions légales — Jolylist",
   description:
-    "Informations légales sur l'éditeur suisse (Raison individuelle), l'hébergement Zurich/Francfort, la transparence affiliation et Stripe sur CadeauBot.",
+    "Informations légales sur l'éditeur suisse (Raison individuelle), l'hébergement Zurich/Francfort, la transparence affiliation et Stripe sur Jolylist.",
 };
 
 export default function MentionsLegalesPage() {
@@ -101,12 +101,12 @@ export default function MentionsLegalesPage() {
           3. Services de paiement numériques (Stripe)
         </h2>
         <p>
-          Les paiements liés aux services numériques de CadeauBot (Pass
+          Les paiements liés aux services numériques de Jolylist (Pass
           numériques Radar Prix IA à 4,90 € TTC, Pack Fête à 7,90 € TTC et Pack
           Complet à 9,90 € TTC) sont traités par{" "}
           <strong>Stripe Payments Europe, Ltd.</strong> (1 Grand Canal Street
           Lower, Grand Canal Dock, Dublin, Irlande), établissement de monnaie
-          électronique agréé. CadeauBot ne réalise aucune opération de collecte ni
+          électronique agréé. Jolylist ne réalise aucune opération de collecte ni
           de cantonnement de fonds pour compte de tiers.
         </p>
       </section>
@@ -116,11 +116,11 @@ export default function MentionsLegalesPage() {
           4. Transparence affiliation, propriété intellectuelle &amp; IA
         </h2>
         <p>
-          CadeauBot participe à différents programmes d&apos;affiliation
+          Jolylist participe à différents programmes d&apos;affiliation
           e-commerce (dont Skimlinks et le Programme Partenaires d&apos;Amazon
           EU).{" "}
           <strong>
-            En tant que Partenaire Amazon, CadeauBot réalise un bénéfice sur les
+            En tant que Partenaire Amazon, Jolylist réalise un bénéfice sur les
             achats remplissant les conditions requises.
           </strong>{" "}
           Ces commissions financent le service sans majorer le prix payé par

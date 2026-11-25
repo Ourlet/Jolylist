@@ -12,7 +12,7 @@ export default function GlobalSegmentError({
   retry: () => void;
 }) {
   useEffect(() => {
-    console.error("[CadeauBot Segment Error]", error);
+    console.error("[Jolylist Segment Error]", error);
   }, [error]);
 
   return (
@@ -48,7 +48,7 @@ export default function GlobalSegmentError({
             href="/"
             className="rounded-sm border border-outline-variant bg-cream px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-forest"
           >
-            Accueil CadeauBot
+            Accueil Jolylist
           </Link>
         </div>
       </div>

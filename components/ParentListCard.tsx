@@ -455,7 +455,7 @@ export function ParentListCard({
     const url =
       typeof window !== "undefined"
         ? `${window.location.origin}/liste/${list.slug}`
-        : `https://cadeaubot.fr/liste/${list.slug}`;
+        : `https://jolylist.com/liste/${list.slug}`;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -1114,7 +1114,7 @@ export function ParentListCard({
           <p className="text-xs text-muted">
             Lien invité :{" "}
             <span className="font-medium text-ink">
-              cadeaubot.fr/liste/{list.slug}
+              jolylist.com/liste/{list.slug}
             </span>
           </p>
         </div>
@@ -1338,7 +1338,7 @@ export function ParentListCard({
                       reçu directement chez vous)
                     </span>
                     <p className="text-[11px] text-muted">
-                      Zéro commission CadeauBot : les proches règlent par
+                      Zéro commission Jolylist : les proches règlent par
                       virement/Twint/Wero ou sur votre lien externe.
                     </p>
                   </div>

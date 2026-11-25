@@ -13,7 +13,7 @@ export function getPublicSiteUrl(): string {
 
 const legalName =
   process.env.NEXT_PUBLIC_LEGAL_ENTITY_NAME?.trim() ||
-  "CadeauBot — [Prénom Nom de l'exploitant à compléter]";
+  "Jolylist — [Prénom Nom de l'exploitant à compléter]";
 const legalForm =
   process.env.NEXT_PUBLIC_LEGAL_FORM?.trim() ||
   "Raison individuelle (droit suisse)";
@@ -29,7 +29,7 @@ const directorName =
 const contactEmail =
   process.env.NEXT_PUBLIC_LEGAL_CONTACT_EMAIL?.trim() ||
   process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() ||
-  "contact@cadeaubot.fr";
+  "contact@jolylist.com";
 const mediatorName =
   process.env.NEXT_PUBLIC_LEGAL_MEDIATOR_NAME?.trim() ||
   "[Nom du médiateur français agréé à compléter]";
@@ -38,7 +38,7 @@ const mediatorUrl =
   "[URL du médiateur à compléter]";
 
 export const LEGAL_ENTITY = {
-  brandName: "CadeauBot",
+  brandName: "Jolylist",
   legalName,
   legalForm,
   siret,
@@ -47,7 +47,7 @@ export const LEGAL_ENTITY = {
   contactEmail,
   mediatorName,
   mediatorUrl,
-  lastUpdated: "23 novembre 2026",
+  lastUpdated: "25 novembre 2026",
   hasPlaceholders: [
     legalName,
     legalForm,

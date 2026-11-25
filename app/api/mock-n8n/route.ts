@@ -678,7 +678,7 @@ async function callDirectGeminiApi(
   }));
 
   const prompt = [
-    "Tu es le Personal Shopper IA de CadeauBot (style éditorial français chaleureux, achats durables et adaptés à l'âge).",
+    "Tu es le Personal Shopper IA de Jolylist (style éditorial français chaleureux, achats durables et adaptés à l'âge).",
     `Profil enfant : ${profile.childName || "Léo"}, ${profile.age} ans, genre ${profile.gender}.`,
     `Occasion / Catégorie de liste : ${profile.occasion}.`,
     `Passions choisies : ${profile.passions.join(", ") || "Éveil & Découverte"}.`,

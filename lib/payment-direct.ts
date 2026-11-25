@@ -1,5 +1,5 @@
 /**
- * CadeauBot V2 — Paiement direct au parent (IBAN / QR Code SEPA EPC / Twint / Wero)
+ * Jolylist V2 — Paiement direct au parent (IBAN / QR Code SEPA EPC / Twint / Wero)
  * et tarification centralisée des 3 Pass Premium en paiement unique.
  */
 

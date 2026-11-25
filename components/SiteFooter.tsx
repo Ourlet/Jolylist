@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { JolylistLogo } from "@/components/JolylistLogo";
 import { isRealGuestListPathname } from "@/lib/auth-helpers";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -42,9 +43,7 @@ export function SiteFooter() {
       <footer className="border-t border-cream-dark bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-muted sm:px-8">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-serif text-base font-bold text-forest">
-              CadeauBot
-            </span>
+            <JolylistLogo size="sm" />
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-forest" />
               Liste 100 % gratuite • Zéro doublon
@@ -61,7 +60,7 @@ export function SiteFooter() {
               Mentions légales
             </Link>
             <Link href="/" className="font-medium text-forest hover:underline">
-              Créer une liste CadeauBot →
+              Créer une liste Jolylist →
             </Link>
           </div>
         </div>
@@ -75,9 +74,7 @@ export function SiteFooter() {
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
           <div className="max-w-md space-y-2">
             <div className="flex items-center gap-2.5">
-              <span className="font-serif text-xl font-bold tracking-tight text-forest">
-                CadeauBot
-              </span>
+              <JolylistLogo size="md" />
             </div>
             <p className="text-xs leading-relaxed text-muted">
               Le premier Personal Shopper IA pour créer des listes de cadeaux
@@ -103,7 +100,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
-          <p>© 2026 CadeauBot — Listes de cadeaux intelligentes &amp; comparateur IA.</p>
+          <p>© 2026 Jolylist — Listes de cadeaux intelligentes &amp; comparateur IA.</p>
           <div className="flex flex-wrap gap-5">
             <Link href="/" className="hover:text-ink">
               Accueil

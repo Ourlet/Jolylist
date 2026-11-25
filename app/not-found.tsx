@@ -34,7 +34,7 @@ export default function NotFound() {
 
         <p className="inline-flex items-center gap-1.5 text-xs text-muted">
           <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-          CadeauBot — Listes de cadeaux enfants &amp; comparateur IA
+          Jolylist — Listes de cadeaux enfants &amp; comparateur IA
         </p>
       </div>
     </div>

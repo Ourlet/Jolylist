@@ -112,7 +112,7 @@ export async function requireAdminFromRequest(
     return {
       ok: false,
       status: 403,
-      error: "Accès réservé aux administrateurs CadeauBot.",
+      error: "Accès réservé aux administrateurs Jolylist.",
     };
   }
 

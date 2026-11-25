@@ -197,7 +197,7 @@ export async function fulfillPremiumPassSession(params: {
   );
   const nextTier = resolveUpgradedTier(currentTier, purchasedTier);
   const listTitle =
-    sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+    sanitizePromptText(listRow.title, 120) || "Liste Jolylist";
 
   if (
     existingSale &&

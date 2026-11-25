@@ -136,7 +136,7 @@ export async function POST(request: Request) {
     const passDef = PREMIUM_PASSES[tier];
     const unitAmount = PREMIUM_PASS_PRICES_CENTS[tier];
     const listTitle =
-      sanitizePromptText(listRow.title, 120) || "Liste CadeauBot";
+      sanitizePromptText(listRow.title, 120) || "Liste Jolylist";
     const origin = resolvePublicOrigin(request);
 
     const metadata: Record<string, string> = {
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
             currency: "eur",
             unit_amount: unitAmount,
             product_data: {
-              name: `${passDef.name} — CadeauBot`,
+              name: `${passDef.name} — Jolylist`,
               description: `Liste « ${listTitle} » : ${passDef.description}`.slice(
                 0,
                 220
@@ -169,7 +169,7 @@ export async function POST(request: Request) {
       ],
       metadata,
       payment_intent_data: {
-        description: `CadeauBot ${passDef.name} | ${listTitle}`.slice(0, 300),
+        description: `Jolylist ${passDef.name} | ${listTitle}`.slice(0, 300),
         metadata,
       },
       success_url: `${origin}/dashboard/liste/${encodeURIComponent(

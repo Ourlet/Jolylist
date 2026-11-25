@@ -22,7 +22,7 @@ function buildListShareMetadata(params: {
 }): Metadata {
   const encodedSlug = encodeURIComponent(params.slug);
   const ogImageUrl = `/api/og/liste/${encodedSlug}`;
-  const fullTitle = `${params.title} — Liste CadeauBot`;
+  const fullTitle = `${params.title} — Liste Jolylist`;
 
   return {
     title: fullTitle,
@@ -31,7 +31,7 @@ function buildListShareMetadata(params: {
     openGraph: {
       type: "website",
       locale: "fr_FR",
-      siteName: "CadeauBot",
+      siteName: "Jolylist",
       title: fullTitle,
       description: params.description,
       url: `/liste/${encodedSlug}`,
@@ -63,7 +63,7 @@ export async function generateMetadata({
     return buildListShareMetadata({
       slug: id,
       title: demo.title,
-      description: `Exemple interactif CadeauBot : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Réservez sans compte et comparez les meilleurs prix.`,
+      description: `Exemple interactif Jolylist : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Réservez sans compte et comparez les meilleurs prix.`,
       noIndex: false,
     });
   }
@@ -73,7 +73,7 @@ export async function generateMetadata({
 
   if (!realList) {
     return {
-      title: "Liste introuvable — CadeauBot",
+      title: "Liste introuvable — Jolylist",
       robots: { index: false, follow: false },
     };
   }
@@ -127,7 +127,7 @@ export default function ListeInvitesPage(props: PageProps<"/liste/[id]">) {
     <Suspense
       fallback={
         <div className="mx-auto max-w-5xl px-4 py-12 text-center text-sm text-muted">
-          Chargement de la liste CadeauBot...
+          Chargement de la liste Jolylist...
         </div>
       }
     >

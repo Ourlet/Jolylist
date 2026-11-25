@@ -692,7 +692,7 @@ export default function NouvelleListePage() {
   const publicListUrl = publishedSlug
     ? typeof window !== "undefined"
       ? `${window.location.origin}/liste/${publishedSlug}`
-      : `https://cadeaubot.fr/liste/${publishedSlug}`
+      : `https://jolylist.com/liste/${publishedSlug}`
     : "";
 
   const handleCopyPublishedUrl = async () => {

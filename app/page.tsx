@@ -17,7 +17,7 @@ const HOW_IT_WORKS = [
     code: "02 • Participation 0 % frais & anti-doublon",
     title: "Réservation ou don direct vers votre compte",
     description:
-      "Vos proches réservent en 1 clic sans compte ou participent à plusieurs par virement direct (IBAN + QR SEPA), Twint/Wero ou votre cagnotte externe — sans jamais transiter par CadeauBot.",
+      "Vos proches réservent en 1 clic sans compte ou participent à plusieurs par virement direct (IBAN + QR SEPA), Twint/Wero ou votre cagnotte externe — sans jamais transiter par Jolylist.",
   },
   {
     code: "03 • Comparateur de prix affilié",

@@ -15,6 +15,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { JolylistLogo } from "@/components/JolylistLogo";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import {
   LIST_THEMES,
@@ -102,7 +103,7 @@ export function EventPackStudio({
   );
   const [thankYouBusyId, setThankYouBusyId] = useState<string | null>(null);
   const [copiedThankId, setCopiedThankId] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("https://cadeaubot.fr");
+  const [origin, setOrigin] = useState("https://jolylist.com");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -545,11 +546,12 @@ export function EventPackStudio({
             </div>
 
             <div className="flex items-center justify-between gap-3 rounded-xl bg-white/90 p-3 text-ink">
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1.5">
+                <JolylistLogo size="sm" />
                 <p className="text-[11px] font-bold text-forest-ink">
                   Scannez pour voir la liste &amp; confirmer
                 </p>
-                <p className="mt-0.5 truncate text-[10px] text-muted">
+                <p className="truncate text-[10px] text-muted">
                   {publicListUrl}
                 </p>
               </div>

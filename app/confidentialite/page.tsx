@@ -4,9 +4,9 @@ import { LegalPageShell } from "@/components/LegalPageShell";
 import { LEGAL_ENTITY } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "Politique de confidentialité (RGPD & nLPD) — CadeauBot",
+  title: "Politique de confidentialité (RGPD & nLPD) — Jolylist",
   description:
-    "Protection des données personnelles (RGPD et nLPD suisse), hébergement Supabase Zurich et n8n Francfort, sécurité Stripe et opposition Bloctel sur CadeauBot.",
+    "Protection des données personnelles (RGPD et nLPD suisse), hébergement Supabase Zurich et n8n Francfort, sécurité Stripe et opposition Bloctel sur Jolylist.",
 };
 
 export default function ConfidentialitePage() {
@@ -14,7 +14,7 @@ export default function ConfidentialitePage() {
     <LegalPageShell
       eyebrow="Protection des données (RGPD & nLPD)"
       title="Politique de confidentialité"
-      summary="CadeauBot applique la minimisation des données dès la conception conformément au RGPD européen et à la nouvelle Loi fédérale sur la protection des données (nLPD suisse) : les invités réservent sans compte et vos coordonnées restent protégées."
+      summary="Jolylist applique la minimisation des données dès la conception conformément au RGPD européen et à la nouvelle Loi fédérale sur la protection des données (nLPD suisse) : les invités réservent sans compte et vos coordonnées restent protégées."
       currentPath="/confidentialite"
     >
       <section className="space-y-2">
@@ -58,7 +58,7 @@ export default function ConfidentialitePage() {
           </li>
           <li>
             <strong>Opposition au démarchage téléphonique (Bloctel — Art. L223-2 C. conso) :</strong>{" "}
-            CadeauBot n&apos;utilise jamais votre numéro de téléphone éventuel à
+            Jolylist n&apos;utilise jamais votre numéro de téléphone éventuel à
             des fins de prospection commerciale. Conformément à l&apos;article
             L223-2 du Code de la consommation, tout consommateur résidant en
             France peut s&apos;inscrire gratuitement sur la liste d&apos;opposition
@@ -80,7 +80,7 @@ export default function ConfidentialitePage() {
             cryptographique (<code>SHA-256</code>) est stocké en base. Lors de
             l&apos;achat d&apos;un Pass numérique par le Parent, les données de
             carte sont saisies exclusivement sur <strong>Stripe</strong> ;
-            CadeauBot ne collecte ni ne stocke jamais de numéro de carte
+            Jolylist ne collecte ni ne stocke jamais de numéro de carte
             bancaire.
           </li>
           <li>
@@ -203,11 +203,11 @@ export default function ConfidentialitePage() {
           à la transparence, Suisse).
         </p>
         <p>
-          CadeauBot ne dépose aucun cookie publicitaire ni traceur marketing
+          Jolylist ne dépose aucun cookie publicitaire ni traceur marketing
           tiers sur ses pages : seuls des stockages techniques strictement
           nécessaires à la session Parent, à la mémorisation locale du jeton de
           réservation invité et au paiement Stripe sont utilisés. Lorsque vous
-          quittez CadeauBot pour consulter un site marchand partenaire, les
+          quittez Jolylist pour consulter un site marchand partenaire, les
           éventuels cookies de suivi d&apos;affiliation relèvent de la politique du
           marchand et du réseau partenaire concernés.
         </p>

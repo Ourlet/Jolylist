@@ -23,7 +23,7 @@ export function buildDemoParentList(): SupabaseParentList {
       amountCents: 4500,
       amountEuros: 45,
       paymentMethod: "bank_transfer",
-      paymentReference: "CB-DEMO45",
+      paymentReference: "JL-DEMO45",
       status: "pledged",
       thankYouSentAt: null,
       createdAtLabel: "Hier",

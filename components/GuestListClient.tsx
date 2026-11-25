@@ -288,7 +288,7 @@ export function GuestListClient({
                   ? "partial_pledge"
                   : "full_reservation",
               guestName: parsed.guestName || "Vous",
-              paymentReference: parsed.paymentReference || "CB-RESERVE",
+              paymentReference: parsed.paymentReference || "JL-RESERVE",
               amountEuros:
                 typeof parsed.amountEuros === "number"
                   ? parsed.amountEuros
@@ -323,7 +323,7 @@ export function GuestListClient({
               cancelToken: parsedLegacy.cancelToken,
               participationType: "full_reservation",
               guestName: parsedLegacy.guestName || "Vous",
-              paymentReference: "CB-RESERVE",
+              paymentReference: "JL-RESERVE",
               amountEuros: gift.price,
               paymentMethod: "direct_purchase",
               selectedMerchant: parsedLegacy.selectedMerchant ?? null,
@@ -885,7 +885,7 @@ export function GuestListClient({
       }
 
       // Mode démonstration interactif
-      const demoRef = `CB-DEMO${String(Date.now()).slice(-2)}`;
+      const demoRef = `JL-DEMO${String(Date.now()).slice(-2)}`;
       const amountCents =
         drawerEffectiveTab === "partial"
           ? Math.round(parsedAmount * 100)

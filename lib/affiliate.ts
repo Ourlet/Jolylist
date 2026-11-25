@@ -33,16 +33,18 @@ function isAlreadyAffiliatedUrl(parsed: URL): boolean {
     return true;
   }
 
+  const utm = parsed.searchParams.get("utm_source")?.toLowerCase();
   return (
     parsed.searchParams.has("awc") ||
     parsed.searchParams.has("aff_id") ||
     parsed.searchParams.has("eff_cpt") ||
-    parsed.searchParams.get("utm_source")?.toLowerCase() === "cadeaubot"
+    utm === "cadeaubot" ||
+    utm === "jolylist"
   );
 }
 
 /**
- * Réécrit de façon sécurisée une URL marchande en lien affilié CadeauBot.
+ * Réécrit de façon sécurisée une URL marchande en lien affilié Jolylist.
  * Refuse les URLs non publiques/SSRF ou les raccourcisseurs de liens.
  */
 export function buildAffiliateUrl(

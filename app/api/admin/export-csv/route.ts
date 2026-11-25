@@ -95,7 +95,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="cadeaubot-affiliation-clicks-${dateTag}.csv"`,
+        "Content-Disposition": `attachment; filename="jolylist-affiliation-clicks-${dateTag}.csv"`,
         "Cache-Control": "no-store",
       },
     });
@@ -131,7 +131,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="cadeaubot-participations-${dateTag}.csv"`,
+        "Content-Disposition": `attachment; filename="jolylist-participations-${dateTag}.csv"`,
         "Cache-Control": "no-store",
       },
     });
@@ -188,7 +188,7 @@ export async function GET(request: Request) {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="cadeaubot-digital-sales-${dateTag}.csv"`,
+      "Content-Disposition": `attachment; filename="jolylist-digital-sales-${dateTag}.csv"`,
       "Cache-Control": "no-store",
     },
   });

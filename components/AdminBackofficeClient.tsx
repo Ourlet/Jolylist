@@ -885,10 +885,10 @@ export function AdminBackofficeClient() {
       a.href = url;
       a.download =
         type === "clicks"
-          ? "cadeaubot-affiliation-clicks.csv"
+          ? "jolylist-affiliation-clicks.csv"
           : type === "participations"
-            ? "cadeaubot-participations.csv"
-            : "cadeaubot-digital-sales.csv";
+            ? "jolylist-participations.csv"
+            : "jolylist-digital-sales.csv";
       document.body.appendChild(a);
       a.click();
       a.remove();

@@ -885,7 +885,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
             minute: "2-digit",
           })
           : "Récent",
-        listTitle: (row.title as string) || "Liste CadeauBot",
+        listTitle: (row.title as string) || "Liste Jolylist",
         status:
           l.status === "active" || l.status === "warning" ? l.status : "done",
         title: l.title,
@@ -1203,7 +1203,7 @@ export async function fetchPublicGiftListBySlug(
       })
       : "Bientôt",
     parentName: "les parents",
-    shareUrl: `cadeaubot.fr/liste/${listRow.slug}`,
+    shareUrl: `jolylist.com/liste/${listRow.slug}`,
     targetTotal,
     collectedTotal,
     isPremium: premiumTier !== "free",
