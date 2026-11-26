@@ -168,16 +168,19 @@ const TERRACOTTA_STYLE_THEME: ListThemeDefinition = {
 };
 
 /**
- * Résout le thème visuel d'une liste à partir du `theme_style` Pack Fête V2
- * (`sage` | `terracotta` | `cosmos` | `pastel`), avec fallback sur `theme_preset`.
+ * Résout le thème visuel d'une liste en privilégiant `theme_preset` lorsqu'il est
+ * explicitement personnalisé (notamment le 5e thème `adventure`, mappé côté SQL vers
+ * `sage`), puis `theme_style` Pack Fête V2 (`sage` | `terracotta` | `cosmos` | `pastel`).
  */
 export function resolveThemeStyleAccent(
   themeStyle: unknown,
   fallbackPreset?: unknown
 ): ListThemeDefinition {
+  if (isValidListThemePreset(fallbackPreset) && fallbackPreset !== "classic") {
+    return resolveListTheme(fallbackPreset);
+  }
   const normalized =
     typeof themeStyle === "string" ? themeStyle.trim().toLowerCase() : "";
-  if (normalized === "sage") return LIST_THEMES[0];
   if (normalized === "terracotta") return TERRACOTTA_STYLE_THEME;
   if (normalized === "cosmos") {
     return LIST_THEMES.find((t) => t.id === "starry") ?? LIST_THEMES[1];
@@ -185,6 +188,7 @@ export function resolveThemeStyleAccent(
   if (normalized === "pastel") {
     return LIST_THEMES.find((t) => t.id === "pastel") ?? LIST_THEMES[2];
   }
+  if (normalized === "sage") return LIST_THEMES[0];
   return resolveListTheme(fallbackPreset);
 }
 

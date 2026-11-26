@@ -49,7 +49,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${plusJakarta.variable} ${playfairDisplay.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col overflow-x-hidden bg-cream font-sans text-ink">
+      <body
+        suppressHydrationWarning
+        className="flex min-h-full flex-col overflow-x-hidden bg-cream font-sans text-ink"
+      >
         <Suspense fallback={null}>
           <Navbar />
         </Suspense>

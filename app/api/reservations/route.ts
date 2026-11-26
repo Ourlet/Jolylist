@@ -11,6 +11,8 @@ import {
 import { getSupabaseAdminClient } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 30;
+
 const POST_RATE_LIMIT = 15;
 const PATCH_RATE_LIMIT = 20;
 const RATE_WINDOW_MS = 5 * 60_000;

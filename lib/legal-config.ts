@@ -8,6 +8,12 @@ export function getPublicSiteUrl(): string {
   if (configured && configured.startsWith("http")) {
     return configured.replace(/\/+$/, "");
   }
+  const vercelHost =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim();
+  if (vercelHost) {
+    return `https://${vercelHost.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+  }
   return "http://localhost:3000";
 }
 

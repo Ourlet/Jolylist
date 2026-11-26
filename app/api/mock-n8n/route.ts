@@ -20,6 +20,8 @@ import {
 } from "@/lib/security";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 60;
+
 interface CurationRequestBody extends Partial<ChildProfile> {
   excludeTitles?: string[];
   listId?: string;

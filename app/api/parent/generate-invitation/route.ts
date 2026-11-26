@@ -9,6 +9,8 @@ import {
 import { resolvePublicOrigin } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 30;
+
 const INVITE_RATE_LIMIT = 10;
 const INVITE_WINDOW_MS = 5 * 60_000;
 

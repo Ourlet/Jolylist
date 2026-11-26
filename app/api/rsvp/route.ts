@@ -11,6 +11,8 @@ import {
 import { getSupabaseAdminClient } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 30;
+
 const RSVP_POST_LIMIT = 20;
 const RSVP_WINDOW_MS = 5 * 60_000;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;

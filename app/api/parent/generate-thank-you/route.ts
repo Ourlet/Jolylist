@@ -10,6 +10,8 @@ import {
 import { resolvePublicOrigin } from "@/lib/stripe";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 30;
+
 const THANK_YOU_LIMIT = 15;
 const THANK_YOU_WINDOW_MS = 5 * 60_000;
 

@@ -10,6 +10,8 @@ import {
 } from "@/lib/security";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
 
+export const maxDuration = 60;
+
 interface AgentPurchaseBody {
   listId?: string;
   giftId?: string;
