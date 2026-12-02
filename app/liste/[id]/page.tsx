@@ -27,7 +27,15 @@ function buildListShareMetadata(params: {
   return {
     title: fullTitle,
     description: params.description,
-    ...(params.noIndex ? { robots: { index: false, follow: false } } : {}),
+    ...(params.noIndex
+      ? {
+          robots: {
+            index: false,
+            follow: false,
+            googleBot: { index: false, follow: false },
+          },
+        }
+      : {}),
     openGraph: {
       type: "website",
       locale: "fr_FR",
@@ -64,7 +72,7 @@ export async function generateMetadata({
       slug: id,
       title: demo.title,
       description: `Exemple interactif Jolylist : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Réservez sans compte et comparez les meilleurs prix.`,
-      noIndex: false,
+      noIndex: id.toLowerCase() !== "demo",
     });
   }
 
@@ -74,7 +82,11 @@ export async function generateMetadata({
   if (!realList) {
     return {
       title: "Liste introuvable — Jolylist",
-      robots: { index: false, follow: false },
+      robots: {
+        index: false,
+        follow: false,
+        googleBot: { index: false, follow: false },
+      },
     };
   }
 

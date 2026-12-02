@@ -1,23 +1,23 @@
 import type { MetadataRoute } from "next";
-import { getPublicSiteUrl } from "@/lib/legal-config";
+import { LEGAL_CONFIG } from "@/lib/legal-config";
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = getPublicSiteUrl();
   return {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: ["/", "/liste/demo"],
         disallow: [
-          "/mentions-legales",
-          "/cgv",
-          "/confidentialite",
-          "/dashboard",
-          "/admin",
+          "/dashboard/",
+          "/admin/",
           "/api/",
+          "/login",
+          "/auth/",
+          "/liste/",
         ],
       },
     ],
-    host: siteUrl,
+    sitemap: `${LEGAL_CONFIG.appUrl}/sitemap.xml`,
+    host: LEGAL_CONFIG.appUrl,
   };
 }

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import { Navbar } from "@/components/Navbar";
 import { SiteFooter } from "@/components/SiteFooter";
-import { getPublicSiteUrl } from "@/lib/legal-config";
+import { LEGAL_CONFIG } from "@/lib/legal-config";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -25,7 +25,7 @@ const DEFAULT_DESCRIPTION =
   "Confiez-nous l'âge et les passions de votre enfant. Notre IA imagine une sélection sur-mesure, vos proches réservent sans doublon et achètent au meilleur prix.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(getPublicSiteUrl()),
+  metadataBase: new URL(LEGAL_CONFIG.appUrl),
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
   openGraph: {

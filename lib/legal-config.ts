@@ -19,7 +19,10 @@ export function getPublicSiteUrl(): string {
 
 export const LEGAL_CONFIG = {
   brandName: "Jolylist",
-  appUrl: process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://jolylist.com",
+  appUrl: (process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://jolylist.com").replace(
+    /\/+$/,
+    ""
+  ),
   entityName: process.env.NEXT_PUBLIC_LEGAL_ENTITY_NAME?.trim() || "",
   legalForm:
     process.env.NEXT_PUBLIC_LEGAL_FORM?.trim() ||

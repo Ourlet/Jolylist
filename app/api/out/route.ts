@@ -18,6 +18,21 @@ interface StoredOffer {
   url?: unknown;
 }
 
+function outJsonError(
+  error: string,
+  status: number,
+  extraHeaders?: Record<string, string>
+): Response {
+  const res = jsonUtf8({ ok: false, error }, status);
+  res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      res.headers.set(key, value);
+    }
+  }
+  return res;
+}
+
 /**
  * Redirecteur affilié sécurisé (anti-Open-Redirect).
  * L'URL cible est résolue exclusivement depuis Supabase par `giftId` et `offerIndex`.
@@ -29,13 +44,9 @@ export async function GET(request: Request) {
     OUT_WINDOW_MS
   );
   if (!rate.allowed) {
-    return Response.json(
-      { ok: false, error: "Trop de requêtes. Veuillez patienter." },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rate.retryAfterSeconds) },
-      }
-    );
+    return outJsonError("Trop de requêtes. Veuillez patienter.", 429, {
+      "Retry-After": String(rate.retryAfterSeconds),
+    });
   }
 
   const { searchParams } = new URL(request.url);
@@ -45,7 +56,7 @@ export async function GET(request: Request) {
   const actorRole: "guest" | "parent" = rawRole === "parent" ? "parent" : "guest";
 
   if (!isUuid(giftId)) {
-    return jsonUtf8({ ok: false, error: "Identifiant de cadeau invalide." }, 400);
+    return outJsonError("Identifiant de cadeau invalide.", 400);
   }
 
   let offerIndex: number | null = null;
@@ -56,17 +67,14 @@ export async function GET(request: Request) {
       parsedIdx < 0 ||
       String(parsedIdx) !== rawOfferIndex.trim()
     ) {
-      return jsonUtf8({ ok: false, error: "Index d'offre invalide." }, 400);
+      return outJsonError("Index d'offre invalide.", 400);
     }
     offerIndex = parsedIdx;
   }
 
   const supabaseAdmin = getSupabaseAdminClient();
   if (!supabaseAdmin) {
-    return jsonUtf8(
-      { ok: false, error: "Service temporairement indisponible." },
-      503
-    );
+    return outJsonError("Service temporairement indisponible.", 503);
   }
 
   const { data: giftRow, error: giftErr } = await supabaseAdmin
@@ -76,7 +84,7 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (giftErr || !giftRow) {
-    return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
+    return outJsonError("Cadeau introuvable.", 404);
   }
 
   const { data: listRow, error: listErr } = await supabaseAdmin
@@ -86,10 +94,7 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (listErr || !listRow || listRow.status !== "active") {
-    return jsonUtf8(
-      { ok: false, error: "Cette liste n'est plus active." },
-      404
-    );
+    return outJsonError("Cette liste n'est plus active.", 404);
   }
 
   let resolvedUrl: string | null = null;
@@ -122,18 +127,12 @@ export async function GET(request: Request) {
   }
 
   if (!resolvedUrl) {
-    return jsonUtf8(
-      { ok: false, error: "Lien marchand indisponible." },
-      404
-    );
+    return outJsonError("Lien marchand indisponible.", 404);
   }
 
   const affiliate = buildAffiliateUrl(resolvedUrl, resolvedMerchant);
   if (!affiliate) {
-    return jsonUtf8(
-      { ok: false, error: "Lien marchand indisponible." },
-      404
-    );
+    return outJsonError("Lien marchand indisponible.", 404);
   }
 
   after(async () => {
