@@ -1,234 +1,299 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LegalPageShell } from "@/components/LegalPageShell";
-import { LEGAL_ENTITY } from "@/lib/legal-config";
+import { LEGAL_CONFIG, isMediatorConfigured } from "@/lib/legal-config";
 
 export const metadata: Metadata = {
-  title: "CGU / CGV — Pass Numériques & Affiliation — Jolylist",
+  title: "Conditions Générales d'Utilisation et de Vente (CGU / CGV) — Jolylist",
   description:
-    "Conditions générales d'utilisation et de vente Jolylist : offre gratuite Freemium, Pass numériques (Radar Prix IA 4,90 € TTC, Pack Fête 7,90 € TTC, Pack Complet 9,90 € TTC), paiement direct entre proches (0 % frais), transparence affiliation et médiation.",
+    "Conditions générales d'utilisation de Jolylist et conditions générales de vente des Pass numériques (Radar Prix IA, Pack Fête, Pack Complet).",
+  robots: {
+    index: false,
+    follow: false,
+    googleBot: {
+      index: false,
+      follow: false,
+    },
+  },
 };
 
 export default function CgvPage() {
+  const mediatorReady = isMediatorConfigured();
+
   return (
-    <LegalPageShell
-      eyebrow="Cadre contractuel & Transparence V2"
-      title="Conditions Générales d'Utilisation & de Vente"
-      summary="Ce document encadre l'utilisation gratuite et payante de Jolylist (édité en Raison individuelle de droit suisse à destination des utilisateurs en France et Suisse romande), la vente des Pass numériques (4,90 €, 7,90 € et 9,90 € TTC), le paiement direct entre proches sans frais ainsi que nos liens affiliés marchands."
-      currentPath="/cgv"
-    >
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          1. Objet et rôle d&apos;éditeur SaaS / comparateur (zéro fonds tiers)
-        </h2>
-        <p>
-          <strong>{LEGAL_ENTITY.brandName}</strong> (édité par{" "}
-          {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.legalForm}, établi en Suisse à{" "}
-          {LEGAL_ENTITY.registeredAddress}) est un service logiciel en ligne
-          permettant aux Parents de composer des listes de cadeaux assistées par
-          intelligence artificielle, aux Invités de{" "}
-          <strong>réserver un cadeau sans doublon</strong> puis d&apos;acheter
-          directement auprès des sites marchands tiers via un comparateur de prix,
-          ou de participer directement auprès des Parents sans frais.
-        </p>
-        <p>
-          <strong>
-            Jolylist n&apos;encaisse jamais de fonds pour le compte d&apos;un
-            tiers, ne gère aucune cagnotte financière interne et n&apos;agit à
-            aucun titre comme mandataire d&apos;achat ou prestataire de services
-            de paiement.
-          </strong>{" "}
-          Les seuls paiements traités sur Jolylist via{" "}
-          <strong>Stripe</strong> concernent exclusivement les{" "}
-          <strong>Pass numériques facultatifs</strong> fournis directement par{" "}
-          {LEGAL_ENTITY.brandName} (<strong>Radar Prix IA</strong>,{" "}
-          <strong>Pack Fête</strong> et <strong>Pack Complet</strong>).
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          2. Offre Gratuite (Freemium) &amp; Pass Numériques (4,90 € / 7,90 € / 9,90 € TTC)
-        </h2>
-        <ul className="list-disc space-y-1.5 pl-5">
-          <li>
-            <strong>Offre Gratuite (0 €) :</strong> la création de compte Parent,
-            la création et le partage de listes, la réservation anti-doublon par
-            les proches, la participation partielle directe entre proches (0 % de
-            frais via IBAN / QR-facture suisse SIX / QR SEPA / Twint / Wero ou
-            cagnotte externe), l&apos;ajout d&apos;articles manuellement ou par
-            URL, les générations de suggestions IA découverte et un aperçu du
-            comparateur de prix sont accessibles gratuitement.
-          </li>
-          <li>
-            <strong>Radar Prix IA (4,90 € TTC par liste) :</strong> paiement
-            numérique unique débloquant immédiatement pour la liste concernée les
-            générations IA étendues, l&apos;accès complet au comparateur
-            multi-marchands pour tous les cadeaux disponibles et la veille
-            quotidienne des baisses de prix.
-          </li>
-          <li>
-            <strong>Pack Fête (7,90 € TTC par liste) :</strong> paiement
-            numérique unique débloquant immédiatement pour la liste concernée les
-            5 thèmes visuels, le mot d&apos;accueil, la bannière de couverture,
-            les invitations IA avec QR code imprimable, le suivi RSVP &amp;
-            allergies et les remerciements IA.
-          </li>
-          <li>
-            <strong>Pack Complet (9,90 € TTC par liste) :</strong> paiement
-            numérique unique, sans abonnement ni renouvellement automatique,
-            réunissant l&apos;ensemble des avantages du Pack Fête et du Radar
-            Prix IA pour une même liste.
-          </li>
-          <li>
-            Le paiement d&apos;un Pass s&apos;effectue par carte bancaire, Apple
-            Pay ou Google Pay via <strong>Stripe Checkout</strong>. La facture ou
-            le justificatif Stripe fait foi.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          3. Exécution immédiate &amp; droit de rétractation (Art. L221-28)
-        </h2>
-        <p>
-          Les Pass numériques (4,90 €, 7,90 € ou 9,90 € TTC) constituent la
-          fourniture d&apos;un contenu ou service numérique non fourni sur support
-          matériel, activé immédiatement sur la liste dès confirmation du paiement
-          Stripe.
-        </p>
-        <p>
-          Conformément à l&apos;article{" "}
-          <strong>L221-28 13° du Code de la consommation</strong>, avant de
-          régler un Pass (4,90 €, 7,90 € ou 9,90 € TTC), le Parent donne son{" "}
-          <strong>
-            accord préalable exprès pour l&apos;exécution immédiate du service
-          </strong>{" "}
-          et reconnaît renoncer expressément à son droit de rétractation de 14
-          jours une fois le Pass activé sur sa liste.
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          4. Participation partielle directe entre proches (0 % de frais)
-        </h2>
-        <p>
-          Les Invités peuvent réserver un cadeau, consulter les liens marchands
-          et participer à un cadeau gratuitement et sans création de compte.
-          Lorsque le Parent active la participation directe, les virements
-          bancaires (IBAN, QR-facture suisse SIX, QR SEPA EPC), paiements
-          instantanés (Twint, Wero) ou transferts vers une cagnotte externe
-          (PayPal, Lydia/Sumeria, Leetchi…) s&apos;effectuent{" "}
-          <strong>directement entre l&apos;Invité et le Parent</strong>, sans
-          aucun transit de fonds par Jolylist ni aucune commission prélevée par
-          l&apos;éditeur.
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          5. Liens affiliés &amp; classement du comparateur de prix (Art. L111-7)
-        </h2>
-        <ul className="list-disc space-y-1.5 pl-5">
-          <li>
-            <strong>Transparence affiliation :</strong> certains liens sortants
-            vers les marchands (via notre route de redirection{" "}
-            <code>/api/out</code>) contiennent un identifiant d&apos;affiliation
-            (notamment Amazon Partenaires, Skimlinks ou partenaires directs).{" "}
-            <strong>
-              Jolylist peut percevoir une commission sur les achats éligibles,
-              sans aucun surcoût pour l&apos;utilisateur.
-            </strong>
-          </li>
-          <li>
-            <strong>Critères de classement :</strong> les offres affichées dans
-            le comparateur sont classées prioritairement par prix TTC indicatif
-            croissant parmi les résultats disponibles en stock relevés au moment
-            de l&apos;analyse (et mis en cache jusqu&apos;à 24 heures). Les
-            marchands non suivis ne figurent pas au comparateur ; la relation
-            commerciale d&apos;affiliation n&apos;altère pas l&apos;ordre par
-            prix croissant des offres comparées.
-          </li>
-          <li>
-            Les prix et disponibilités affichés sur Jolylist restent
-            indicatifs : seul le prix figurant sur le site du marchand au moment
-            du paiement fait foi.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          6. Achats chez les marchands tiers &amp; lien de cagnotte externe
-        </h2>
-        <p>
-          Lorsque l&apos;Invité clique sur une offre et finalise son achat sur
-          un site tiers (Fnac, Decathlon, Oxybul, Amazon, Cultura, etc.), le
-          contrat de vente est conclu exclusivement entre l&apos;Invité et ce
-          marchand tiers. La livraison, la facturation, les retours et les
-          garanties légales ou commerciales relèvent uniquement du marchand
-          vendeur.
-        </p>
-        <p>
-          Un Parent peut choisir d&apos;activer la participation partielle
-          directe (virement IBAN / QR-facture suisse SIX / QR SEPA / Twint /
-          Wero) ou d&apos;afficher un lien vers une solution de cagnotte externe
-          (PayPal.me, Lydia/Sumeria, Leetchi…). Ces moyens de réception sont
-          configurés sous la seule responsabilité du Parent ; Jolylist
-          n&apos;intervient pas dans ces transferts et n&apos;y prélève aucune
-          commission.
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-serif text-xl font-bold text-ink">
-          7. Transparence IA (EU AI Act), médiation &amp; droit applicable
-        </h2>
-        <p>
-          Les suggestions d&apos;idées et comparatifs tarifaires sont assistés
-          par des systèmes d&apos;intelligence artificielle (Google Gemini via
-          n8n) dont l&apos;utilisation reste facultative et soumise au contrôle du
-          Parent lors de la sélection des cadeaux.
-        </p>
-        <p>
-          <strong>Médiation de la consommation (France — Art. L612-1 C. conso) :</strong>{" "}
-          en cas de litige non résolu après réclamation préalable écrite auprès de{" "}
-          <a
-            href={`mailto:${LEGAL_ENTITY.contactEmail}`}
-            className="font-semibold text-forest underline"
-          >
-            {LEGAL_ENTITY.contactEmail}
-          </a>
-          , le consommateur résidant en France peut recourir gratuitement au
-          médiateur de la consommation :{" "}
-          <strong>{LEGAL_ENTITY.mediatorName}</strong> ({LEGAL_ENTITY.mediatorUrl}
-          ), ou saisir la plateforme européenne de règlement en ligne des
-          litiges.
-        </p>
-        <p>
-          Les présentes conditions sont régies par le droit suisse pour
-          l&apos;éditeur, sous réserve des dispositions impératives plus
-          protectrices applicables au pays de résidence du consommateur (notamment
-          le droit français de la consommation pour les résidents en France).
-          Consultez également notre{" "}
+    <div className="min-h-screen bg-[#FAF6F0] px-4 py-12 text-[#241E1A] sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-8">
           <Link
-            href="/confidentialite"
-            className="font-semibold text-forest underline"
+            href="/"
+            className="text-sm font-medium text-[#1F4E3D] underline-offset-4 hover:underline"
           >
-            Politique de confidentialité
-          </Link>{" "}
-          et nos{" "}
-          <Link
-            href="/mentions-legales"
-            className="font-semibold text-forest underline"
-          >
-            Mentions légales
+            ← Retour à l&apos;accueil
           </Link>
-          .
-        </p>
-      </section>
-    </LegalPageShell>
+          <p className="mt-6 text-xs font-semibold uppercase tracking-wider text-[#A34326]">
+            Cadre contractuel
+          </p>
+          <h1 className="mt-2 font-serif text-3xl font-bold tracking-tight text-[#1F4E3D] sm:text-4xl">
+            Conditions Générales d&apos;Utilisation et de Vente
+          </h1>
+          <p className="mt-2 text-sm text-[#665D55]">
+            En vigueur au {LEGAL_CONFIG.lastUpdated}
+          </p>
+        </div>
+
+        <div className="space-y-8 rounded-3xl border border-[#DFD5C5] bg-white p-6 shadow-sm sm:p-10">
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 1 — Objet et parties
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Les présentes Conditions Générales d&apos;Utilisation et de Vente
+              («&nbsp;CGU/CGV&nbsp;») régissent l&apos;accès et l&apos;usage de
+              la plateforme <strong>{LEGAL_CONFIG.brandName}</strong>, éditée
+              par{" "}
+              <strong>
+                {LEGAL_CONFIG.entityName || LEGAL_CONFIG.brandName}
+              </strong>{" "}
+              ({LEGAL_CONFIG.legalForm}), ainsi que la vente de Pass numériques
+              optionnels aux utilisateurs créateurs de listes («&nbsp;Parents&nbsp;»).
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              L&apos;utilisation du site par un Parent ou un proche invité
+              («&nbsp;Invité&nbsp;») vaut acceptation pleine et entière des
+              présentes conditions.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 2 — Description du service gratuit
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Jolylist propose gratuitement aux particuliers :
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[#241E1A]">
+              <li>
+                La création et le partage de listes de cadeaux privées via un
+                lien dédié ;
+              </li>
+              <li>
+                Une première session de suggestions d&apos;idées assistée par
+                intelligence artificielle par liste, ainsi que l&apos;ajout
+                illimité de produits par lien URL ;
+              </li>
+              <li>
+                La réservation gratuite et sans création de compte par les
+                Invités afin d&apos;éviter les doublons ;
+              </li>
+              <li>
+                L&apos;activation facultative par le Parent d&apos;un suivi de
+                participations financières partielles effectuées directement
+                hors plateforme.
+              </li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 3 — Achats marchands et participations directes hors
+              plateforme
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              <strong>3.1. Achats chez les marchands tiers :</strong> Jolylist
+              redirige les utilisateurs vers des sites e-commerce tiers. Le
+              contrat de vente du cadeau est conclu exclusivement entre
+              l&apos;acheteur et le marchand choisi. Jolylist n&apos;est en
+              aucun cas responsable des prix finaux, de la disponibilité des
+              stocks, de la livraison, des retours ou des garanties légales des
+              produits achetés chez des tiers.
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              <strong>
+                3.2. Participations partielles directes entre particuliers :
+              </strong>{" "}
+              lorsque le Parent active cette option, Jolylist se limite à
+              enregistrer la promesse de participation de l&apos;Invité (mise à
+              jour indicative de la jauge) et à lui communiquer les coordonnées
+              choisies par le Parent (IBAN / QR code SEPA, contact Twint ou
+              Wero, ou lien vers une cagnotte externe telle que PayPal, Lydia ou
+              Leetchi).
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              <strong>
+                Aucun fonds ne transite par Jolylist et aucune commission
+                n&apos;est prélevée sur ces transferts.
+              </strong>{" "}
+              Le Parent est seul responsable de l&apos;exactitude de ses
+              coordonnées bancaires ou de son lien externe, de la vérification
+              de la réception effective des fonds sur son compte et de
+              l&apos;utilisation des sommes reçues. Jolylist ne garantit pas
+              l&apos;exécution effective d&apos;une promesse de virement par un
+              Invité.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 4 — Pass numériques optionnels et tarifs (CGV)
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Pour une liste donnée, le Parent peut acheter un Pass numérique en{" "}
+              <strong>paiement unique sans abonnement</strong> :
+            </p>
+            <div className="overflow-x-auto rounded-2xl border border-[#DFD5C5]">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#FAF6F0] text-xs uppercase tracking-wider text-[#665D55]">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Formule</th>
+                    <th className="px-4 py-3 font-semibold">Tarif TTC</th>
+                    <th className="px-4 py-3 font-semibold">
+                      Fonctionnalités débloquées pour la liste
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE8DC]">
+                  <tr>
+                    <td className="px-4 py-3 font-semibold text-[#1F4E3D]">
+                      Radar Prix IA
+                    </td>
+                    <td className="px-4 py-3 font-semibold">4,90&nbsp;€</td>
+                    <td className="px-4 py-3 text-[#665D55]">
+                      Générations d&apos;idées IA illimitées, comparateur
+                      multi-marchands complet et veille quotidienne des prix /
+                      stocks.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-3 font-semibold text-[#1F4E3D]">
+                      Pack Fête
+                    </td>
+                    <td className="px-4 py-3 font-semibold">7,90&nbsp;€</td>
+                    <td className="px-4 py-3 text-[#665D55]">
+                      5 thèmes visuels et bannière, invitations IA avec QR code
+                      imprimable PDF, suivi RSVP &amp; allergies, remerciements
+                      IA personnalisés.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-3 font-semibold text-[#1F4E3D]">
+                      Pack Complet
+                    </td>
+                    <td className="px-4 py-3 font-semibold">9,90&nbsp;€</td>
+                    <td className="px-4 py-3 text-[#665D55]">
+                      L&apos;ensemble des fonctionnalités Radar Prix IA et Pack
+                      Fête réunies pour une liste.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-[#665D55]">
+              Les prix sont exprimés en euros (EUR), nets de taxes (éditeur
+              suisse non assujetti à la TVA). Le paiement est sécurisé et traité
+              par <strong>Stripe</strong>. L&apos;activation du Pass est
+              immédiate après confirmation du paiement et reste valable pendant
+              toute la durée de vie de la liste concernée.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 5 — Droit de rétractation (contenus numériques)
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Conformément à l&apos;article L221-28, 13° du Code de la
+              consommation français (et aux dispositions européennes
+              équivalentes), le droit de rétractation de 14 jours ne peut être
+              exercé pour la fourniture d&apos;un contenu ou service numérique
+              pleinement exécuté immédiatement après le paiement, lorsque le
+              Parent a donné son accord préalable exprès et reconnu perdre son
+              droit de rétractation en cochant la case dédiée avant la
+              validation de sa commande Stripe.
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              En cas de dysfonctionnement technique avéré empêchant l&apos;accès
+              aux options payées, le Parent peut contacter{" "}
+              <a
+                href={`mailto:${LEGAL_CONFIG.contactEmail}`}
+                className="font-medium text-[#1F4E3D] underline"
+              >
+                {LEGAL_CONFIG.contactEmail}
+              </a>{" "}
+              afin d&apos;obtenir une résolution rapide ou un remboursement
+              commercial.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 6 — Obligations des utilisateurs &amp; Responsabilité
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Le Parent s&apos;engage à ne publier que des contenus licites et
+              conformes à un usage familial. Jolylist est tenu à une obligation
+              de moyens quant à la disponibilité de la plateforme et à
+              l&apos;actualisation des prix comparés par IA, qui dépendent des
+              informations publiées par les sites marchands tiers.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-serif text-xl font-bold text-[#1F4E3D]">
+              Article 7 — Réclamations, Médiation &amp; Droit applicable
+            </h2>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Pour toute question ou réclamation, écrivez en priorité à{" "}
+              <a
+                href={`mailto:${LEGAL_CONFIG.contactEmail}`}
+                className="font-medium text-[#1F4E3D] underline"
+              >
+                {LEGAL_CONFIG.contactEmail}
+              </a>
+              .
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              <strong>
+                Médiation de la consommation (clients résidant en France) :
+              </strong>{" "}
+              conformément aux articles L612-1 et suivants du Code de la
+              consommation, en cas de litige non résolu par notre service
+              client, vous disposez du droit de recourir gratuitement à un
+              médiateur de la consommation :{" "}
+              {mediatorReady ? (
+                <>
+                  <strong>{LEGAL_CONFIG.mediatorName}</strong>
+                  {LEGAL_CONFIG.mediatorAddress
+                    ? ` (${LEGAL_CONFIG.mediatorAddress})`
+                    : ""}{" "}
+                  —{" "}
+                  <a
+                    href={LEGAL_CONFIG.mediatorUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#1F4E3D] underline"
+                  >
+                    {LEGAL_CONFIG.mediatorUrl}
+                  </a>
+                  .
+                </>
+              ) : (
+                <span className="text-[#665D55]">
+                  coordonnées du médiateur en cours d&apos;enregistrement (à
+                  renseigner via <code>NEXT_PUBLIC_LEGAL_MEDIATOR_NAME</code> et{" "}
+                  <code>NEXT_PUBLIC_LEGAL_MEDIATOR_URL</code> avant
+                  l&apos;ouverture des Pass payants en France).
+                </span>
+              )}
+            </p>
+            <p className="text-sm leading-relaxed text-[#241E1A]">
+              Les présentes CGU/CGV sont régies par le{" "}
+              <strong>droit suisse</strong>. Pour les consommateurs résidant
+              dans l&apos;Union européenne (notamment en France), cette clause
+              ne prive pas le consommateur de la protection que lui assurent les
+              dispositions impératives de la loi de son pays de résidence.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
