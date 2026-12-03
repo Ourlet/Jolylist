@@ -336,7 +336,7 @@ export function EventPackStudio({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-dark pb-3">
         <div>
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-forest-ink">
-            <CalendarHeart className="h-4 w-4 text-terracotta" />
+            <CalendarHeart className="h-4 w-4 shrink-0 text-terracotta" />
             Pack Fête Clé-en-Main
           </span>
           <p className="mt-0.5 text-[11px] text-muted">
@@ -570,7 +570,7 @@ export function EventPackStudio({
       <div className="rounded-xl border border-cream-dark bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
-            <Users className="h-3.5 w-3.5 text-forest" />
+            <Users className="h-4 w-4 shrink-0 text-forest" />
             Suivi RSVP &amp; Allergies
           </span>
           {rsvpSummary && (
@@ -662,7 +662,7 @@ export function EventPackStudio({
       <div className="rounded-xl border border-cream-dark bg-white p-4">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
-            <Heart className="h-3.5 w-3.5 text-terracotta" />
+            <Heart className="h-4 w-4 shrink-0 text-terracotta" />
             Remerciements personnalisés IA ({activeParticipations.length})
           </span>
         </div>

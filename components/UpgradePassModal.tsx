@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Crown, Lock, Sparkles, X } from "lucide-react";
 import {
@@ -87,6 +87,15 @@ export function UpgradePassModal({
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -178,18 +187,22 @@ export function UpgradePassModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="upgrade-pass-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-xs"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 p-0 backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="w-full max-w-2xl animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl sm:p-7">
-        <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-4">
-          <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-terracotta-ink">
-              <Sparkles className="h-3 w-3" />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[92dvh] w-full max-w-2xl animate-fade-up flex-col overflow-hidden rounded-t-2xl border border-cream-dark bg-white shadow-2xl sm:max-h-[90dvh] sm:rounded-2xl"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-cream-dark px-5 py-4 sm:px-7 sm:py-5">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-terracotta-ink">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
               Paiement unique • Sans abonnement
             </span>
             <h2
               id="upgrade-pass-modal-title"
-              className="mt-2 font-serif text-2xl font-bold text-ink"
+              className="mt-2 font-serif text-xl font-bold text-ink sm:text-2xl"
             >
               Options Premium pour votre fête
             </h2>
@@ -202,122 +215,124 @@ export function UpgradePassModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="rounded-lg border border-cream-dark p-1.5 text-muted hover:text-ink"
+            className="shrink-0 rounded-lg border border-cream-dark p-1.5 text-muted hover:text-ink"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
-        {reasonMessage && (
-          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-xs font-medium text-amber-950">
-            {reasonMessage}
-          </div>
-        )}
-
-        {/* Comparatif des Pass */}
-        <div
-          className={cn(
-            "mt-5 grid gap-3",
-            visibleCards.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
+          {reasonMessage && (
+            <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-xs font-medium text-amber-950">
+              {reasonMessage}
+            </div>
           )}
-        >
-          {visibleCards.map((card) => {
-            const def = PREMIUM_PASSES[card.tier];
-            const disabled = isTierAlreadyIncluded(card.tier);
-            const active = activeSelection === card.tier && !disabled;
-            return (
-              <button
-                key={card.tier}
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  setPickedForSession({ key: sessionKey, tier: card.tier })
-                }
-                className={cn(
-                  "relative flex flex-col justify-between rounded-xl border p-4 text-left transition",
-                  disabled
-                    ? "cursor-not-allowed border-cream-dark bg-cream/40 opacity-60"
-                    : active
-                      ? "border-2 border-forest bg-forest-soft/35 shadow-sm"
-                      : "border-cream-dark bg-white hover:border-forest/50"
-                )}
-              >
-                {card.badge && (
-                  <span className="mb-2 inline-flex w-fit items-center gap-1 rounded-full bg-terracotta px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                    <Crown className="h-2.5 w-2.5" />
-                    {card.badge}
-                  </span>
-                )}
-                <div>
-                  <p className="font-serif text-base font-bold text-ink">
-                    {def.name}
-                  </p>
-                  <p className="mt-1 font-serif text-2xl font-bold tabular-nums text-forest">
-                    {formatEuro(def.priceEuros)}
-                    <span className="ml-1 font-sans text-[11px] font-normal text-muted">
-                      TTC
-                    </span>
-                  </p>
-                  <ul className="mt-3 space-y-1.5 text-[11px] leading-snug text-ink">
-                    {card.bullets.map((b) => (
-                      <li key={b} className="flex items-start gap-1.5">
-                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-forest" />
-                        <span>{b}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
 
-                <div className="mt-3 border-t border-cream-dark pt-2 text-[11px] font-bold">
-                  {disabled ? (
-                    <span className="text-forest">Déjà actif ✓</span>
-                  ) : active ? (
-                    <span className="text-forest">Sélectionné ✓</span>
-                  ) : (
-                    <span className="text-muted">Choisir cette formule</span>
+          {/* Comparatif des Pass */}
+          <div
+            className={cn(
+              "grid gap-3",
+              visibleCards.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"
+            )}
+          >
+            {visibleCards.map((card) => {
+              const def = PREMIUM_PASSES[card.tier];
+              const disabled = isTierAlreadyIncluded(card.tier);
+              const active = activeSelection === card.tier && !disabled;
+              return (
+                <button
+                  key={card.tier}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    setPickedForSession({ key: sessionKey, tier: card.tier })
+                  }
+                  className={cn(
+                    "relative flex flex-col justify-between rounded-xl border p-3.5 text-left transition sm:p-4",
+                    disabled
+                      ? "cursor-not-allowed border-cream-dark bg-cream/40 opacity-60"
+                      : active
+                        ? "border-2 border-forest bg-forest-soft/35 shadow-sm"
+                        : "border-cream-dark bg-white hover:border-forest/50"
                   )}
-                </div>
-              </button>
-            );
-          })}
+                >
+                  {card.badge && (
+                    <span className="mb-2 inline-flex w-fit items-center gap-1 rounded-full bg-terracotta px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                      <Crown className="h-3 w-3 shrink-0" />
+                      {card.badge}
+                    </span>
+                  )}
+                  <div>
+                    <p className="font-serif text-base font-bold text-ink">
+                      {def.name}
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold tabular-nums text-forest">
+                      {formatEuro(def.priceEuros)}
+                      <span className="ml-1 font-sans text-[11px] font-normal text-muted">
+                        TTC
+                      </span>
+                    </p>
+                    <ul className="mt-2.5 space-y-1.5 text-[11px] leading-snug text-ink sm:mt-3">
+                      {card.bullets.map((b) => (
+                        <li key={b} className="flex items-start gap-1.5">
+                          <Check className="mt-0.5 h-3 w-3 shrink-0 text-forest" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-3 border-t border-cream-dark pt-2 text-[11px] font-bold">
+                    {disabled ? (
+                      <span className="text-forest">Déjà actif ✓</span>
+                    ) : active ? (
+                      <span className="text-forest">Sélectionné ✓</span>
+                    ) : (
+                      <span className="text-muted">Choisir cette formule</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-cream-dark bg-cream/60 p-3.5 text-xs leading-relaxed text-ink sm:mt-5">
+            <input
+              type="checkbox"
+              checked={waivedWithdrawal}
+              onChange={(e) => {
+                setWaivedWithdrawal(e.target.checked);
+                if (e.target.checked) setErrorMsg(null);
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded accent-forest"
+            />
+            <span>
+              Je demande l&apos;activation immédiate du{" "}
+              <strong>{selectedPass.name}</strong> et reconnais renoncer
+              expressément à mon droit de rétractation de 14 jours une fois le
+              service numérique activé (Art. L221-28 13° du Code de la
+              consommation).{" "}
+              <Link
+                href="/cgv"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-forest underline"
+              >
+                Lire les CGV
+              </Link>
+              .
+            </span>
+          </label>
+
+          {errorMsg && (
+            <p className="mt-3 rounded-lg bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink">
+              {errorMsg}
+            </p>
+          )}
         </div>
 
-        <label className="mt-5 flex cursor-pointer items-start gap-2.5 rounded-xl border border-cream-dark bg-cream/60 p-3.5 text-xs leading-relaxed text-ink">
-          <input
-            type="checkbox"
-            checked={waivedWithdrawal}
-            onChange={(e) => {
-              setWaivedWithdrawal(e.target.checked);
-              if (e.target.checked) setErrorMsg(null);
-            }}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-forest"
-          />
-          <span>
-            Je demande l&apos;activation immédiate du{" "}
-            <strong>{selectedPass.name}</strong> et reconnais renoncer
-            expressément à mon droit de rétractation de 14 jours une fois le
-            service numérique activé (Art. L221-28 13° du Code de la
-            consommation).{" "}
-            <Link
-              href="/cgv"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-forest underline"
-            >
-              Lire les CGV
-            </Link>
-            .
-          </span>
-        </label>
-
-        {errorMsg && (
-          <p className="mt-3 rounded-lg bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink">
-            {errorMsg}
-          </p>
-        )}
-
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
+        <div className="flex shrink-0 flex-col-reverse gap-2.5 border-t border-cream-dark bg-cream/35 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-7 sm:py-4">
+          <div className="text-center sm:text-left">
             {!isDemo && normalizedCurrent !== "full_pack" && (
               <button
                 type="button"
@@ -332,11 +347,11 @@ export function UpgradePassModal({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-cream-dark px-4 py-2.5 text-xs font-semibold text-muted hover:text-ink"
+              className="w-full rounded-xl border border-cream-dark bg-white px-4 py-2.5 text-xs font-semibold text-muted hover:text-ink sm:w-auto"
             >
               Plus tard
             </button>
@@ -344,9 +359,9 @@ export function UpgradePassModal({
               type="button"
               disabled={submitting || syncing || !waivedWithdrawal || normalizedCurrent === "full_pack"}
               onClick={() => void handleCheckout()}
-              className="inline-flex items-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
             >
-              <Lock className="h-4 w-4" />
+              <Lock className="h-4 w-4 shrink-0" />
               {submitting
                 ? "Ouverture Stripe..."
                 : isDemo

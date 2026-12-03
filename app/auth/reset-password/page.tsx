@@ -101,8 +101,10 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (password.length < 8) {
-      setErrorMsg("Le mot de passe doit contenir au moins 8 caractères.");
+    if (password.length < 10) {
+      setErrorMsg(
+        "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
+      );
       return;
     }
     if (password !== confirmPassword) {
@@ -190,7 +192,7 @@ export default function ResetPasswordPage() {
         {status === "ready" && (
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <p className="text-xs leading-relaxed text-muted">
-              Choisissez un nouveau mot de passe d&apos;au moins 8 caractères pour
+              Choisissez un nouveau mot de passe d&apos;au moins 10 caractères pour
               sécuriser votre espace parent.
             </p>
 
@@ -201,7 +203,7 @@ export default function ResetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Nouveau mot de passe"
-              placeholder="Nouveau mot de passe (min. 8 caractères)"
+              placeholder="Nouveau mot de passe (min. 10 caractères)"
               className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
             />
             <input

@@ -60,7 +60,7 @@ export default function HomePage() {
       <section className="mx-auto grid w-full max-w-7xl items-center gap-12 px-4 py-10 sm:px-8 lg:grid-cols-12 lg:py-14">
         <div className="flex flex-col gap-6 lg:col-span-6">
           <span className="inline-flex items-center gap-2 self-start text-xs font-semibold uppercase tracking-widest text-terracotta">
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>Liste de cadeaux IA • Participation directe 0 % frais</span>
           </span>
 

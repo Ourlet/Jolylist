@@ -529,9 +529,9 @@ export default function NouvelleListePage() {
 
       if (!isAuthed && client && isSupabaseConfigured()) {
         if (publishAuthMode === "signup") {
-          if (authPassword.length < 8) {
+          if (authPassword.length < 10) {
             setPublishError(
-              "Le mot de passe doit contenir au moins 8 caractères (avec majuscule, minuscule et chiffre)."
+              "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
             );
             return;
           }
@@ -1358,7 +1358,7 @@ export default function NouvelleListePage() {
                       onChange={(e) => setAuthPassword(e.target.value)}
                       placeholder={
                         publishAuthMode === "signup"
-                          ? "Mot de passe (min. 8 car.)"
+                          ? "Mot de passe (min. 10 car.)"
                           : "Votre mot de passe"
                       }
                       aria-label="Mot de passe"
@@ -1382,7 +1382,7 @@ export default function NouvelleListePage() {
                           className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                         />
                         <p className="text-[11px] leading-snug text-muted sm:col-span-2">
-                          Min. 8 caractères, avec au moins une majuscule, une
+                          Min. 10 caractères, avec au moins une majuscule, une
                           minuscule et un chiffre.
                         </p>
                       </>
@@ -1461,7 +1461,7 @@ export default function NouvelleListePage() {
 
                 <div className="rounded-xl border border-cream-dark bg-white p-4">
                   <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-forest">
-                    <MapPin className="h-4 w-4" />
+                    <MapPin className="h-4 w-4 shrink-0" />
                     Adresse postale (facultative)
                   </div>
                   <p className="mb-3 text-[11px] text-muted">
@@ -1512,10 +1512,12 @@ export default function NouvelleListePage() {
               <div className="space-y-4 rounded-xl border border-forest/25 bg-forest-soft/30 p-5">
                 <label className="flex cursor-pointer items-start justify-between gap-4">
                   <div>
-                    <span className="inline-flex items-center gap-2 font-serif text-lg font-bold text-forest-ink">
-                      <Wallet className="h-4 w-4 text-forest" />
-                      2. Activer la participation partielle (0 % de frais, reçu
-                      directement chez vous)
+                    <span className="inline-flex items-start gap-2 font-serif text-lg font-bold text-forest-ink">
+                      <Wallet className="mt-1 h-4 w-4 shrink-0 text-forest" />
+                      <span>
+                        2. Activer la participation partielle (0 % de frais, reçu
+                        directement chez vous)
+                      </span>
                     </span>
                     <p className="mt-0.5 text-xs text-muted">
                       Permet à plusieurs proches de financer ensemble un cadeau
@@ -1722,7 +1724,7 @@ export default function NouvelleListePage() {
                         <div>
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">
-                              <Crown className="h-3.5 w-3.5 text-terracotta" />
+                              <Crown className="h-4 w-4 shrink-0 text-terracotta" />
                               {def.shortLabel}
                             </span>
                             <span className="text-sm font-bold tabular-nums text-ink">
@@ -1752,7 +1754,7 @@ export default function NouvelleListePage() {
                       className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-bold text-ink"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-terracotta" />
+                        <Sparkles className="h-4 w-4 shrink-0 text-terracotta" />
                         Personnaliser le thème, le mot d&apos;accueil &amp; la
                         bannière ({PREMIUM_PASSES[selectedTierAtPublish].shortLabel})
                       </span>
@@ -1994,13 +1996,13 @@ export default function NouvelleListePage() {
           aria-modal="true"
           aria-labelledby="url-modal-title"
           onClick={() => setShowUrlModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg animate-fade-up rounded-2xl border border-cream-dark bg-white p-6 shadow-2xl"
+            className="flex max-h-[92dvh] w-full max-w-lg animate-fade-up flex-col overflow-hidden rounded-t-2xl border border-cream-dark bg-white shadow-2xl sm:max-h-[90dvh] sm:rounded-2xl"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-cream-dark pb-3">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-cream-dark px-5 py-4 sm:px-6">
               <div>
                 <h2
                   id="url-modal-title"
@@ -2017,13 +2019,13 @@ export default function NouvelleListePage() {
                 type="button"
                 onClick={() => setShowUrlModal(false)}
                 aria-label="Fermer"
-                className="rounded-sm border border-cream-dark p-1.5 text-muted hover:text-ink"
+                className="shrink-0 rounded-sm border border-cream-dark p-1.5 text-muted hover:text-ink"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4 shrink-0" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
               <div className="space-y-1.5">
                 <label
                   htmlFor="manual-gift-external-url"

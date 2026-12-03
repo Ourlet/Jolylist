@@ -70,6 +70,10 @@ body {
   font-family: var(--font-sans);
 }
 
+svg.lucide {
+  flex-shrink: 0;
+}
+
 @keyframes shimmer-slide {
   0% {
     transform: translateX(-100%);

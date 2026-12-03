@@ -162,10 +162,10 @@ export default function CompteParentPage() {
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordNotice(null);
-    if (newPassword.length < 8) {
+    if (newPassword.length < 10) {
       setPasswordNotice({
         type: "error",
-        text: "Le mot de passe doit contenir au moins 8 caractères.",
+        text: "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre).",
       });
       return;
     }
@@ -297,8 +297,8 @@ export default function CompteParentPage() {
           <div className="grid gap-8 lg:grid-cols-12">
             {/* Colonne Gauche : Profil & Adresse de livraison (7 cols) */}
             <section className="rounded-2xl border border-cream-dark bg-white p-6 sm:p-8 lg:col-span-7">
-              <div className="flex items-center gap-2.5 border-b border-cream-dark pb-4">
-                <MapPin className="h-5 w-5 text-forest" />
+              <div className="flex items-start gap-2.5 border-b border-cream-dark pb-4">
+                <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
                 <div>
                   <h2 className="font-serif text-xl font-bold text-ink">
                     Coordonnées &amp; Adresse postale (facultative)
@@ -444,8 +444,8 @@ export default function CompteParentPage() {
             <div className="flex flex-col gap-6 lg:col-span-5">
               {/* Modifier Email */}
               <section className="rounded-2xl border border-cream-dark bg-white p-6">
-                <div className="flex items-center gap-2 border-b border-cream-dark pb-3">
-                  <Mail className="h-4 w-4 text-forest" />
+                <div className="flex items-start gap-2.5 border-b border-cream-dark pb-3">
+                  <Mail className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
                   <h2 className="font-serif text-lg font-bold text-ink">
                     Modifier mon adresse email
                   </h2>
@@ -491,8 +491,8 @@ export default function CompteParentPage() {
 
               {/* Modifier Mot de passe */}
               <section className="rounded-2xl border border-cream-dark bg-white p-6">
-                <div className="flex items-center gap-2 border-b border-cream-dark pb-3">
-                  <KeyRound className="h-4 w-4 text-terracotta" />
+                <div className="flex items-start gap-2.5 border-b border-cream-dark pb-3">
+                  <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-terracotta" />
                   <h2 className="font-serif text-lg font-bold text-ink">
                     Modifier mon mot de passe
                   </h2>
@@ -504,7 +504,7 @@ export default function CompteParentPage() {
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Nouveau mot de passe (min. 8 caractères)"
+                    placeholder="Nouveau mot de passe (min. 10 caractères)"
                     aria-label="Nouveau mot de passe"
                     className="w-full rounded-xl border border-cream-dark bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                   />
@@ -545,7 +545,7 @@ export default function CompteParentPage() {
               {/* Session & Sécurité */}
               <section className="flex items-center justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5">
                 <span className="inline-flex items-center gap-2 text-xs font-medium text-muted">
-                  <ShieldCheck className="h-4 w-4 text-forest" />
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-forest" />
                   Données protégées par RLS Supabase
                 </span>
                 {profile && (

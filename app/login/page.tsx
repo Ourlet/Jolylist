@@ -126,13 +126,13 @@ export default function LoginPage() {
       return;
     }
 
-    const minLength = mode === "signup" ? 8 : 6;
+    const minLength = mode === "signup" ? 10 : 6;
     if (password.length < minLength) {
       setFeedback({
         type: "error",
         text:
           mode === "signup"
-            ? "Le mot de passe doit contenir au moins 8 caractères (avec majuscule, minuscule et chiffre)."
+            ? "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
             : `Le mot de passe doit contenir au moins ${minLength} caractères.`,
       });
       return;
@@ -301,7 +301,7 @@ export default function LoginPage() {
                 aria-label="Mot de passe"
                 placeholder={
                   mode === "signup"
-                    ? "Mot de passe (min. 8 caractères)"
+                    ? "Mot de passe (min. 10 caractères)"
                     : "Mot de passe"
                 }
                 className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
@@ -320,7 +320,7 @@ export default function LoginPage() {
                     className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
                   />
                   <p className="text-[11px] leading-snug text-muted">
-                    Min. 8 caractères, avec au moins une majuscule, une minuscule
+                    Min. 10 caractères, avec au moins une majuscule, une minuscule
                     et un chiffre.
                   </p>
                 </>
