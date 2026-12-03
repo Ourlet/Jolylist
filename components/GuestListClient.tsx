@@ -660,9 +660,12 @@ export function GuestListClient({
       const hasCompared =
         Array.isArray(gift.comparedOffers) && gift.comparedOffers.length > 0;
       if (!offer.url && !gift.externalUrl) return null;
-      return hasCompared
-        ? `/api/out?giftId=${encodeURIComponent(gift.id)}&offerIndex=${offerIndex}&role=guest`
-        : `/api/out?giftId=${encodeURIComponent(gift.id)}&role=guest`;
+      if (!hasCompared) {
+        return `/api/out?giftId=${encodeURIComponent(gift.id)}&role=guest`;
+      }
+      const rawIndex = gift.comparedOffers!.indexOf(offer);
+      const resolvedIndex = rawIndex >= 0 ? rawIndex : offerIndex;
+      return `/api/out?giftId=${encodeURIComponent(gift.id)}&offerIndex=${resolvedIndex}&role=guest`;
     }
     return offer.url && offer.url.startsWith("https://") ? offer.url : null;
   }
