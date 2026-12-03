@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import Script from "next/script";
 import { Navbar } from "@/components/Navbar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { LEGAL_CONFIG } from "@/lib/legal-config";
@@ -43,6 +44,9 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  const umamiScriptUrl = process.env.NEXT_PUBLIC_UMAMI_SCRIPT_URL?.trim();
+  const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim();
+
   return (
     <html
       lang="fr"
@@ -62,6 +66,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <SiteFooter />
         </Suspense>
+        {umamiScriptUrl && umamiWebsiteId && (
+          <Script
+            id="umami-analytics"
+            src={umamiScriptUrl}
+            data-website-id={umamiWebsiteId}
+            data-domains="jolylist.com,www.jolylist.com"
+            data-exclude-search="true"
+            strategy="afterInteractive"
+          />
+        )}
       </body>
     </html>
   );
