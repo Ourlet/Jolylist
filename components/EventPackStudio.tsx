@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { JolylistLogo } from "@/components/JolylistLogo";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
+import { trackEvent, type PassModalSource } from "@/lib/analytics";
 import {
   LIST_THEMES,
   resolveListTheme,
@@ -49,7 +50,11 @@ interface EventPackStudioProps {
   onDemoChange?: (updated: SupabaseParentList) => void;
   onRefresh: () => Promise<void>;
   onNotice: (message: string) => void;
-  onOpenUpgradePass: (reason?: string, preferredTier?: PaidPremiumTier) => void;
+  onOpenUpgradePass: (
+    reason?: string,
+    preferredTier?: PaidPremiumTier,
+    source?: PassModalSource
+  ) => void;
 }
 
 /**
@@ -142,7 +147,8 @@ export function EventPackStudio({
     if (!hasEventPack) {
       onOpenUpgradePass(
         "Débloque les invitations prêtes à envoyer et la carte QR imprimable avec le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -171,7 +177,7 @@ export function EventPackStudio({
 
     if (!res.ok) {
       if (res.code === "PREMIUM_EVENT_PACK_REQUIRED") {
-        onOpenUpgradePass(res.error, "event_pack");
+        onOpenUpgradePass(res.error, "event_pack", "event_paywall");
       } else {
         onNotice(res.error || "Impossible de générer l'invitation.");
       }
@@ -189,7 +195,8 @@ export function EventPackStudio({
     if (!hasEventPack) {
       onOpenUpgradePass(
         "Les réglages d'invitation et de suivi des présences sont inclus dans le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -221,7 +228,7 @@ export function EventPackStudio({
 
     if (!res.ok) {
       if (res.code === "PASS_REQUIRED") {
-        onOpenUpgradePass(res.error, "event_pack");
+        onOpenUpgradePass(res.error, "event_pack", "event_paywall");
       } else {
         onNotice(res.error || "Impossible d'enregistrer les réglages Pack Fête.");
       }
@@ -236,7 +243,8 @@ export function EventPackStudio({
     if (!hasEventPack) {
       onOpenUpgradePass(
         "La carte d'invitation PDF avec QR code est incluse dans le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -247,6 +255,7 @@ export function EventPackStudio({
       window.removeEventListener("afterprint", cleanup);
     };
     window.addEventListener("afterprint", cleanup);
+    trackEvent("list_shared", { channel: "pdf_qr" });
     window.print();
     window.setTimeout(cleanup, 1500);
   };
@@ -255,7 +264,8 @@ export function EventPackStudio({
     if (!hasEventPack) {
       onOpenUpgradePass(
         "Le partage WhatsApp de l'invitation est inclus dans le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -264,6 +274,7 @@ export function EventPackStudio({
       `Coucou ! Voici l'invitation pour ${list.title}${eventTime ? ` (${eventTime})` : ""}${eventLocation ? ` à ${eventLocation}` : ""} : ${publicListUrl}`;
     try {
       await navigator.clipboard.writeText(content);
+      trackEvent("list_shared", { channel: "whatsapp" });
       setCopiedWhatsapp(true);
       window.setTimeout(() => setCopiedWhatsapp(false), 2500);
     } catch {
@@ -278,7 +289,8 @@ export function EventPackStudio({
     if (!hasEventPack) {
       onOpenUpgradePass(
         "Les petits mots de remerciement personnalisés sont inclus dans le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -310,7 +322,7 @@ export function EventPackStudio({
 
     if (!res.ok) {
       if (res.code === "PREMIUM_EVENT_PACK_REQUIRED") {
-        onOpenUpgradePass(res.error, "event_pack");
+        onOpenUpgradePass(res.error, "event_pack", "event_paywall");
       } else {
         onNotice(res.error || "Impossible de générer ce remerciement.");
       }
@@ -351,7 +363,8 @@ export function EventPackStudio({
             onClick={() =>
               onOpenUpgradePass(
                 "Débloque les invitations prêtes à envoyer, la carte PDF avec QR code, le suivi des présences et les mots de merci.",
-                "event_pack"
+                "event_pack",
+                "event_paywall"
               )
             }
             className="inline-flex items-center gap-1.5 rounded-full bg-terracotta px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"

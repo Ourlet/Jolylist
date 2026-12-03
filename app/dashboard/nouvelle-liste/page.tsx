@@ -27,6 +27,7 @@ import {
 import { GiftCard } from "@/components/GiftCard";
 import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
+import { trackEvent } from "@/lib/analytics";
 import { translateAuthError } from "@/lib/auth-helpers";
 import {
   EDITORIAL_COVER_PRESETS,
@@ -290,6 +291,10 @@ export default function NouvelleListePage() {
         setSuggestions(sorted);
         setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
         setAiReasoningSummary(data.reasoningSummary ?? null);
+        trackEvent("ideas_generated", {
+          occasion: profile.occasion,
+          context: "wizard",
+        });
         goToStep(2);
       } else {
         setAiError(
@@ -343,12 +348,16 @@ export default function NouvelleListePage() {
   }, [showUrlModal]);
 
   const toggleGiftInList = (gift: GiftSuggestion) => {
+    const alreadyAdded = selectedGifts.some((item) => item.id === gift.id);
     setSelectedGifts((prev) => {
       const exists = prev.some((item) => item.id === gift.id);
       return exists
         ? prev.filter((item) => item.id !== gift.id)
         : [...prev, gift];
     });
+    if (!alreadyAdded) {
+      trackEvent("gift_added", { method: "suggestion" });
+    }
   };
 
   const handleAnalyzeExternalUrl = async () => {
@@ -461,6 +470,9 @@ export default function NouvelleListePage() {
     };
 
     setSelectedGifts((prev) => [...prev, customGift]);
+    trackEvent("gift_added", {
+      method: cleanExternalUrl ? "url" : "manual",
+    });
     setUrlDraft(null);
     setExternalUrlInput("");
     setUrlError(null);
@@ -559,7 +571,7 @@ export default function NouvelleListePage() {
               profile.occasion === "Autre"
                 ? `Liste de ${safeChild} (${profile.age} ans)`
                 : `${profile.occasion} de ${safeChild} (${profile.age} ans)`;
-            await savePublishedList({
+            const pendingResult = await savePublishedList({
               id: pendingSlug,
               slug: pendingSlug,
               title: pendingTitle,
@@ -587,6 +599,13 @@ export default function NouvelleListePage() {
               gifts: selectedGifts,
               createdAt: new Date().toISOString(),
             });
+            if (!pendingResult.error) {
+              trackEvent("list_published", {
+                occasion: profile.occasion,
+                partial_funding: partialFundingEnabled,
+                tier: selectedTierAtPublish,
+              });
+            }
             setPendingEmailConfirm(true);
             setPublishedSlug(pendingSlug);
             scrollToPageTop();
@@ -655,6 +674,12 @@ export default function NouvelleListePage() {
 
       if (result.error) {
         setPublishError(result.error);
+      } else {
+        trackEvent("list_published", {
+          occasion: profile.occasion,
+          partial_funding: partialFundingEnabled,
+          tier: selectedTierAtPublish,
+        });
       }
 
       if (
@@ -667,6 +692,10 @@ export default function NouvelleListePage() {
           selectedTierAtPublish
         );
         if (checkout.ok && checkout.checkoutUrl) {
+          trackEvent("pass_checkout_started", {
+            tier: selectedTierAtPublish,
+            context: "publish",
+          });
           window.location.assign(checkout.checkoutUrl);
           return;
         }
@@ -699,6 +728,7 @@ export default function NouvelleListePage() {
     if (!publicListUrl) return;
     try {
       await navigator.clipboard.writeText(publicListUrl);
+      trackEvent("list_shared", { channel: "copy_link" });
       setCopiedShareLink(true);
       window.setTimeout(() => setCopiedShareLink(false), 2500);
     } catch {
@@ -816,6 +846,9 @@ export default function NouvelleListePage() {
                 href={whatsappShareHref}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent("list_shared", { channel: "whatsapp" })
+                }
                 className="inline-flex items-center justify-center gap-2 rounded-sm border border-forest/35 bg-forest-soft px-5 py-3 text-sm font-semibold text-forest-ink transition hover:bg-forest hover:text-white"
               >
                 <MessageCircle className="h-4 w-4" />

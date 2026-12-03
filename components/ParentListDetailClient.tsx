@@ -32,6 +32,7 @@ import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
 import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { UpgradePassModal } from "@/components/UpgradePassModal";
+import { trackEvent, type PassModalSource } from "@/lib/analytics";
 import {
   EDITORIAL_COVER_PRESETS,
   LIST_THEMES,
@@ -270,6 +271,18 @@ export function ParentListDetailClient({
   };
   const isKeyBusy = (key: string) => Boolean(busyIds[key]);
 
+  const trackedActivatedTierRef = useRef<string | null>(null);
+  const trackPassActivatedOnce = useCallback(
+    (tier: PaidPremiumTier) => {
+      if (isDemo) return;
+      const key = `${listId}:${tier}`;
+      if (trackedActivatedTierRef.current === key) return;
+      trackedActivatedTierRef.current = key;
+      trackEvent("pass_activated", { tier });
+    },
+    [isDemo, listId]
+  );
+
   const refreshList = useCallback(async () => {
     if (isDemo) return;
     const lists = await fetchParentSupabaseLists();
@@ -394,6 +407,14 @@ export function ParentListDetailClient({
         setNotice("Paiement annulé : aucun montant n'a été débité.");
       } else if (upgradeStatus === "success" && verifyRes) {
         if (verifyRes.ok) {
+          const confirmedTier: PaidPremiumTier =
+            verifyRes.tier ??
+            (upgradeTier === "radar_pack" ||
+            upgradeTier === "event_pack" ||
+            upgradeTier === "full_pack"
+              ? upgradeTier
+              : "full_pack");
+          trackPassActivatedOnce(confirmedTier);
           setNotice(
             `${tierLabel} activé ✓ Tes nouvelles options sont prêtes.`
           );
@@ -418,12 +439,28 @@ export function ParentListDetailClient({
         window.clearTimeout(retryTimer);
       }
     };
-  }, [isDemo, listId, refreshList, router, supabaseConfigured]);
+  }, [
+    isDemo,
+    listId,
+    refreshList,
+    router,
+    supabaseConfigured,
+    trackPassActivatedOnce,
+  ]);
 
   const openUpgradeModal = (
     reason?: string,
-    preferredTier: PaidPremiumTier = "full_pack"
+    preferredTier: PaidPremiumTier = "full_pack",
+    source?: PassModalSource
   ) => {
+    const resolvedSource: PassModalSource =
+      source ??
+      (preferredTier === "radar_pack"
+        ? "radar_paywall"
+        : preferredTier === "event_pack"
+          ? "event_paywall"
+          : "header");
+    trackEvent("pass_modal_opened", { source: resolvedSource });
     setUpgradeReason(reason ?? null);
     setUpgradePreferredTier(preferredTier);
     setUpgradeModalOpen(true);
@@ -533,6 +570,7 @@ export function ParentListDetailClient({
         : `https://jolylist.com/liste/${list.slug}`;
     try {
       await navigator.clipboard.writeText(url);
+      trackEvent("list_shared", { channel: "copy_link" });
       setCopiedLink(true);
       setNotice("Lien invité copié dans le presse-papiers ✓");
       window.setTimeout(() => setCopiedLink(false), 2400);
@@ -620,7 +658,7 @@ export function ParentListDetailClient({
           data.error ||
           "Tu as déjà utilisé ta sélection gratuite sur cette liste. Active le Radar Prix pour des idées à volonté.";
         setAiError(msg);
-        openUpgradeModal(msg, "radar_pack");
+        openUpgradeModal(msg, "radar_pack", "radar_paywall");
         return;
       }
 
@@ -639,6 +677,10 @@ export function ParentListDetailClient({
       );
       setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
       setAiReasoningSummary(data.reasoningSummary ?? null);
+      trackEvent("ideas_generated", {
+        occasion: list.occasion,
+        context: "dashboard",
+      });
       if (!isDemo) {
         await refreshList();
       }
@@ -706,11 +748,13 @@ export function ParentListDetailClient({
       Math.round((Number(newPrice) || 40) * 100) / 100
     );
 
+    const hasUrl = Boolean(externalUrlInput.trim());
+
     if (isDemo) {
       const newGift: SupabaseGiftItem = {
         id: `demo-url-${Date.now()}`,
         position: list.gifts.length,
-        source: externalUrlInput.trim() ? "parent_url" : "ai_curated",
+        source: hasUrl ? "parent_url" : "ai_curated",
         title: newTitle.trim(),
         category: "Lien choisi par le parent",
         price,
@@ -731,6 +775,7 @@ export function ParentListDetailClient({
         giftsCount: list.gifts.length + 1,
         gifts: [...list.gifts, newGift],
       });
+      trackEvent("gift_added", { method: hasUrl ? "url" : "manual" });
       setNotice(`« ${newTitle.trim()} » ajouté à la liste démo ✓`);
       setExternalUrlInput("");
       setNewTitle("");
@@ -758,6 +803,7 @@ export function ParentListDetailClient({
       return;
     }
 
+    trackEvent("gift_added", { method: hasUrl ? "url" : "manual" });
     setNotice(`« ${newTitle.trim()} » ajouté ✓`);
     setExternalUrlInput("");
     setNewTitle("");
@@ -796,6 +842,7 @@ export function ParentListDetailClient({
           giftsCount: list.gifts.length + 1,
           gifts: [...list.gifts, newGift],
         });
+        trackEvent("gift_added", { method: "suggestion" });
         setNotice(`« ${suggestion.title} » ajouté à la liste démo ✓`);
         return;
       }
@@ -817,6 +864,7 @@ export function ParentListDetailClient({
         return;
       }
 
+      trackEvent("gift_added", { method: "suggestion" });
       setNotice(`« ${suggestion.title} » ajouté à « ${list.title} » ✓`);
       await refreshList();
     } finally {
@@ -894,7 +942,8 @@ export function ParentListDetailClient({
           openUpgradeModal(
             res.error ||
               "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
-            "radar_pack"
+            "radar_pack",
+            "radar_paywall"
           );
           return;
         }
@@ -1213,7 +1262,8 @@ export function ParentListDetailClient({
     if (!hasEventPack) {
       openUpgradeModal(
         "Les 5 thèmes visuels, la bannière de couverture et le mot d'accueil sont inclus dans le Pack Fête (7,90 €).",
-        "event_pack"
+        "event_pack",
+        "event_paywall"
       );
       return;
     }
@@ -1254,7 +1304,7 @@ export function ParentListDetailClient({
     setSavingAppearance(false);
     if (!res.ok) {
       if (res.code === "PASS_REQUIRED") {
-        openUpgradeModal(res.error, "event_pack");
+        openUpgradeModal(res.error, "event_pack", "event_paywall");
       } else {
         setNotice(res.error || "Impossible d'enregistrer l'apparence.");
       }
@@ -1335,7 +1385,7 @@ export function ParentListDetailClient({
           {list.premiumTier !== "full_pack" && (
             <button
               type="button"
-              onClick={() => openUpgradeModal(undefined, "full_pack")}
+              onClick={() => openUpgradeModal(undefined, "full_pack", "header")}
               className="inline-flex items-center gap-1.5 rounded-sm border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
             >
               <Crown className="h-3.5 w-3.5" />
@@ -2230,7 +2280,8 @@ export function ParentListDetailClient({
                   onClick={() =>
                     openUpgradeModal(
                       "Publiez votre thème, bannière et mot d'accueil personnalisés avec le Pack Fête (7,90 €).",
-                      "event_pack"
+                      "event_pack",
+                      "event_paywall"
                     )
                   }
                   className="inline-flex items-center gap-1.5 rounded-sm bg-terracotta px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
@@ -2553,6 +2604,7 @@ export function ParentListDetailClient({
           gift={activeDrawerGift}
           listTitle={list.title}
           hasRadar={hasRadar}
+          isDemo={isDemo}
           logs={list.agentLogs.filter((l) => l.giftId === activeDrawerGift.id)}
           isBusy={isKeyBusy(activeDrawerGift.id)}
           onClose={() => setActiveDrawerGiftId(null)}
@@ -2577,6 +2629,7 @@ export function ParentListDetailClient({
         isDemo={isDemo}
         onClose={() => setUpgradeModalOpen(false)}
         onSyncSuccess={async (tier) => {
+          trackPassActivatedOnce(tier);
           const tierLabel =
             tier === "radar_pack"
               ? "Radar Prix"

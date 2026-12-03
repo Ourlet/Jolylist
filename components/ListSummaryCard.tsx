@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Crown, ExternalLink, Share2 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import type { SupabaseParentList } from "@/lib/supabase";
 import { cn, formatEventDateFr } from "@/lib/utils";
 
@@ -64,6 +65,7 @@ export function ListSummaryCard({
         : `https://jolylist.com/liste/${list.slug}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
+      trackEvent("list_shared", { channel: "copy_link" });
       setCopied(true);
       onNotice(`Lien copié pour « ${list.title} » ✓`);
       window.setTimeout(() => setCopied(false), 2200);

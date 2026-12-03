@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, Crown, ShieldCheck, Sparkles, Wallet } from "lucide-react";
 import { GiftPotPreview } from "@/components/GiftPotPreview";
+import { TrackedLink } from "@/components/TrackedLink";
 import { EDITORIAL_IMAGES, THEMATIC_COLLECTIONS } from "@/lib/mock-data";
 import { PREMIUM_PASSES } from "@/lib/payment-direct";
 import { formatEuro } from "@/lib/utils";
@@ -76,12 +77,14 @@ export default function HomePage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-4 pt-2">
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "hero" }}
               className="rounded-sm bg-forest px-7 py-3.5 text-sm font-semibold text-white transition-opacity duration-state-change hover:opacity-95"
             >
               Créer ma liste gratuitement
-            </Link>
+            </TrackedLink>
             <Link
               href="/liste/demo"
               className="rounded-sm border border-forest bg-white px-6 py-3.5 text-sm font-semibold text-forest shadow-2xs transition-colors duration-state-change hover:bg-forest-soft"
@@ -182,12 +185,14 @@ export default function HomePage() {
               </ul>
             </div>
 
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "pricing" }}
               className="mt-5 inline-flex items-center justify-center rounded-xl border border-forest px-4 py-2.5 text-xs font-semibold text-forest transition hover:bg-forest-soft"
             >
               Commencer gratuitement
-            </Link>
+            </TrackedLink>
           </div>
 
           {/* Radar Prix IA */}
@@ -219,12 +224,14 @@ export default function HomePage() {
               </ul>
             </div>
 
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "pricing" }}
               className="mt-5 inline-flex items-center justify-center rounded-xl border border-forest bg-forest-soft/50 px-4 py-2.5 text-xs font-semibold text-forest-ink transition hover:bg-forest hover:text-white"
             >
               Choisir Radar Prix
-            </Link>
+            </TrackedLink>
           </div>
 
           {/* Pack Fête */}
@@ -257,12 +264,14 @@ export default function HomePage() {
               </ul>
             </div>
 
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "pricing" }}
               className="mt-5 inline-flex items-center justify-center rounded-xl border border-terracotta bg-terracotta-soft/45 px-4 py-2.5 text-xs font-semibold text-terracotta-ink transition hover:bg-terracotta hover:text-white"
             >
               Choisir Pack Fête
-            </Link>
+            </TrackedLink>
           </div>
 
           {/* Pack Complet */}
@@ -295,13 +304,15 @@ export default function HomePage() {
               </ul>
             </div>
 
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "pricing" }}
               className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-semibold text-white transition hover:opacity-95"
             >
               Choisir le Pack Complet
               <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </TrackedLink>
           </div>
         </div>
       </section>
@@ -318,13 +329,15 @@ export default function HomePage() {
                 Des idées concrètes, adaptées à son âge et disponibles en ligne.
               </p>
             </div>
-            <Link
+            <TrackedLink
               href="/dashboard/nouvelle-liste"
+              eventName="cta_create_list"
+              eventData={{ location: "thematic" }}
               className="inline-flex items-center gap-1.5 rounded-sm border border-forest/40 bg-white px-4 py-2 text-xs font-semibold text-forest shadow-2xs transition-colors duration-state-change hover:border-forest hover:bg-forest-soft sm:text-sm"
             >
               Trouver des idées pour mon enfant
               <ArrowRight className="h-4 w-4" />
-            </Link>
+            </TrackedLink>
           </div>
 
           <div className="grid gap-8 md:grid-cols-3">

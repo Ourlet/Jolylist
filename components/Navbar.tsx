@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lock, Menu, X } from "lucide-react";
 import { JolylistLogo } from "@/components/JolylistLogo";
+import { trackEvent } from "@/lib/analytics";
 import { isRealGuestListPathname } from "@/lib/auth-helpers";
 import { getSupabaseClient } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
@@ -169,6 +170,7 @@ export function Navbar() {
             <Link
               href="/dashboard/nouvelle-liste"
               onClick={() => {
+                trackEvent("cta_create_list", { location: "navbar" });
                 setMobileOpen(false);
                 window.dispatchEvent(new Event("cadeaubot:new-list-reset"));
               }}

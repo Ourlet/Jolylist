@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { GiftAgentStepper } from "@/components/GiftAgentStepper";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
+import { trackEvent, type PassModalSource } from "@/lib/analytics";
 import type { AgentLog } from "@/lib/mock-data";
 import type { PaidPremiumTier } from "@/lib/payment-direct";
 import type {
@@ -32,6 +33,7 @@ interface GiftDetailDrawerProps {
   gift: SupabaseGiftItem;
   listTitle: string;
   hasRadar: boolean;
+  isDemo?: boolean;
   logs: AgentLog[];
   isBusy: boolean;
   onClose: () => void;
@@ -42,7 +44,11 @@ interface GiftDetailDrawerProps {
   ) => Promise<void>;
   onReleaseReservation: (gift: SupabaseGiftItem) => Promise<void>;
   onMarkPurchased: (gift: SupabaseGiftItem) => Promise<void>;
-  onOpenUpgradePass: (reason?: string, preferredTier?: PaidPremiumTier) => void;
+  onOpenUpgradePass: (
+    reason?: string,
+    preferredTier?: PaidPremiumTier,
+    source?: PassModalSource
+  ) => void;
   onSaveImage: (giftId: string, newUrl: string) => Promise<boolean>;
   onDeleteGift: (gift: SupabaseGiftItem) => Promise<void>;
 }
@@ -94,6 +100,7 @@ export function GiftDetailDrawer({
   gift,
   listTitle,
   hasRadar,
+  isDemo = false,
   logs,
   isBusy,
   onClose,
@@ -409,7 +416,8 @@ export function GiftDetailDrawer({
                     onClick={() =>
                       onOpenUpgradePass(
                         "Débloque le comparateur de boutiques et les alertes baisse de prix chaque matin avec le Radar Prix (4,90 €).",
-                        "radar_pack"
+                        "radar_pack",
+                        "radar_paywall"
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-terracotta/40 bg-white px-3 py-1.5 text-[11px] font-bold text-terracotta-ink hover:bg-terracotta-soft"
@@ -456,6 +464,15 @@ export function GiftDetailDrawer({
                           href={buildParentOutUrl(idx)}
                           target="_blank"
                           rel="sponsored noopener noreferrer"
+                          onClick={() =>
+                            trackEvent("merchant_click", {
+                              merchant: offer.merchant,
+                              is_best_price:
+                                idx === 0 && visibleOffers.length > 1,
+                              context: "parent",
+                              is_demo: isDemo,
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-95"
                         >
                           Commander
@@ -471,7 +488,11 @@ export function GiftDetailDrawer({
                       <button
                         type="button"
                         onClick={() =>
-                          onOpenUpgradePass(undefined, "radar_pack")
+                          onOpenUpgradePass(
+                            undefined,
+                            "radar_pack",
+                            "radar_paywall"
+                          )
                         }
                         className="font-semibold text-forest underline"
                       >
@@ -494,6 +515,14 @@ export function GiftDetailDrawer({
                       href={buildParentOutUrl()}
                       target="_blank"
                       rel="sponsored noopener noreferrer"
+                      onClick={() =>
+                        trackEvent("merchant_click", {
+                          merchant: gift.merchant,
+                          is_best_price: false,
+                          context: "parent",
+                          is_demo: isDemo,
+                        })
+                      }
                       className="inline-flex items-center gap-1 rounded-md bg-forest px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
                     >
                       Commander chez {gift.merchant}

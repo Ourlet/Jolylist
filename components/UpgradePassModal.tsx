@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Crown, Lock, Sparkles, X } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import {
   hasEventPackAccess,
   hasRadarAccess,
@@ -157,6 +158,10 @@ export function UpgradePassModal({
         return;
       }
 
+      trackEvent("pass_checkout_started", {
+        tier: activeSelection,
+        context: "modal",
+      });
       window.location.assign(res.checkoutUrl);
     } finally {
       setSubmitting(false);

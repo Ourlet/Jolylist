@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { JolylistLogo } from "@/components/JolylistLogo";
+import { trackEvent } from "@/lib/analytics";
 import { isRealGuestListPathname } from "@/lib/auth-helpers";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -59,7 +60,13 @@ export function SiteFooter() {
             <Link href="/mentions-legales" className="hover:text-ink">
               Mentions légales
             </Link>
-            <Link href="/" className="font-medium text-forest hover:underline">
+            <Link
+              href="/"
+              onClick={() =>
+                trackEvent("cta_create_list", { location: "guest_footer" })
+              }
+              className="font-medium text-forest hover:underline"
+            >
               Créer la mienne gratuitement →
             </Link>
           </div>

@@ -31,6 +31,7 @@ import { GiftAgentStepper } from "@/components/GiftAgentStepper";
 import { GiftDetailDrawer } from "@/components/GiftDetailDrawer";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { UpgradePassModal } from "@/components/UpgradePassModal";
+import { trackEvent, type PassModalSource } from "@/lib/analytics";
 import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
@@ -156,8 +157,17 @@ export function ParentListCard({
 
   const openUpgradeModal = (
     reason?: string,
-    preferredTier: PaidPremiumTier = "full_pack"
+    preferredTier: PaidPremiumTier = "full_pack",
+    source?: PassModalSource
   ) => {
+    const resolvedSource: PassModalSource =
+      source ??
+      (preferredTier === "radar_pack"
+        ? "radar_paywall"
+        : preferredTier === "event_pack"
+          ? "event_paywall"
+          : "header");
+    trackEvent("pass_modal_opened", { source: resolvedSource });
     setUpgradeReason(reason ?? null);
     setUpgradePreferredTier(preferredTier);
     setUpgradeModalOpen(true);
@@ -410,7 +420,7 @@ export function ParentListCard({
           data.error ||
           "Tu as déjà utilisé ta sélection gratuite sur cette liste. Active le Radar Prix pour des idées à volonté.";
         setAiError(msg);
-        openUpgradeModal(msg, "radar_pack");
+        openUpgradeModal(msg, "radar_pack", "radar_paywall");
         return;
       }
 
@@ -423,6 +433,10 @@ export function ParentListCard({
       setAiSuggestions(data.suggestions);
       setAiEngineLabel(data.engineLabel ?? null);
       setAiReasoningSummary(data.reasoningSummary ?? null);
+      trackEvent("ideas_generated", {
+        occasion: list.occasion,
+        context: "dashboard",
+      });
       if (!isDemo) {
         void onRefresh();
       }
@@ -458,6 +472,7 @@ export function ParentListCard({
         : `https://jolylist.com/liste/${list.slug}`;
     try {
       await navigator.clipboard.writeText(url);
+      trackEvent("list_shared", { channel: "copy_link" });
     } catch {
       // Fallback silencieux
     }
@@ -763,7 +778,8 @@ export function ParentListCard({
           openUpgradeModal(
             res.error ||
               "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
-            "radar_pack"
+            "radar_pack",
+            "radar_paywall"
           );
           return;
         }
@@ -929,11 +945,13 @@ export function ParentListCard({
     if (!newTitle.trim()) return;
     const price = Math.max(1, Math.round((Number(newPrice) || 40) * 100) / 100);
 
+    const hasUrl = Boolean(externalUrlInput.trim());
+
     if (isDemo && onDemoChange) {
       const newGift: SupabaseGiftItem = {
         id: nextTempGiftId("demo-url"),
         position: list.gifts.length,
-        source: externalUrlInput.trim() ? "parent_url" : "ai_curated",
+        source: hasUrl ? "parent_url" : "ai_curated",
         title: newTitle.trim(),
         category: "Lien choisi par le parent",
         price,
@@ -954,6 +972,7 @@ export function ParentListCard({
         giftsCount: list.gifts.length + 1,
         gifts: [...list.gifts, newGift],
       });
+      trackEvent("gift_added", { method: hasUrl ? "url" : "manual" });
       onNotice(`« ${newTitle.trim()} » ajouté à la liste démo ✓`);
       setExternalUrlInput("");
       setNewTitle("");
@@ -980,6 +999,7 @@ export function ParentListCard({
       return;
     }
 
+    trackEvent("gift_added", { method: hasUrl ? "url" : "manual" });
     onNotice(`« ${newTitle.trim()} » ajouté à « ${list.title} » ✓`);
     setExternalUrlInput("");
     setNewTitle("");
@@ -1018,6 +1038,7 @@ export function ParentListCard({
           giftsCount: list.gifts.length + 1,
           gifts: [...list.gifts, newGift],
         });
+        trackEvent("gift_added", { method: "suggestion" });
         onNotice(`« ${suggestion.title} » ajouté à la liste démo ✓`);
         return;
       }
@@ -1038,6 +1059,7 @@ export function ParentListCard({
         return;
       }
 
+      trackEvent("gift_added", { method: "suggestion" });
       onNotice(`« ${suggestion.title} » ajouté à « ${list.title} » ✓`);
       await onRefresh();
     } finally {
@@ -1123,7 +1145,7 @@ export function ParentListCard({
           {list.premiumTier !== "full_pack" && (
             <button
               type="button"
-              onClick={() => openUpgradeModal(undefined, "full_pack")}
+              onClick={() => openUpgradeModal(undefined, "full_pack", "header")}
               className="inline-flex items-center gap-1.5 rounded-sm bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
             >
               <Crown className="h-3.5 w-3.5" />
@@ -1217,7 +1239,9 @@ export function ParentListCard({
               {!hasRadar && (
                 <button
                   type="button"
-                  onClick={() => openUpgradeModal(undefined, "radar_pack")}
+                  onClick={() =>
+                    openUpgradeModal(undefined, "radar_pack", "banner")
+                  }
                   className="rounded-full border border-forest/30 bg-white px-2.5 py-0.5 font-semibold text-forest-ink hover:bg-forest-soft"
                 >
                   Radar Prix — 4,90 €
@@ -1226,7 +1250,9 @@ export function ParentListCard({
               {!hasEventPack && (
                 <button
                   type="button"
-                  onClick={() => openUpgradeModal(undefined, "event_pack")}
+                  onClick={() =>
+                    openUpgradeModal(undefined, "event_pack", "banner")
+                  }
                   className="rounded-full border border-terracotta/30 bg-white px-2.5 py-0.5 font-semibold text-terracotta-ink hover:bg-terracotta-soft"
                 >
                   Pack Fête — 7,90 €
@@ -1234,7 +1260,9 @@ export function ParentListCard({
               )}
               <button
                 type="button"
-                onClick={() => openUpgradeModal(undefined, "full_pack")}
+                onClick={() =>
+                  openUpgradeModal(undefined, "full_pack", "banner")
+                }
                 className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 hover:bg-amber-200"
               >
                 Pack Complet — 9,90 € • Meilleure offre
@@ -1243,7 +1271,7 @@ export function ParentListCard({
           </div>
           <button
             type="button"
-            onClick={() => openUpgradeModal(undefined, "full_pack")}
+            onClick={() => openUpgradeModal(undefined, "full_pack", "banner")}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -2099,6 +2127,7 @@ export function ParentListCard({
           gift={activeDrawerGift}
           listTitle={list.title}
           hasRadar={hasRadar}
+          isDemo={isDemo}
           logs={list.agentLogs.filter((l) => l.giftId === activeDrawerGift.id)}
           isBusy={isKeyBusy(activeDrawerGift.id)}
           onClose={() => setActiveDrawerGiftId(null)}

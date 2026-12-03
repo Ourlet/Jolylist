@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
+import { trackEvent } from "@/lib/analytics";
 import type { ComparedOffer } from "@/lib/concierge";
 import { resolveThemeStyleAccent } from "@/lib/list-themes";
 import type { GiftList, GiftSuggestion } from "@/lib/mock-data";
@@ -469,6 +470,10 @@ export function GuestListClient({
   function openGiftDrawer(giftId: string) {
     const target = gifts.find((g) => g.id === giftId);
     if (!target) return;
+    trackEvent("gift_drawer_opened", {
+      status: getGiftStatus(target),
+      is_demo: !isSupabaseList,
+    });
     const funded = getGiftFundedCents(target);
     const priceCents = Math.round(target.price * 100);
     const remainingEuros =
@@ -713,6 +718,10 @@ export function GuestListClient({
         }
       }
 
+      trackEvent("rsvp_submitted", {
+        attending: rsvpAttending,
+        is_demo: !isSupabaseList,
+      });
       setRsvpConfirmed({
         guestName: cleanName,
         attending: rsvpAttending,
@@ -883,6 +892,14 @@ export function GuestListClient({
           [drawerGift.id]: false,
         }));
         setGuestMessage("");
+        if (record.participationType === "full_reservation") {
+          trackEvent("gift_reserved", { is_demo: false });
+        } else {
+          trackEvent("gift_pledged", {
+            method: effectivePaymentMethod,
+            is_demo: false,
+          });
+        }
         router.refresh();
         return;
       }
@@ -1021,6 +1038,14 @@ export function GuestListClient({
         [drawerGift.id]: false,
       }));
       setGuestMessage("");
+      if (demoRecord.participationType === "full_reservation") {
+        trackEvent("gift_reserved", { is_demo: true });
+      } else {
+        trackEvent("gift_pledged", {
+          method: effectivePaymentMethod,
+          is_demo: true,
+        });
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -2125,6 +2150,14 @@ export function GuestListClient({
                                     href={href}
                                     target="_blank"
                                     rel="sponsored noopener noreferrer"
+                                    onClick={() =>
+                                      trackEvent("merchant_click", {
+                                        merchant: offer.merchant,
+                                        is_best_price: isCheapest,
+                                        context: "guest",
+                                        is_demo: !isSupabaseList,
+                                      })
+                                    }
                                     className={cn(
                                       "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
                                       idx === 0
