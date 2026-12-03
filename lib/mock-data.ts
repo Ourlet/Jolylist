@@ -267,7 +267,7 @@ const GIFT_CATALOG: CatalogItem[] = [
     aiScore: 96,
     imageUrl: EDITORIAL_IMAGES.robotKit,
     stockStatus: "En stock • Garantie 2 ans",
-    baseReason: "Initiation ludique à la logique algorithmique avec pièces physiques.",
+    baseReason: "Initiation ludique à la logique et au codage avec de vraies pièces.",
   },
   {
     id: "gift-atlas-dinos-sonore",
@@ -320,7 +320,7 @@ const GIFT_CATALOG: CatalogItem[] = [
  * Simule la curation Gemini Pro orchestrée par n8n selon le profil enfant.
  */
 export function generateMockGiftSuggestions(profile: ChildProfile): GiftSuggestion[] {
-  const safeName = profile.childName.trim() || "votre enfant";
+  const safeName = profile.childName.trim() || "ton enfant";
   const selectedPassions =
     profile.passions.length > 0 ? profile.passions : ["Espace", "Dinosaures"];
   const descLower = profile.description.toLowerCase();

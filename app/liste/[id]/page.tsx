@@ -71,7 +71,7 @@ export async function generateMetadata({
     return buildListShareMetadata({
       slug: id,
       title: demo.title,
-      description: `Exemple interactif Jolylist : ${demo.gifts.length} cadeaux pour ${demo.childName} (${demo.occasion}). Réservez sans compte et comparez les meilleurs prix.`,
+      description: `Exemple interactif Jolylist : ${demo.gifts.length} idées pour ${demo.childName} (${demo.occasion}). Réserve sans compte et trouve le meilleur prix.`,
       noIndex: id.toLowerCase() !== "demo",
     });
   }
@@ -93,7 +93,7 @@ export async function generateMetadata({
   return buildListShareMetadata({
     slug: realList.slug,
     title: realList.title,
-    description: `Liste de cadeaux gratuite pour ${realList.childName} (${realList.occasion}) : ${realList.gifts.length} idées sélectionnées. Réservation anti-doublon sans compte et comparateur de prix IA.`,
+    description: `La liste de cadeaux de ${realList.childName} (${realList.occasion}) : ${realList.gifts.length} idées choisies avec soin. Réserve en 1 clic sans compte et achète au meilleur prix.`,
     noIndex: true,
   });
 }
@@ -139,7 +139,7 @@ export default function ListeInvitesPage(props: PageProps<"/liste/[id]">) {
     <Suspense
       fallback={
         <div className="mx-auto max-w-5xl px-4 py-12 text-center text-sm text-muted">
-          Chargement de la liste Jolylist...
+          Chargement de la liste...
         </div>
       }
     >

@@ -20,9 +20,9 @@ const playfairDisplay = Playfair_Display({
 });
 
 const DEFAULT_TITLE =
-  "Jolylist — Listes de cadeaux enfants, comparateur IA & zéro doublon";
+  "Jolylist — La liste de cadeaux enfant sans doublon (et au meilleur prix)";
 const DEFAULT_DESCRIPTION =
-  "Confiez-nous l'âge et les passions de votre enfant. Notre IA imagine une sélection sur-mesure, vos proches réservent sans doublon et achètent au meilleur prix.";
+  "Indique l'âge et les passions de ton enfant : fais le plein d'idées cadeaux sur mesure, partage un joli lien et laisse tes proches réserver sans doublon ni compte.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(LEGAL_CONFIG.appUrl),

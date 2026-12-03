@@ -17,9 +17,9 @@ export default function NotFound() {
             Page ou liste introuvable
           </h1>
           <p className="text-sm leading-relaxed text-muted">
-            Le lien que vous avez suivi est incomplet, expiré, ou cette liste de
-            cadeaux a été clôturée par les parents. Demandez aux parents de vous
-            renvoyer le lien exact de leur liste de cadeaux.
+            Le lien que tu as suivi est peut-être incomplet, expiré, ou cette
+            liste a été clôturée. Demande aux parents de te renvoyer le lien
+            exact de leur liste.
           </p>
         </div>
 
@@ -34,7 +34,7 @@ export default function NotFound() {
 
         <p className="inline-flex items-center gap-1.5 text-xs text-muted">
           <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-          Jolylist — Listes de cadeaux enfants &amp; comparateur IA
+          Jolylist — Des listes de cadeaux simples, jolies et sans doublon.
         </p>
       </div>
     </div>

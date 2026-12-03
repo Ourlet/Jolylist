@@ -161,7 +161,7 @@ export async function compareGiftPricesWithCache(
         : 0;
     const nowIso = new Date().toISOString();
 
-    const agentLogDetail = `Vérification instantanée depuis le cache mutualisé 24h (${cachedOffers.length} offre(s) comparées).`;
+    const agentLogDetail = `Offres récentes vérifiées (${cachedOffers.length} boutique(s) comparée(s)).`;
     const proposal: PurchaseProposal = {
       checkedAt: nowIso,
       source: "price-cache-24h",
@@ -170,7 +170,7 @@ export async function compareGiftPricesWithCache(
       recommendedUrl: bestOffer?.url ?? input.externalUrl ?? null,
       savingsEuros,
       stockConfirmed: bestOffer ? bestOffer.inStock !== false : true,
-      badge: "Comparatif IA • Cache 24h",
+      badge: "Prix vérifiés",
       agentLogDetail,
       offers: cachedOffers,
     };
@@ -192,7 +192,7 @@ export async function compareGiftPricesWithCache(
         status: "done",
         title: `Comparatif instantané : ${input.giftTitle}`,
         detail: agentLogDetail,
-        badge: "Cache prix 24h",
+        badge: "Prix récents",
       }),
     ]);
 
@@ -254,7 +254,7 @@ export async function compareGiftPricesWithCache(
     verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
     verifiedUrl: n8nData?.verifiedUrl ?? input.externalUrl ?? null,
     stockConfirmed: n8nData?.stockConfirmed ?? true,
-    badge: n8nData?.badge ?? "Comparatif IA",
+    badge: n8nData?.badge ?? "Prix comparés",
     agentLogDetail: n8nData?.agentLogDetail,
     comparedOffers: n8nData?.comparedOffers,
   });
@@ -320,7 +320,7 @@ export async function compareGiftPricesWithCache(
       status: "done",
       title: `Comparatif multi-marchands : ${input.giftTitle}`,
       detail: proposal.agentLogDetail,
-      badge: "Comparatif IA",
+      badge: "Prix comparés",
     }),
   ]);
 

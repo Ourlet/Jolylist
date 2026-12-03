@@ -5,7 +5,7 @@ import { LEGAL_CONFIG, isMediatorConfigured } from "@/lib/legal-config";
 export const metadata: Metadata = {
   title: "Conditions Générales d'Utilisation et de Vente (CGU / CGV) — Jolylist",
   description:
-    "Conditions générales d'utilisation de Jolylist et conditions générales de vente des Pass numériques (Radar Prix IA, Pack Fête, Pack Complet).",
+    "Conditions générales d'utilisation de Jolylist et conditions générales de vente des Pass numériques (Radar Prix, Pack Fête, Pack Complet).",
   robots: {
     index: false,
     follow: false,
@@ -113,7 +113,7 @@ export default function CgvPage() {
               lorsque le Parent active cette option, Jolylist se limite à
               enregistrer la promesse de participation de l&apos;Invité (mise à
               jour indicative de la jauge) et à lui communiquer les coordonnées
-              choisies par le Parent (IBAN / QR code SEPA, contact Twint ou
+              choisies par le Parent (IBAN / QR code SEPA, contact TWINT ou
               Wero, ou lien vers une cagnotte externe telle que PayPal, Lydia ou
               Leetchi).
             </p>
@@ -153,7 +153,7 @@ export default function CgvPage() {
                 <tbody className="divide-y divide-[#EFE8DC]">
                   <tr>
                     <td className="px-4 py-3 font-semibold text-[#1F4E3D]">
-                      Radar Prix IA
+                      Radar Prix
                     </td>
                     <td className="px-4 py-3 font-semibold">4,90&nbsp;€</td>
                     <td className="px-4 py-3 text-[#665D55]">
@@ -168,9 +168,9 @@ export default function CgvPage() {
                     </td>
                     <td className="px-4 py-3 font-semibold">7,90&nbsp;€</td>
                     <td className="px-4 py-3 text-[#665D55]">
-                      5 thèmes visuels et bannière, invitations IA avec QR code
+                      5 thèmes visuels et bannière, invitations personnalisées avec QR code
                       imprimable PDF, suivi RSVP &amp; allergies, remerciements
-                      IA personnalisés.
+                      personnalisés.
                     </td>
                   </tr>
                   <tr>
@@ -179,7 +179,7 @@ export default function CgvPage() {
                     </td>
                     <td className="px-4 py-3 font-semibold">9,90&nbsp;€</td>
                     <td className="px-4 py-3 text-[#665D55]">
-                      L&apos;ensemble des fonctionnalités Radar Prix IA et Pack
+                      L&apos;ensemble des fonctionnalités Radar Prix et Pack
                       Fête réunies pour une liste.
                     </td>
                   </tr>

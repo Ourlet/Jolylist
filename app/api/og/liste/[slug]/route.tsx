@@ -52,9 +52,9 @@ export async function GET(
 
   const subtitleText = list
     ? giftsCount > 0
-      ? `${giftsCount} cadeau${giftsCount > 1 ? "x" : ""} choisis avec soin • ${reservedCount}/${giftsCount} réservé${reservedCount > 1 ? "s" : ""} (zéro doublon)`
-      : "Liste gratuite • Zéro doublon • Comparateur de prix IA"
-    : "Réservez un cadeau sans créer de compte et profitez du comparateur de prix IA.";
+      ? `${giftsCount} cadeau${giftsCount > 1 ? "x" : ""} choisi${giftsCount > 1 ? "s" : ""} avec soin • ${reservedCount}/${giftsCount} déjà réservé${reservedCount > 1 ? "s" : ""}`
+      : "Liste gratuite • Zéro doublon • Meilleurs prix vérifiés"
+    : "Réserve un cadeau sans créer de compte et trouve le meilleur prix en un clic.";
 
   const progressWidthPct = list ? Math.max(pct, 6) : 35;
 
@@ -216,7 +216,7 @@ export async function GET(
             Liste gratuite • Zéro doublon sans compte
           </div>
           <div style={{ display: "flex", color: "#C65D3B", fontWeight: 700 }}>
-            Comparateur de prix IA
+            Meilleurs prix vérifiés
           </div>
         </div>
       </div>

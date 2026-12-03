@@ -46,7 +46,7 @@ export function GiftAgentStepper({
     },
     {
       id: "compared",
-      label: "Comparé IA",
+      label: "Prix vérifiés",
       state: isCompared ? "done" : isTaken ? "upcoming" : "current",
     },
     {
@@ -55,7 +55,7 @@ export function GiftAgentStepper({
         gift.status === "purchased"
           ? "Offert"
           : gift.status === "funded"
-            ? "Financé"
+            ? "Offert"
             : "Réservé",
       state: isTaken ? "done" : isCompared || isFunding ? "current" : "upcoming",
     },
@@ -70,13 +70,13 @@ export function GiftAgentStepper({
     gift.status === "purchased"
       ? `Offert ✓`
       : gift.status === "funded"
-        ? `Financé à 100 % (${formatEuro(gift.fundedEuros)}) ✓`
+        ? `Offert à 100 % (${formatEuro(gift.fundedEuros)}) ✓`
         : gift.status === "funding"
           ? `${formatEuro(gift.fundedEuros)} / ${formatEuro(gift.price)} promis`
           : gift.status === "reserved"
             ? `Réservé par ${gift.reservation?.guestName || "un proche"}`
             : hasSavings
-              ? `Meilleur prix IA : ${formatEuro(gift.bestPriceEuros!)}`
+              ? `Meilleur prix : ${formatEuro(gift.bestPriceEuros!)}`
               : isCompared
                 ? `${gift.comparedOffers.length} offre(s) comparée(s)`
                 : "Prêt à comparer les prix";
@@ -146,7 +146,7 @@ export function GiftAgentStepper({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-semibold text-forest-ink">
-            Détails &amp; IA ({logs.length})
+            Détails &amp; prix ({logs.length})
             <ChevronRight className="h-3 w-3" />
           </span>
         </button>

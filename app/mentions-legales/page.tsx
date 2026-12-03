@@ -152,7 +152,7 @@ export default function MentionsLegalesPage() {
               Les achats de cadeaux s&apos;effectuent directement sur les sites
               des marchands partenaires, et les participations financières
               partielles éventuelles s&apos;effectuent directement entre
-              particuliers (virement bancaire, Twint, Wero ou lien de cagnotte
+              particuliers (virement bancaire, TWINT, Wero ou lien de cagnotte
               externe choisi par le parent), sans aucune commission ni
               intervention de Jolylist.
             </p>

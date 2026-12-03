@@ -141,14 +141,14 @@ export function EventPackStudio({
   const handleGenerateInvitation = async () => {
     if (!hasEventPack) {
       onOpenUpgradePass(
-        "Débloquez le générateur d'invitations IA et le QR code imprimable avec le Pack Fête (7,90 €).",
+        "Débloque les invitations prêtes à envoyer et la carte QR imprimable avec le Pack Fête (7,90 €).",
         "event_pack"
       );
       return;
     }
 
     if (isDemo && onDemoChange) {
-      const sample = `Vous êtes chaleureusement invité(e) à célébrer ${list.title} !\n\n🕒 ${eventTime || "14h30"} • 📍 ${eventLocation || "À la maison"}\n\nConfirmez votre présence et découvrez les idées cadeaux ici :\n${publicListUrl}`;
+      const sample = `Tu es chaleureusement invité(e) à célébrer ${list.title} !\n\n🕒 ${eventTime || "14h30"} • 📍 ${eventLocation || "À la maison"}\n\nConfirme ta présence et découvre les idées cadeaux ici :\n${publicListUrl}`;
       setInvitationText(sample);
       onDemoChange({
         ...list,
@@ -188,7 +188,7 @@ export function EventPackStudio({
   const handleSaveStudioSettings = async () => {
     if (!hasEventPack) {
       onOpenUpgradePass(
-        "Les réglages du Studio Invitation et RSVP nécessitent le Pack Fête (7,90 €).",
+        "Les réglages d'invitation et de suivi des présences sont inclus dans le Pack Fête (7,90 €).",
         "event_pack"
       );
       return;
@@ -235,7 +235,7 @@ export function EventPackStudio({
   const handlePrintCard = () => {
     if (!hasEventPack) {
       onOpenUpgradePass(
-        "L'export PDF / impression du carton avec QR Code est inclus dans le Pack Fête (7,90 €).",
+        "La carte d'invitation PDF avec QR code est incluse dans le Pack Fête (7,90 €).",
         "event_pack"
       );
       return;
@@ -254,14 +254,14 @@ export function EventPackStudio({
   const handleCopyWhatsapp = async () => {
     if (!hasEventPack) {
       onOpenUpgradePass(
-        "Le partage WhatsApp clé-en-main du carton d'invitation est inclus dans le Pack Fête (7,90 €).",
+        "Le partage WhatsApp de l'invitation est inclus dans le Pack Fête (7,90 €).",
         "event_pack"
       );
       return;
     }
     const content =
       invitationText.trim() ||
-      `Bonjour ! Voici l'invitation pour ${list.title}${eventTime ? ` (${eventTime})` : ""}${eventLocation ? ` à ${eventLocation}` : ""} : ${publicListUrl}`;
+      `Coucou ! Voici l'invitation pour ${list.title}${eventTime ? ` (${eventTime})` : ""}${eventLocation ? ` à ${eventLocation}` : ""} : ${publicListUrl}`;
     try {
       await navigator.clipboard.writeText(content);
       setCopiedWhatsapp(true);
@@ -277,7 +277,7 @@ export function EventPackStudio({
   ) => {
     if (!hasEventPack) {
       onOpenUpgradePass(
-        "Les remerciements personnalisés par IA sont inclus dans le Pack Fête (7,90 €).",
+        "Les petits mots de remerciement personnalisés sont inclus dans le Pack Fête (7,90 €).",
         "event_pack"
       );
       return;
@@ -286,7 +286,7 @@ export function EventPackStudio({
       const part = list.participations.find((p) => p.id === participationId);
       setThankYouTexts((prev) => ({
         ...prev,
-        [participationId]: `Un grand merci ${part?.guestName || "cher proche"} pour votre belle attention à l'occasion de ${list.title} ! Nous avons hâte de vous voir très vite.`,
+        [participationId]: `Un grand merci ${part?.guestName || "pour ton geste"} pour cette belle attention à l'occasion de ${list.title} ! On a vraiment hâte de te voir très vite.`,
       }));
       onNotice("Message de remerciement généré (démo) ✓");
       return;
@@ -337,11 +337,11 @@ export function EventPackStudio({
         <div>
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-forest-ink">
             <CalendarHeart className="h-4 w-4 shrink-0 text-terracotta" />
-            Pack Fête Clé-en-Main
+            Pack Fête
           </span>
           <p className="mt-0.5 text-[11px] text-muted">
-            Invitations IA + QR Code imprimable, suivi RSVP/allergies et
-            remerciements personnalisés.
+            Textes d&apos;invitation, carte PDF avec QR code, suivi des
+            présences/allergies et petits mots de merci.
           </p>
         </div>
 
@@ -350,7 +350,7 @@ export function EventPackStudio({
             type="button"
             onClick={() =>
               onOpenUpgradePass(
-                "Débloquez le Studio Invitation, le QR Code PDF, le RSVP et les remerciements IA.",
+                "Débloque les invitations prêtes à envoyer, la carte PDF avec QR code, le suivi des présences et les mots de merci.",
                 "event_pack"
               )
             }
@@ -439,7 +439,7 @@ export function EventPackStudio({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              Générer le texte par IA
+              Rédiger une invitation pour moi
             </button>
           </div>
 
@@ -450,7 +450,7 @@ export function EventPackStudio({
             maxLength={2000}
             value={invitationText}
             onChange={(e) => setInvitationText(e.target.value)}
-            placeholder="Cliquez sur « Générer le texte par IA » ou rédigez votre carton d'invitation..."
+            placeholder="Clique sur « Rédiger une invitation pour moi » ou écris ton propre texte..."
             className="w-full rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
           />
 
@@ -541,7 +541,7 @@ export function EventPackStudio({
                 )}
               >
                 {invitationText.trim() ||
-                  "Votre invitation personnalisée apparaîtra ici avec le QR code vers la liste et le RSVP."}
+                  "Ton carton d'invitation apparaîtra ici avec le QR code vers la liste."}
               </p>
             </div>
 
@@ -549,7 +549,7 @@ export function EventPackStudio({
               <div className="min-w-0 space-y-1.5">
                 <JolylistLogo size="sm" />
                 <p className="text-[11px] font-bold text-forest-ink">
-                  Scannez pour voir la liste &amp; confirmer
+                  Scanne pour voir la liste &amp; confirmer
                 </p>
                 <p className="truncate text-[10px] text-muted">
                   {publicListUrl}
@@ -571,7 +571,7 @@ export function EventPackStudio({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
             <Users className="h-4 w-4 shrink-0 text-forest" />
-            Suivi RSVP &amp; Allergies
+            Présences &amp; allergies
           </span>
           {rsvpSummary && (
             <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
@@ -594,17 +594,16 @@ export function EventPackStudio({
 
         {!hasEventPack ? (
           <p className="mt-2 text-muted">
-            Activez le Pack Fête pour recueillir les présences et allergies
-            alimentaires directement via le bandeau RSVP en haut de votre page
-            invité.
+            Active le Pack Fête pour recueillir les présences et allergies
+            alimentaires directement en haut de ta liste.
           </p>
         ) : rsvpLoading ? (
           <p className="mt-2 text-muted">Chargement des réponses RSVP...</p>
         ) : rsvps.length === 0 ? (
           <p className="mt-2 text-muted">
-            Aucune réponse RSVP reçue pour le moment. Vos proches peuvent
-            répondre directement depuis le bandeau « Confirmer ma présence » en
-            haut de votre page invité.
+            Aucune réponse pour le moment. Tes proches peuvent répondre
+            directement depuis le bandeau « Confirmer ma présence » en haut de
+            ta liste.
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
@@ -663,15 +662,14 @@ export function EventPackStudio({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
             <Heart className="h-4 w-4 shrink-0 text-terracotta" />
-            Remerciements personnalisés IA ({activeParticipations.length})
+            Petits mots de remerciement ({activeParticipations.length})
           </span>
         </div>
 
         {activeParticipations.length === 0 ? (
           <p className="mt-2 text-muted">
-            Les proches qui réservent ou participent sur votre liste publique
-            apparaîtront automatiquement ici dès leur engagement pour que vous
-            puissiez générer et envoyer leur mot de remerciement.
+            Dès qu&apos;un proche réserve ou participe à un cadeau, il apparaît
+            ici pour que tu puisses lui envoyer un petit mot de merci.
           </p>
         ) : (
           <div className="mt-3 space-y-3">
@@ -769,8 +767,8 @@ export function EventPackStudio({
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[11px] text-muted">
                             <Mail className="h-3 w-3" />
-                            Pas d&apos;e-mail saisi par l&apos;invité (copiez via
-                            WhatsApp)
+                            Pas d&apos;e-mail laissé par ce proche (copie le texte
+                            pour WhatsApp ou SMS)
                           </span>
                         )}
                       </div>

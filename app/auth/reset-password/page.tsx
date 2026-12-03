@@ -154,7 +154,7 @@ export default function ResetPasswordPage() {
                 </p>
                 <p className="mt-1">
                   {errorMsg ||
-                    "Ce lien a peut-être déjà été utilisé ou sa validité a expiré. Demandez un nouveau lien depuis la page de connexion."}
+                    "Ce lien a peut-être déjà été utilisé ou sa validité a expiré. Demande un nouveau lien depuis la page de connexion."}
                 </p>
               </div>
             </div>
@@ -176,7 +176,7 @@ export default function ResetPasswordPage() {
                   Mot de passe mis à jour avec succès ✓
                 </p>
                 <p className="mt-1">
-                  Redirection vers votre Dashboard Parent en cours...
+                  Redirection vers tes listes en cours...
                 </p>
               </div>
             </div>
@@ -184,7 +184,7 @@ export default function ResetPasswordPage() {
               href="/dashboard"
               className="rounded-sm bg-forest px-4 py-2.5 text-center text-xs font-semibold text-white hover:opacity-95"
             >
-              Accéder à mon Dashboard →
+              Accéder à mes listes →
             </Link>
           </div>
         )}
@@ -192,8 +192,8 @@ export default function ResetPasswordPage() {
         {status === "ready" && (
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <p className="text-xs leading-relaxed text-muted">
-              Choisissez un nouveau mot de passe d&apos;au moins 10 caractères pour
-              sécuriser votre espace parent.
+              Choisis un nouveau mot de passe d&apos;au moins 10 caractères pour
+              sécuriser ton compte.
             </p>
 
             <input

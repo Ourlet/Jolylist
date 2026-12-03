@@ -408,7 +408,7 @@ export function ParentListCard({
       ) {
         const msg =
           data.error ||
-          "La génération IA gratuite a déjà été utilisée sur cette liste. Passez au Radar Prix IA pour générer en illimité.";
+          "Tu as déjà utilisé ta sélection gratuite sur cette liste. Active le Radar Prix pour des idées à volonté.";
         setAiError(msg);
         openUpgradeModal(msg, "radar_pack");
         return;
@@ -416,7 +416,7 @@ export function ParentListCard({
 
       if (!res.ok || !data.ok || !Array.isArray(data.suggestions)) {
         setAiError(
-          data.error || "Impossible de charger les suggestions IA pour le moment."
+          data.error || "Impossible de trouver des idées pour le moment."
         );
         return;
       }
@@ -427,7 +427,7 @@ export function ParentListCard({
         void onRefresh();
       }
     } catch {
-      setAiError("Erreur réseau lors de l'appel à l'IA de suggestion.");
+      setAiError("Oups, la connexion a été interrompue. Réessaie dans un instant.");
     } finally {
       setIsLoadingAi(false);
     }
@@ -489,8 +489,8 @@ export function ParentListCard({
     }
     onNotice(
       nextChecked
-        ? "Votre adresse postale sera transmise aux proches après leur réservation ✓"
-        : "Votre adresse postale reste masquée après réservation."
+        ? "Ton adresse sera partagée uniquement au proche qui réserve un cadeau entier ✓"
+        : "Ton adresse reste masquée après réservation."
     );
     await onRefresh();
   };
@@ -511,7 +511,7 @@ export function ParentListCard({
     const ibanClean = paymentIban.replace(/\s+/g, "").toUpperCase();
     if (ibanClean && !isValidIban(ibanClean)) {
       onNotice(
-        "L'IBAN saisi n'est pas valide (vérifiez le code pays et les chiffres)."
+        "L'IBAN saisi n'est pas valide (vérifie le code pays et les chiffres)."
       );
       return;
     }
@@ -723,9 +723,9 @@ export function ParentListCard({
           timestamp: "À l'instant",
           listTitle: list.title,
           status: "done",
-          title: `Comparatif IA prêt : ${gift.title}`,
+          title: `Meilleur prix vérifié : ${gift.title}`,
           detail: `Meilleur prix trouvé chez Fnac à ${formatEuro(discounted)} (-${formatEuro(gift.price - discounted)}).`,
-          badge: "Comparatif IA",
+          badge: "Prix vérifiés",
         };
         onDemoChange({
           ...list,
@@ -741,7 +741,7 @@ export function ParentListCard({
           ),
           agentLogs: [demoLog, ...(list.agentLogs ?? [])],
         });
-        onNotice(`Comparatif IA mis à jour pour « ${gift.title} » ✓`);
+        onNotice(`Prix actualisés pour « ${gift.title} » ✓`);
         return;
       }
 
@@ -762,12 +762,12 @@ export function ParentListCard({
         ) {
           openUpgradeModal(
             res.error ||
-              "Le comparateur multi-marchands est inclus avec le Pass Radar Prix IA (4,90 €) ou le Pack Complet.",
+              "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
             "radar_pack"
           );
           return;
         }
-        onNotice(res.error || "Erreur lors du comparatif multi-marchands.");
+        onNotice(res.error || "Impossible de comparer les prix pour le moment.");
         return;
       }
 
@@ -777,8 +777,8 @@ export function ParentListCard({
           : "";
       onNotice(
         res.fromCache
-          ? `Offres instantanées (cache 24h) chargées pour « ${gift.title} »${savingsMsg} ✓`
-          : `Comparatif multi-marchands actualisé pour « ${gift.title} »${savingsMsg} ✓`
+          ? `Meilleurs prix chargés pour « ${gift.title} »${savingsMsg} ✓`
+          : `Prix actualisés pour « ${gift.title} »${savingsMsg} ✓`
       );
       await onRefresh();
     } finally {
@@ -816,7 +816,7 @@ export function ParentListCard({
       onNotice(res.error || "Impossible de libérer ce cadeau.");
       return;
     }
-    onNotice(`« ${gift.title} » est à nouveau disponible pour vos proches ✓`);
+    onNotice(`« ${gift.title} » est à nouveau disponible pour tes proches ✓`);
     await onRefresh();
   };
 
@@ -1058,7 +1058,7 @@ export function ParentListCard({
         }
       : list.premiumTier === "radar_pack"
       ? {
-          label: "Radar IA",
+          label: "Radar Prix",
           className: "bg-forest-soft text-forest-ink",
         }
       : {
@@ -1144,7 +1144,7 @@ export function ParentListCard({
             href={`/liste/${list.slug}`}
             className="inline-flex items-center gap-1.5 rounded-sm border border-forest/35 bg-forest-soft/60 px-3.5 py-2 text-xs font-semibold text-forest-ink hover:bg-forest hover:text-white"
           >
-            <span>Aperçu Vue Invité</span>
+            <span>Aperçu invité</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
 
@@ -1167,8 +1167,8 @@ export function ParentListCard({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="font-serif text-lg font-bold tabular-nums text-ink">
-              {financedOrReservedCount} / {totalGiftsCount} cadeaux financés ou
-              réservés
+              {financedOrReservedCount} / {totalGiftsCount} cadeaux réservés ou
+              offerts
             </span>
             <span className="font-semibold tabular-nums text-forest">
               ({giftCompletionPct} %)
@@ -1191,7 +1191,7 @@ export function ParentListCard({
             {totalSavingsEuros > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-terracotta-soft px-2.5 py-0.5 text-[11px] font-bold text-terracotta-ink">
                 <Tag className="h-3 w-3" />-{formatEuro(totalSavingsEuros)}{" "}
-                détectés IA
+                économisés
               </span>
             )}
           </div>
@@ -1210,7 +1210,8 @@ export function ParentListCard({
           <div className="space-y-1">
             <p className="inline-flex items-center gap-1.5 font-bold text-ink">
               <Crown className="h-4 w-4 text-amber-700" />
-              Passez à la vitesse supérieure sans abonnement (paiement unique)
+              Besoin d&apos;un coup de pouce en plus ? (paiement unique, sans
+              abonnement)
             </p>
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
               {!hasRadar && (
@@ -1219,7 +1220,7 @@ export function ParentListCard({
                   onClick={() => openUpgradeModal(undefined, "radar_pack")}
                   className="rounded-full border border-forest/30 bg-white px-2.5 py-0.5 font-semibold text-forest-ink hover:bg-forest-soft"
                 >
-                  Radar Prix IA — 4,90 €
+                  Radar Prix — 4,90 €
                 </button>
               )}
               {!hasEventPack && (
@@ -1228,7 +1229,7 @@ export function ParentListCard({
                   onClick={() => openUpgradeModal(undefined, "event_pack")}
                   className="rounded-full border border-terracotta/30 bg-white px-2.5 py-0.5 font-semibold text-terracotta-ink hover:bg-terracotta-soft"
                 >
-                  Pack Fête Clé-en-Main — 7,90 €
+                  Pack Fête — 7,90 €
                 </button>
               )}
               <button
@@ -1334,12 +1335,12 @@ export function ParentListCard({
                   />
                   <div>
                     <span className="font-semibold text-ink">
-                      Activer la participation partielle (100 % gratuit, argent
-                      reçu directement chez vous)
+                      Activer les cadeaux à plusieurs (100 % gratuit, reçu
+                      directement chez toi)
                     </span>
                     <p className="text-[11px] text-muted">
-                      Zéro commission Jolylist : les proches règlent par
-                      virement/Twint/Wero ou sur votre lien externe.
+                      0 % de commission : tes proches participent par TWINT,
+                      Wero, virement ou via ta cagnotte.
                     </p>
                   </div>
                 </label>
@@ -1359,7 +1360,7 @@ export function ParentListCard({
                   {/* Scénario 1 : Virement / Paiement direct */}
                   <div className="space-y-2.5 rounded-lg border border-cream-dark bg-cream/35 p-3">
                     <p className="font-bold text-ink">
-                      Scénario 1 — Virement bancaire / Twint / Wero (0 % frais)
+                      Option 1 — Virement bancaire, TWINT ou Wero (0 % de frais)
                     </p>
                     <input
                       type="text"
@@ -1373,7 +1374,7 @@ export function ParentListCard({
                     <div>
                       <div className="mb-1 flex items-center justify-between">
                         <span className="text-[11px] font-medium text-muted">
-                          IBAN (FR / CH / UE)
+                          IBAN (CH / FR / UE)
                         </span>
                         {ibanPreviewValid !== null && (
                           <span
@@ -1406,7 +1407,7 @@ export function ParentListCard({
                         value={paymentBic}
                         disabled={savingSettings}
                         onChange={(e) => setDraftBic(e.target.value)}
-                        placeholder="BIC (optionnel)"
+                        placeholder="BIC (facultatif)"
                         aria-label="BIC"
                         className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 font-mono text-xs uppercase outline-none focus:border-forest"
                       />
@@ -1415,8 +1416,8 @@ export function ParentListCard({
                         value={paymentTwintPhone}
                         disabled={savingSettings}
                         onChange={(e) => setDraftTwint(e.target.value)}
-                        placeholder="Twint (+41...)"
-                        aria-label="Numéro Twint"
+                        placeholder="TWINT (+41...)"
+                        aria-label="Numéro TWINT"
                         className="rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
                       />
                       <input
@@ -1432,8 +1433,8 @@ export function ParentListCard({
                     <p className="inline-flex items-start gap-1.5 text-[11px] text-muted">
                       <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
                       <span>
-                        Votre IBAN n&apos;est jamais public sur Google : il est
-                        uniquement révélé aux proches qui valident une
+                        Ton IBAN n&apos;est jamais public : il n&apos;est
+                        affiché qu&apos;aux proches qui valident une
                         participation.
                       </span>
                     </p>
@@ -1442,7 +1443,7 @@ export function ParentListCard({
                   {/* Scénario 2 : Cagnotte externe */}
                   <div className="space-y-2.5 rounded-lg border border-cream-dark bg-cream/35 p-3">
                     <p className="font-bold text-ink">
-                      Scénario 2 — Lien de cagnotte externe
+                      Option 2 — Lien de cagnotte externe
                     </p>
                     <input
                       type="url"
@@ -1463,8 +1464,8 @@ export function ParentListCard({
                       className="w-full rounded-md border border-cream-dark bg-white px-2.5 py-1.5 text-xs outline-none focus:border-forest"
                     />
                     <p className="text-[11px] text-muted">
-                      Combinable avec le virement direct : le proche choisit son
-                      moyen favori après sa promesse de don.
+                      Combinable avec le virement direct : tes proches
+                      choisissent leur moyen préféré.
                     </p>
                   </div>
                 </div>
@@ -1519,7 +1520,7 @@ export function ParentListCard({
             )}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Suggestions IA
+            Idées cadeaux
           </button>
 
           <button
@@ -1596,12 +1597,12 @@ export function ParentListCard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="font-serif text-base font-bold text-ink">
-                    Suggestions personnalisées par IA
+                    Idées sur mesure
                   </h4>
                   <p className="text-xs text-muted">
                     {hasRadar
-                      ? "Radar Prix IA actif : générations d'idées illimitées."
-                      : `Plan gratuit : ${Math.min(1, list.aiGenerationsUsed)} / 1 génération IA gratuite utilisée sur cette liste.`}
+                      ? "Radar Prix actif : idées cadeaux à volonté."
+                      : `Formule gratuite : ${Math.min(1, list.aiGenerationsUsed)} / 1 sélection d'idées utilisée sur cette liste.`}
                   </p>
                 </div>
                 <button
@@ -1675,7 +1676,7 @@ export function ParentListCard({
               {aiReasoningSummary && (
                 <p className="text-[11px] text-muted">
                   <strong className="text-ink">
-                    {aiEngineLabel || "IA"} :
+                    {aiEngineLabel || "Sélection"} :
                   </strong>{" "}
                   {aiReasoningSummary}
                 </p>
@@ -1737,7 +1738,7 @@ export function ParentListCard({
           ) : (
             <form onSubmit={handleAddGiftFromUrl} className="space-y-3 text-xs">
               <h4 className="font-serif text-base font-bold text-ink">
-                Ajouter un cadeau par lien URL ou saisie directe
+                Ajouter un cadeau par lien ou à la main
               </h4>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -1777,7 +1778,7 @@ export function ParentListCard({
                   type="text"
                   value={newMerchant}
                   onChange={(e) => setNewMerchant(e.target.value)}
-                  placeholder="Marchand (ex : Fnac)"
+                  placeholder="Boutique (ex : Fnac)"
                   className="rounded-lg border border-cream-dark bg-white px-3 py-2"
                 />
                 <input
@@ -1884,7 +1885,7 @@ export function ParentListCard({
                       </span>
                     ) : gift.status === "funded" ? (
                       <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                        Financé 100 % ✓
+                        Offert à 100 % ✓
                       </span>
                     ) : gift.status === "funding" ? (
                       <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
@@ -1902,7 +1903,7 @@ export function ParentListCard({
 
                     {hasSavings && (
                       <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                        -{formatEuro(savedEuros)} IA
+                        -{formatEuro(savedEuros)}
                       </span>
                     )}
                   </div>

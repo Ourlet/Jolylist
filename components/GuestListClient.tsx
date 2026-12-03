@@ -287,7 +287,7 @@ export function GuestListClient({
                 parsed.participationType === "partial_pledge"
                   ? "partial_pledge"
                   : "full_reservation",
-              guestName: parsed.guestName || "Vous",
+              guestName: parsed.guestName || "Toi",
               paymentReference: parsed.paymentReference || "JL-RESERVE",
               amountEuros:
                 typeof parsed.amountEuros === "number"
@@ -322,7 +322,7 @@ export function GuestListClient({
               participationId: parsedLegacy.reservationId,
               cancelToken: parsedLegacy.cancelToken,
               participationType: "full_reservation",
-              guestName: parsedLegacy.guestName || "Vous",
+              guestName: parsedLegacy.guestName || "Toi",
               paymentReference: "JL-RESERVE",
               amountEuros: gift.price,
               paymentMethod: "direct_purchase",
@@ -681,7 +681,7 @@ export function GuestListClient({
     e.preventDefault();
     const cleanName = rsvpGuestName.trim();
     if (!cleanName) {
-      setRsvpError("Veuillez indiquer votre prénom/nom.");
+      setRsvpError("Indique ton prénom ou ton nom pour prévenir les parents.");
       return;
     }
     setRsvpError(null);
@@ -705,7 +705,7 @@ export function GuestListClient({
         const data = (await res.json()) as { ok?: boolean; error?: string };
         if (!res.ok || !data.ok) {
           throw new Error(
-            data.error || "Impossible d'enregistrer votre réponse RSVP."
+            data.error || "Impossible d'enregistrer ta réponse pour le moment."
           );
         }
       }
@@ -721,7 +721,7 @@ export function GuestListClient({
       setRsvpError(
         err instanceof Error
           ? err.message
-          : "Erreur lors de l'envoi de votre présence."
+          : "Oups, l'envoi a échoué. Réessaie dans un instant."
       );
     } finally {
       setRsvpSubmitting(false);
@@ -734,7 +734,7 @@ export function GuestListClient({
 
     const cleanName = guestName.trim();
     if (!cleanName) {
-      setErrorMsg("Veuillez saisir votre prénom pour éviter tout doublon.");
+      setErrorMsg("Indique ton prénom pour bloquer ce cadeau sans doublon.");
       return;
     }
 
@@ -743,7 +743,7 @@ export function GuestListClient({
       drawerEffectiveTab === "partial" &&
       (!Number.isFinite(parsedAmount) || parsedAmount < 1 || parsedAmount > 50_000)
     ) {
-      setErrorMsg("Veuillez saisir un montant valide (minimum 1 €).");
+      setErrorMsg("Indique un montant valide (minimum 1 €).");
       return;
     }
 
@@ -805,7 +805,7 @@ export function GuestListClient({
             router.refresh();
           }
           throw new Error(
-            data.error || "Impossible d'enregistrer votre participation."
+            data.error || "Impossible d'enregistrer ta participation pour le moment."
           );
         }
 
@@ -1022,7 +1022,7 @@ export function GuestListClient({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Impossible d'enregistrer votre participation."
+          : "Impossible d'enregistrer ta participation pour le moment."
       );
     } finally {
       setSubmitting(false);
@@ -1070,7 +1070,7 @@ export function GuestListClient({
 
         if (!res.ok || !data.ok) {
           throw new Error(
-            data.error || "Impossible de mettre à jour votre participation."
+            data.error || "Impossible de mettre à jour ta participation pour le moment."
           );
         }
 
@@ -1173,7 +1173,7 @@ export function GuestListClient({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Erreur lors de la mise à jour de votre participation."
+          : "Oups, la mise à jour a échoué. Réessaie dans un instant."
       );
     } finally {
       setUpdatingParticipation(false);
@@ -1247,15 +1247,14 @@ export function GuestListClient({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/75 px-4 py-2.5 text-xs text-forest-ink">
             <span className="inline-flex items-center gap-2 font-medium">
               <Eye className="h-4 w-4 shrink-0 text-forest" />
-              Aperçu Vue Invité — Vous voyez cette liste exactement comme vos
-              proches.
+              Aperçu invité — Tu vois cette liste exactement comme tes proches.
             </span>
             <Link
               href={`/dashboard/liste/${encodeURIComponent(initialList.id)}`}
               className="inline-flex items-center gap-1 font-bold text-forest hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Retour à la gestion de liste
+              Retour à ma liste
             </Link>
           </div>
         )}
@@ -1303,8 +1302,9 @@ export function GuestListClient({
                   activeTheme.textClass
                 )}
               >
-                Cliquez sur un cadeau ci-dessous pour l&apos;offrir sans doublon
-                {canPartialFundList ? " ou participer librement sans frais" : ""}.
+                {canPartialFundList
+                  ? "Choisis un cadeau ci-dessous pour l'offrir en entier ou participer à plusieurs, sans aucun frais."
+                  : "Choisis un cadeau ci-dessous pour le réserver sans doublon."}
               </p>
             )}
 
@@ -1333,7 +1333,7 @@ export function GuestListClient({
               {canPartialFundList && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-forest/25 bg-white/95 px-3 py-1.5 text-xs font-semibold text-forest-ink shadow-2xs">
                   <Wallet className="h-3.5 w-3.5 text-forest" />
-                  Participation libre 0 % frais
+                  Cadeaux à plusieurs • 0 % de frais
                 </span>
               )}
             </div>
@@ -1351,14 +1351,14 @@ export function GuestListClient({
                     <p className="font-serif text-sm font-bold text-ink">
                       {rsvpConfirmed
                         ? `Présence enregistrée (${rsvpConfirmed.guestName})`
-                        : "Vous venez à la fête ?"}
+                        : "Tu viens à la fête ?"}
                     </p>
                     <p className="text-[11px] leading-snug text-muted">
                       {rsvpConfirmed
                         ? rsvpConfirmed.attending
                           ? `${rsvpConfirmed.adultsCount} adulte(s) • ${rsvpConfirmed.childrenCount} enfant(s)`
                           : "Réponse enregistrée : absent(e)"
-                        : "Confirmez votre présence et signalez d'éventuelles allergies alimentaires aux parents."}
+                        : "Confirme ta présence et indique les éventuelles allergies alimentaires aux parents."}
                     </p>
                     {(initialList.eventDateLabel ||
                       formattedEventTime ||
@@ -1399,7 +1399,7 @@ export function GuestListClient({
                     <CalendarHeart className="h-3.5 w-3.5" />
                     {rsvpOpen
                       ? "Fermer le formulaire"
-                      : "Confirmer ma présence (RSVP)"}
+                      : "Confirmer ma présence"}
                   </button>
                 ) : (
                   <button
@@ -1427,7 +1427,7 @@ export function GuestListClient({
                   htmlFor="rsvp-name"
                   className="mb-1 block font-semibold text-ink"
                 >
-                  Votre prénom / nom *
+                  Ton prénom / nom *
                 </label>
                 <input
                   id="rsvp-name"
@@ -1446,7 +1446,7 @@ export function GuestListClient({
                   htmlFor="rsvp-email"
                   className="mb-1 block font-semibold text-ink"
                 >
-                  E-mail (optionnel)
+                  E-mail (facultatif)
                 </label>
                 <input
                   id="rsvp-email"
@@ -1455,7 +1455,7 @@ export function GuestListClient({
                   maxLength={120}
                   value={rsvpGuestEmail}
                   onChange={(e) => setRsvpGuestEmail(e.target.value)}
-                  placeholder="sophie@exemple.fr"
+                  placeholder="sophie@exemple.com"
                   className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
                 />
               </div>
@@ -1471,7 +1471,7 @@ export function GuestListClient({
                       : "border-cream-dark bg-white text-muted"
                   )}
                 >
-                  ✓ Oui, nous serons présents
+                  ✓ Oui, on sera là !
                 </button>
                 <button
                   type="button"
@@ -1483,7 +1483,7 @@ export function GuestListClient({
                       : "border-cream-dark bg-white text-muted"
                   )}
                 >
-                  ✗ Désolé, nous ne pourrons pas venir
+                  ✗ Dommage, on ne pourra pas venir
                 </button>
               </div>
 
@@ -1538,7 +1538,7 @@ export function GuestListClient({
                       htmlFor="rsvp-allergies"
                       className="mb-1 block font-semibold text-ink"
                     >
-                      Allergies ou régimes alimentaires (optionnel)
+                      Allergies ou régimes alimentaires (facultatif)
                     </label>
                     <input
                       id="rsvp-allergies"
@@ -1586,7 +1586,7 @@ export function GuestListClient({
                 Aucun cadeau n&apos;a encore été ajouté à cette liste.
               </p>
               <p className="mt-1 text-sm text-muted">
-                Revenez d&apos;ici peu pour découvrir les envies de{" "}
+                Reviens d&apos;ici peu pour découvrir les envies de{" "}
                 {initialList.childName}.
               </p>
             </div>
@@ -1783,7 +1783,7 @@ export function GuestListClient({
                             ) : gStatus === "funded" ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
                                 <CheckCircle2 className="h-3 w-3" />
-                                Financé 100 % ✓
+                                Offert à 100 % ✓
                               </span>
                             ) : gStatus === "funding" ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
@@ -1793,7 +1793,7 @@ export function GuestListClient({
                             ) : gStatus === "reserved" ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-terracotta px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
                                 <CheckCircle2 className="h-3 w-3" />
-                                {gMine ? "Réservé par vous" : "Déjà réservé"}
+                                {gMine ? "Réservé par toi" : "Déjà réservé"}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-full border border-forest/25 bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-forest-ink shadow-xs">
@@ -1804,7 +1804,7 @@ export function GuestListClient({
                             {isOpen && gSaved > 0 && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
                                 <Tag className="h-2.5 w-2.5" />-
-                                {formatEuro(gSaved)} IA
+                                {formatEuro(gSaved)}
                               </span>
                             )}
                           </div>
@@ -1961,12 +1961,12 @@ export function GuestListClient({
                             {formatEuro(drawerGift.price)}
                           </span>
                           <span className="rounded-full bg-forest px-2 py-0.5 text-[10px] font-bold text-white">
-                            -{formatEuro(drawerSavingsEuros)} IA
+                            -{formatEuro(drawerSavingsEuros)} économisés
                           </span>
                         </>
                       ) : (
                         <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold tabular-nums text-ink border border-cream-dark">
-                          {formatEuro(drawerGift.price)} indicatif
+                          {formatEuro(drawerGift.price)} (prix indicatif)
                         </span>
                       )}
                     </div>
@@ -1984,7 +1984,7 @@ export function GuestListClient({
                     <div className="rounded-lg border border-forest/20 bg-white p-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-forest-ink">
-                        Participations directes :{" "}
+                        Déjà réuni :{" "}
                         {formatEuro(drawerFundedEuros)} /{" "}
                         {formatEuro(drawerGift.price)}
                       </span>
@@ -2012,7 +2012,7 @@ export function GuestListClient({
                       <span>
                         {drawerOffers.length > 1 && drawerBestPrice !== null ? (
                           <>
-                            Meilleur prix repéré par l&apos;IA :{" "}
+                            Meilleur prix repéré :{" "}
                             <strong className="text-ink">
                               {formatEuro(drawerBestPrice)} chez{" "}
                               {drawerOffers[0]?.merchant}
@@ -2021,15 +2021,15 @@ export function GuestListClient({
                           </>
                         ) : (
                           <>
-                            Marchand conseillé :{" "}
+                            Boutique conseillée :{" "}
                             <strong className="text-ink">
                               {drawerOffers[0]?.merchant ?? drawerGift.merchant}
                             </strong>
                             .{" "}
                           </>
                         )}
-                        Les liens d&apos;achat s&apos;affichent immédiatement
-                        après votre réservation pour éviter tout doublon.
+                        Les liens d&apos;achat s&apos;affichent juste après ta
+                        réservation pour éviter tout doublon.
                       </span>
                     </div>
                   )}
@@ -2045,15 +2045,15 @@ export function GuestListClient({
                       "full_reservation"
                         ? drawerStatus === "purchased"
                           ? "Achat confirmé — merci !"
-                          : "Réservé par vous — zéro doublon"
+                          : "Réservé par toi — zéro doublon"
                         : "Participation enregistrée — 0 % frais"}
                     </span>
                     <h3 className="mt-2.5 font-serif text-xl font-bold text-ink">
                       {drawerMyParticipation.participationType ===
                       "full_reservation"
                         ? drawerStatus === "purchased"
-                          ? "Merci pour votre cadeau ✓"
-                          : "Cadeau bloqué pour vous !"
+                          ? "Merci pour ton cadeau ✓"
+                          : "Cadeau bloqué pour toi !"
                         : `Merci ${drawerMyParticipation.guestName} (${formatEuro(drawerMyParticipation.amountEuros)})`}
                     </h3>
                     <p className="mt-1 text-xs text-muted">
@@ -2143,10 +2143,10 @@ export function GuestListClient({
                         </div>
 
                         <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                          Classement par prix total croissant (comparaison
-                          assistée par IA). Liens partenaires affiliés sans
-                          surcoût pour vous : vous commandez directement chez le
-                          marchand.
+                          Offres classées du moins cher au plus cher (port
+                          compris). Certains liens sont affiliés sans aucun
+                          surcoût pour toi : tu commandes directement sur la
+                          boutique.
                         </p>
                       </div>
 
@@ -2242,7 +2242,7 @@ export function GuestListClient({
                         (drawerMyParticipation.overflowCents ?? 0) > 0) && (
                         <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3 text-xs text-forest-ink">
                           <p className="font-bold">
-                            Répartition automatique (report Waterfall) :
+                            Répartition de ta participation :
                           </p>
                           <ul className="mt-1 space-y-0.5">
                             {(drawerMyParticipation.allocations ?? []).map(
@@ -2444,11 +2444,11 @@ export function GuestListClient({
                                   />
                                   <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
                                     <strong className="text-ink">
-                                      QR-facture suisse (norme SIX)
+                                      QR-facture suisse
                                     </strong>{" "}
-                                    — scannez depuis votre appli bancaire suisse
-                                    (UBS, PostFinance, Raiffeisen, BCV, Neon,
-                                    Yuh…) : montant en EUR et référence
+                                    — scanne depuis ton appli bancaire (UBS,
+                                    PostFinance, Raiffeisen, BCV, Neon, Yuh…) :
+                                    le montant en EUR et la référence sont déjà
                                     pré-remplis.
                                   </p>
                                 </div>
@@ -2462,22 +2462,21 @@ export function GuestListClient({
                                     label="QR Code virement SEPA EPC"
                                   />
                                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                                    QR SEPA EPC — scannez depuis votre appli
-                                    bancaire compatible (BE, DE, AT, NL,
-                                    Revolut, N26…).
+                                    QR SEPA — scanne depuis ton appli bancaire
+                                    compatible (Revolut, N26, banques
+                                    BE/DE/AT/NL…).
                                   </p>
                                 </div>
                               ) : resolvedQrFormat === "sepa_epc" && payload ? (
                                 <div className="space-y-2 rounded-lg border border-cream-dark bg-white p-3">
                                   <p className="text-[11px] leading-relaxed text-muted">
                                     <strong className="text-ink">
-                                      Banques françaises :
+                                      Tu utilises une banque française ?
                                     </strong>{" "}
-                                    copiez l&apos;IBAN, le montant et la
-                                    référence ci-dessus dans votre appli
-                                    bancaire (le scan QR SEPA n&apos;est pas
-                                    pris en charge par la plupart des banques
-                                    françaises).
+                                    Copie l&apos;IBAN, le montant et la
+                                    référence ci-dessus dans ton appli bancaire
+                                    (la plupart des banques françaises ne lisent
+                                    pas encore les QR SEPA).
                                   </p>
                                   <button
                                     type="button"
@@ -2505,16 +2504,16 @@ export function GuestListClient({
                                 bt.qrMissingReason ===
                                   "missing_creditor_address" ? (
                                 <div className="rounded-lg border border-cream-dark bg-white p-3 text-[11px] leading-relaxed text-muted">
-                                  Copiez l&apos;IBAN, le montant et la référence
-                                  ci-dessus dans votre appli bancaire suisse (la
-                                  QR-facture suisse nécessite le code postal et
-                                  la ville du bénéficiaire).
+                                  Copie simplement l&apos;IBAN, le montant et la
+                                  référence ci-dessus dans ton appli bancaire
+                                  suisse.
                                 </div>
                               ) : resolvedQrFormat === "none" &&
                                 bt.qrMissingReason === "qr_iban_unsupported" ? (
                                 <div className="rounded-lg border border-cream-dark bg-white p-3 text-[11px] leading-relaxed text-muted">
-                                  Copiez l&apos;IBAN, le montant et la référence
-                                  ci-dessus dans votre appli bancaire suisse.
+                                  Copie simplement l&apos;IBAN, le montant et la
+                                  référence ci-dessus dans ton appli bancaire
+                                  suisse.
                                 </div>
                               ) : null}
                             </div>
@@ -2527,13 +2526,13 @@ export function GuestListClient({
                           ?.weroContact) && (
                         <div className="space-y-2 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
                           <p className="font-bold text-ink">
-                            Paiement instantané Twint / Wero
+                            Paiement instantané TWINT / Wero
                           </p>
                           {drawerMyParticipation.directPaymentInstructions
                             .twintPhone && (
                             <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
                               <span>
-                                Twint :{" "}
+                                TWINT :{" "}
                                 <strong className="font-mono text-ink">
                                   {
                                     drawerMyParticipation
@@ -2584,7 +2583,7 @@ export function GuestListClient({
                             </div>
                           )}
                           <p className="text-[11px] text-muted">
-                            Ajoutez la référence{" "}
+                            Pense à glisser la référence{" "}
                             <strong className="font-mono text-ink">
                               {drawerMyParticipation.paymentReference}
                             </strong>{" "}
@@ -2731,15 +2730,15 @@ export function GuestListClient({
                           {formatEuro(drawerFundedEuros)} de participations.
                         </p>
                         <p className="mt-1">
-                          Complétez-le dans l&apos;onglet « Participer (0 %
-                          frais) ».
+                          Tu peux le compléter dans l&apos;onglet « Participer
+                          (0 % frais) ».
                         </p>
                       </div>
                     ) : (
                       <p className="mt-2 text-xs leading-relaxed text-muted">
                         {drawerEffectiveTab === "partial"
-                          ? `Votre don va directement aux parents (zéro commission). Il reste ${formatEuro(drawerRemainingEuros)} sur ${formatEuro(drawerGift.price)}.`
-                          : "Bloquez ce cadeau pour éviter tout doublon, puis accédez directement aux meilleurs marchands."}
+                          ? `Ta participation va directement aux parents (0 % de frais). Il reste ${formatEuro(drawerRemainingEuros)} sur ${formatEuro(drawerGift.price)}.`
+                          : "Bloque ce cadeau pour éviter tout doublon, puis accède directement aux meilleures boutiques."}
                       </p>
                     )}
                   </div>
@@ -2763,7 +2762,7 @@ export function GuestListClient({
                             htmlFor="guest-pledge-amount"
                             className="block text-xs font-semibold text-ink"
                           >
-                            Montant de votre participation *
+                            Montant de ta participation *
                           </label>
                           <div className="flex flex-wrap gap-1.5">
                             {QUICK_PLEDGE_AMOUNTS.map((amt) => (
@@ -2813,9 +2812,10 @@ export function GuestListClient({
                           />
                           {draftOverflowEuros > 0 && (
                             <p className="text-[11px] font-medium text-forest-ink">
-                              Report Waterfall : le surplus de{" "}
-                              {formatEuro(draftOverflowEuros)} sera attribué aux
-                              autres cadeaux ouverts de {initialList.childName}.
+                              Super généreux ! Les{" "}
+                              {formatEuro(draftOverflowEuros)} en plus seront
+                              automatiquement reportés sur les autres cadeaux de{" "}
+                              {initialList.childName}.
                             </p>
                           )}
                         </div>
@@ -2826,7 +2826,7 @@ export function GuestListClient({
                           htmlFor="guest-name-input"
                           className="mb-1 block text-xs font-semibold text-ink"
                         >
-                          Votre prénom *
+                          Ton prénom *
                         </label>
                         <input
                           id="guest-name-input"
@@ -2849,7 +2849,7 @@ export function GuestListClient({
                           htmlFor="guest-email-input"
                           className="mb-1 block text-xs font-semibold text-ink"
                         >
-                          Votre e-mail (optionnel — pour recevoir le récap)
+                          Ton e-mail (facultatif — pour recevoir le récap)
                         </label>
                         <input
                           id="guest-email-input"
@@ -2858,7 +2858,7 @@ export function GuestListClient({
                           maxLength={254}
                           value={guestEmail}
                           onChange={(e) => setGuestEmail(e.target.value)}
-                          placeholder="marc@exemple.fr"
+                          placeholder="marc@exemple.com"
                           className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2 text-sm text-ink outline-none transition focus:border-forest"
                         />
                       </div>
@@ -2866,7 +2866,7 @@ export function GuestListClient({
                       {drawerEffectiveTab === "partial" && (
                         <div>
                           <span className="mb-1 block text-xs font-semibold text-ink">
-                            Moyen de paiement direct vers les parents *
+                            Comment veux-tu participer ? *
                           </span>
                           <div className="space-y-1.5 text-xs">
                             {availablePartialMethods.map((method) => {
@@ -2874,7 +2874,7 @@ export function GuestListClient({
                                 method === "bank_transfer"
                                   ? "Virement bancaire / QR Code SEPA (0 % frais)"
                                   : method === "twint_wero"
-                                    ? "Twint / Wero (paiement instantané)"
+                                    ? "TWINT / Wero (paiement instantané)"
                                     : initialList.externalPotLabel ||
                                       "Cagnotte externe des parents";
                               return (
@@ -2910,7 +2910,7 @@ export function GuestListClient({
                           htmlFor="guest-message-input"
                           className="mb-1 block text-xs font-semibold text-ink"
                         >
-                          Petit mot privé aux parents (optionnel)
+                          Un petit mot pour les parents ? (facultatif)
                         </label>
                         <textarea
                           id="guest-message-input"
@@ -2970,8 +2970,8 @@ export function GuestListClient({
                       )}
 
                       <p className="text-center text-[11px] text-muted">
-                        Votre prénom reste confidentiel sur la liste publique
-                        (visible uniquement des parents).
+                        Ton prénom reste privé sur la liste (seuls les parents le
+                        voient).
                       </p>
                     </form>
                   )}
@@ -2985,19 +2985,21 @@ export function GuestListClient({
                       {drawerStatus === "purchased"
                         ? "Déjà offert par un proche"
                         : drawerStatus === "funded"
-                          ? "Financé à 100 % — zéro doublon"
+                          ? "Offert à 100 % — zéro doublon"
                           : "Déjà réservé par un proche — zéro doublon"}
                     </span>
                     <h3 className="mt-2.5 font-serif text-xl font-bold text-ink">
                       {drawerStatus === "funded"
-                        ? "Ce cadeau est déjà financé !"
+                        ? "Ce cadeau est déjà complet !"
                         : "Ce cadeau est déjà pris !"}
                     </h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted">
                       « <strong className="text-ink">{drawerGift.title}</strong>{" "}
                       » a déjà été{" "}
-                      {drawerStatus === "funded" ? "financé" : "réservé"} par
-                      les proches afin d&apos;éviter tout doublon pour{" "}
+                      {drawerStatus === "funded"
+                        ? "entièrement offert par des proches"
+                        : "réservé par un proche"}{" "}
+                      pour éviter tout doublon pour{" "}
                       <strong className="text-ink">
                         {initialList.childName}
                       </strong>

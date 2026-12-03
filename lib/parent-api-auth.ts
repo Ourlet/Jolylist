@@ -31,7 +31,7 @@ export async function requireAuthenticatedParent(
     return {
       ok: false,
       response: jsonUtf8(
-        { ok: false, error: "Configuration Supabase Admin requise." },
+        { ok: false, error: "Service momentanément indisponible." },
         503
       ),
     };

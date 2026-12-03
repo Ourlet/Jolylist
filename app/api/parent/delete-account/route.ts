@@ -28,7 +28,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de tentatives. Veuillez patienter avant de réessayer.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "L'adresse email de confirmation ne correspond pas à celle de votre compte.",
+            "L'adresse e-mail de confirmation ne correspond pas à celle de ton compte.",
         },
         400
       );
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error: "Impossible de vérifier vos listes avant suppression.",
+          error: "Impossible de vérifier tes listes avant suppression.",
         },
         500
       );
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
           ok: false,
           error:
             deleteErr.message ||
-            "Impossible de supprimer votre compte pour le moment.",
+            "Impossible de supprimer ton compte pour le moment.",
         },
         500
       );

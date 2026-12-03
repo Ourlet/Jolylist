@@ -54,16 +54,16 @@ export function translateAuthError(message: string | null | undefined): string {
   const lower = raw.toLowerCase();
 
   if (lower.includes("invalid login credentials")) {
-    return "Email ou mot de passe incorrect.";
+    return "E-mail ou mot de passe incorrect.";
   }
   if (lower.includes("email not confirmed")) {
-    return "Adresse email non confirmée : vérifiez votre boîte mail (ou vos spams) et cliquez sur le lien reçu.";
+    return "Adresse e-mail non confirmée : vérifie ta boîte mail (ou tes spams) et clique sur le lien reçu.";
   }
   if (
     lower.includes("user already registered") ||
     lower.includes("already been registered")
   ) {
-    return "Un compte existe déjà avec cet email. Connectez-vous ou utilisez « Mot de passe oublié ? ».";
+    return "Un compte existe déjà avec cet e-mail. Connecte-toi ou utilise « Mot de passe oublié ? ».";
   }
   if (
     lower.includes("character of each") ||
@@ -72,14 +72,14 @@ export function translateAuthError(message: string | null | undefined): string {
     lower.includes("digits") ||
     lower.includes("symbol")
   ) {
-    return "Mot de passe trop simple : utilisez au moins 10 caractères contenant une minuscule, une majuscule et un chiffre (et un caractère spécial si requis).";
+    return "Mot de passe trop simple : utilise au moins 10 caractères avec une minuscule, une majuscule et un chiffre (et un caractère spécial si requis).";
   }
   if (
     lower.includes("weak password") ||
     lower.includes("easy to guess") ||
     lower.includes("pwned")
   ) {
-    return "Ce mot de passe est trop simple ou déjà compromis. Utilisez au moins 10 caractères mélangeant majuscules, minuscules, chiffres et un symbole.";
+    return "Ce mot de passe est trop simple ou déjà compromis. Utilise au moins 10 caractères mélangeant majuscules, minuscules, chiffres et un symbole.";
   }
   if (lower.includes("password should be at least")) {
     return "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre).";
@@ -92,17 +92,17 @@ export function translateAuthError(message: string | null | undefined): string {
     lower.includes("otp_expired") ||
     lower.includes("token has expired")
   ) {
-    return "Ce lien de confirmation ou de réinitialisation est invalide ou expiré. Veuillez en demander un nouveau.";
+    return "Ce lien est invalide ou expiré. Demande-en un nouveau.";
   }
   if (
     lower.includes("rate limit") ||
     lower.includes("too many requests") ||
     lower.includes("for security purposes, you can only request this after")
   ) {
-    return "Trop de tentatives rapprochées. Veuillez patienter une minute avant de réessayer.";
+    return "Trop de tentatives d'affilée. Patiente une minute avant de réessayer.";
   }
   if (lower.includes("invalid email") || lower.includes("unable to validate email")) {
-    return "Adresse email invalide.";
+    return "Adresse e-mail invalide.";
   }
 
   return raw;

@@ -30,8 +30,8 @@ export default function GlobalSegmentError({
             Une erreur inattendue est survenue
           </h1>
           <p className="text-sm leading-relaxed text-muted">
-            Aucun paiement n&apos;a été déclenché par cette interruption. Vous
-            pouvez relancer le chargement ou revenir à l&apos;accueil.
+            Rassure-toi, aucun paiement n&apos;a été déclenché. Tu peux
+            relancer le chargement ou revenir à l&apos;accueil.
           </p>
         </div>
 

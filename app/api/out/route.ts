@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     OUT_WINDOW_MS
   );
   if (!rate.allowed) {
-    return outJsonError("Trop de requêtes. Veuillez patienter.", 429, {
+    return outJsonError("Trop de tentatives. Patiente quelques instants avant de réessayer.", 429, {
       "Retry-After": String(rate.retryAfterSeconds),
     });
   }

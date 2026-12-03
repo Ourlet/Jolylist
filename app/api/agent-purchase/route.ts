@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Réessayez dans quelques minutes." },
+        { ok: false, error: "Trop de demandes d'un coup. Réessaie dans quelques instants." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -97,9 +97,9 @@ export async function POST(request: Request) {
           ok: false,
           code: "PREMIUM_RADAR_REQUIRED",
           message:
-            "Le comparateur multi-marchands est réservé au Pack Radar Prix IA (4,90 €) ou au Pack Complet (9,90 €).",
+            "Le comparateur de prix est inclus dans le Radar Prix (4,90 €) ou le Pack Complet (9,90 €).",
           error:
-            "Le comparateur multi-marchands est réservé au Pack Radar Prix IA (4,90 €) ou au Pack Complet (9,90 €).",
+            "Le comparateur de prix est inclus dans le Radar Prix (4,90 €) ou le Pack Complet (9,90 €).",
         },
         402
       );

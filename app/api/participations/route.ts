@@ -304,7 +304,7 @@ export async function GET(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -329,7 +329,7 @@ export async function GET(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonNoStore(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }
@@ -431,7 +431,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -464,8 +464,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error:
-            "Type de participation invalide (full_reservation ou partial_pledge requis).",
+          error: "Type de participation invalide.",
         },
         400
       );
@@ -493,7 +492,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error: "Veuillez saisir votre prénom (1 à 80 caractères).",
+          error: "Indique ton prénom (80 caractères maximum).",
         },
         400
       );
@@ -513,7 +512,7 @@ export async function POST(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonUtf8(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }
@@ -621,7 +620,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "Aucun numéro Twint ou contact Wero n'est configuré sur cette liste.",
+            "Aucun numéro TWINT ni contact Wero n'est configuré sur cette liste.",
         },
         400
       );
@@ -662,7 +661,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            rpcErr?.message || "Impossible d'enregistrer votre participation.",
+            rpcErr?.message || "Impossible d'enregistrer ta participation pour le moment.",
         },
         500
       );
@@ -819,7 +818,7 @@ export async function POST(request: Request) {
     );
   } catch {
     return jsonUtf8(
-      { ok: false, error: "Impossible d'enregistrer votre participation." },
+      { ok: false, error: "Impossible d'enregistrer ta participation pour le moment." },
       400
     );
   }
@@ -841,7 +840,7 @@ export async function PATCH(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -870,8 +869,7 @@ export async function PATCH(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error:
-            "Statut invalide (confirmed_by_parent, purchased ou cancelled requis).",
+          error: "Statut de participation invalide.",
         },
         400
       );
@@ -892,7 +890,7 @@ export async function PATCH(request: Request) {
         {
           ok: false,
           error:
-            "Authentification parent ou jeton d'annulation requis pour modifier cette participation.",
+            "Tu n'as pas l'autorisation de modifier cette participation.",
         },
         401
       );
@@ -901,7 +899,7 @@ export async function PATCH(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonUtf8(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }

@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        { ok: false, error: "Trop de tentatives. Patiente quelques instants avant de réessayer." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -64,13 +64,13 @@ export async function POST(request: Request) {
     }
     if (guestName.length < 1) {
       return jsonUtf8(
-        { ok: false, error: "Veuillez saisir votre prénom/nom (1 à 80 caractères)." },
+        { ok: false, error: "Indique ton prénom ou ton nom (80 caractères maximum)." },
         400
       );
     }
     if (typeof body.attending !== "boolean") {
       return jsonUtf8(
-        { ok: false, error: "Veuillez indiquer votre présence (oui ou non)." },
+        { ok: false, error: "Indique si tu seras présent(e) ou non." },
         400
       );
     }
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
 
     if (body.attending && adultsCount + childrenCount < 1) {
       return jsonUtf8(
-        { ok: false, error: "Indiquez au moins 1 participant si vous venez." },
+        { ok: false, error: "Indique au moins 1 participant si tu viens." },
         400
       );
     }
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonUtf8(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }
@@ -165,7 +165,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error: insertErr?.message || "Impossible d'enregistrer votre réponse.",
+          error: insertErr?.message || "Impossible d'enregistrer ta réponse pour le moment.",
         },
         500
       );
@@ -205,7 +205,7 @@ export async function POST(request: Request) {
     );
   } catch {
     return jsonUtf8(
-      { ok: false, error: "Impossible d'enregistrer votre réponse RSVP." },
+      { ok: false, error: "Impossible d'enregistrer ta réponse pour le moment." },
       400
     );
   }

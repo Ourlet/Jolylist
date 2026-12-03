@@ -202,7 +202,7 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Réessayez dans quelques instants." },
+        { ok: false, error: "Trop de demandes d'un coup. Réessaie dans quelques instants." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -227,7 +227,7 @@ export async function POST(request: Request) {
           ok: false,
           error: syntaxValid
             ? "Cette adresse URL n'est pas autorisée."
-            : "Veuillez saisir une URL valide (https://...).",
+            : "Indique un lien valide commençant par https://",
         },
         400
       );

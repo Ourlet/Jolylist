@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        { ok: false, error: "Trop de tentatives. Patiente quelques instants avant de réessayer." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     }
     if (guestName.length < 1) {
       return jsonUtf8(
-        { ok: false, error: "Veuillez saisir votre prénom (1 à 60 caractères)." },
+        { ok: false, error: "Indique ton prénom (60 caractères maximum)." },
         400
       );
     }
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonUtf8(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }
@@ -262,7 +262,7 @@ export async function PATCH(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        { ok: false, error: "Trop de tentatives. Patiente quelques instants avant de réessayer." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -283,7 +283,7 @@ export async function PATCH(request: Request) {
     }
     if (action !== "cancel" && action !== "mark_purchased") {
       return jsonUtf8(
-        { ok: false, error: "Action invalide (cancel ou mark_purchased requis)." },
+        { ok: false, error: "Action invalide." },
         400
       );
     }
@@ -302,7 +302,7 @@ export async function PATCH(request: Request) {
         {
           ok: false,
           error:
-            "Authentification parent ou jeton d'annulation requis pour modifier cette réservation.",
+            "Tu n'as pas l'autorisation de modifier cette réservation.",
         },
         401
       );
@@ -311,7 +311,7 @@ export async function PATCH(request: Request) {
     const supabaseAdmin = getSupabaseAdminClient();
     if (!supabaseAdmin) {
       return jsonUtf8(
-        { ok: false, error: "Service Supabase Admin indisponible." },
+        { ok: false, error: "Service momentanément indisponible. Réessaie dans quelques instants." },
         503
       );
     }

@@ -166,7 +166,7 @@ export function ParentListDetailClient({
 
   const [loading, setLoading] = useState(!isDemo);
   const [loadingMessage, setLoadingMessage] = useState(
-    "Chargement de votre liste..."
+    "Chargement de ta liste..."
   );
   const capturedUrlParamsRef = useRef<{
     listId: string;
@@ -307,9 +307,9 @@ export function ParentListDetailClient({
 
     const tierLabel =
       upgradeTier === "radar_pack"
-        ? "Pack Radar Prix IA"
+        ? "Radar Prix"
         : upgradeTier === "event_pack"
-          ? "Pack Fête Clé-en-Main"
+          ? "Pack Fête"
           : "Pack Complet";
 
     const cleanQueryParams = () => {
@@ -338,7 +338,7 @@ export function ParentListDetailClient({
           setNotice("Paiement annulé : aucun montant n'a été débité.");
         } else if (upgradeStatus === "success") {
           setNotice(
-            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+            `${tierLabel} activé ✓ Tes nouvelles options sont prêtes.`
           );
         }
         cleanQueryParams();
@@ -366,7 +366,7 @@ export function ParentListDetailClient({
       > | null = null;
 
       if (profile && upgradeStatus === "success") {
-        setLoadingMessage("Activation de votre Pass Premium...");
+        setLoadingMessage("Activation de ton Pass...");
         verifyRes = await verifyStripePremiumSessionOnce(
           listId,
           sessionIdParam
@@ -395,7 +395,7 @@ export function ParentListDetailClient({
       } else if (upgradeStatus === "success" && verifyRes) {
         if (verifyRes.ok) {
           setNotice(
-            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+            `${tierLabel} activé ✓ Tes nouvelles options sont prêtes.`
           );
         } else {
           setNotice(
@@ -472,7 +472,7 @@ export function ParentListDetailClient({
           className="inline-flex items-center gap-2 rounded-sm bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95"
         >
           <ArrowLeft className="h-4 w-4" />
-          Retour au Dashboard
+          Retour à mes listes
         </Link>
       </div>
     );
@@ -618,7 +618,7 @@ export function ParentListDetailClient({
       ) {
         const msg =
           data.error ||
-          "La génération IA gratuite a déjà été utilisée sur cette liste. Passez au Radar Prix IA pour générer en illimité.";
+          "Tu as déjà utilisé ta sélection gratuite sur cette liste. Active le Radar Prix pour des idées à volonté.";
         setAiError(msg);
         openUpgradeModal(msg, "radar_pack");
         return;
@@ -627,7 +627,7 @@ export function ParentListDetailClient({
       if (!res.ok || !data.ok || !Array.isArray(data.suggestions)) {
         setAiError(
           data.error ||
-            "Impossible de charger les suggestions IA pour le moment."
+            "Impossible de trouver des idées pour le moment."
         );
         return;
       }
@@ -643,7 +643,7 @@ export function ParentListDetailClient({
         await refreshList();
       }
     } catch {
-      setAiError("Erreur réseau lors de l'appel à l'IA de suggestion.");
+      setAiError("Oups, la connexion a été interrompue. Réessaie dans un instant.");
     } finally {
       setIsLoadingAi(false);
     }
@@ -854,9 +854,9 @@ export function ParentListDetailClient({
           timestamp: "À l'instant",
           listTitle: list.title,
           status: "done",
-          title: `Comparatif IA prêt : ${gift.title}`,
+          title: `Meilleur prix vérifié : ${gift.title}`,
           detail: `Meilleur prix trouvé chez Fnac à ${formatEuro(discounted)} (${formatEuro(gift.price - discounted)} économisés).`,
-          badge: "Comparatif IA",
+          badge: "Prix vérifiés",
         };
         setList({
           ...list,
@@ -872,7 +872,7 @@ export function ParentListDetailClient({
           ),
           agentLogs: [demoLog, ...list.agentLogs],
         });
-        setNotice(`Comparatif IA mis à jour pour « ${gift.title} » ✓`);
+        setNotice(`Prix actualisés pour « ${gift.title} » ✓`);
         return;
       }
 
@@ -893,12 +893,12 @@ export function ParentListDetailClient({
         ) {
           openUpgradeModal(
             res.error ||
-              "Le comparateur multi-marchands est inclus avec le Pass Radar Prix IA (4,90 €) ou le Pack Complet.",
+              "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
             "radar_pack"
           );
           return;
         }
-        setNotice(res.error || "Erreur lors du comparatif multi-marchands.");
+        setNotice(res.error || "Impossible de comparer les prix pour le moment.");
         return;
       }
 
@@ -908,8 +908,8 @@ export function ParentListDetailClient({
           : "";
       setNotice(
         res.fromCache
-          ? `Offres instantanées (cache 24h) chargées pour « ${gift.title} »${savingsMsg} ✓`
-          : `Comparatif actualisé pour « ${gift.title} »${savingsMsg} ✓`
+          ? `Meilleurs prix chargés pour « ${gift.title} »${savingsMsg} ✓`
+          : `Prix actualisés pour « ${gift.title} »${savingsMsg} ✓`
       );
       await refreshList();
     } finally {
@@ -1138,8 +1138,8 @@ export function ParentListDetailClient({
     }
     setNotice(
       nextChecked
-        ? "Votre adresse postale sera transmise au proche qui réserve un cadeau entier ✓"
-        : "Votre adresse postale reste masquée après réservation."
+        ? "Ton adresse sera partagée uniquement au proche qui réserve un cadeau entier ✓"
+        : "Ton adresse reste masquée après réservation."
     );
     await refreshList();
   };
@@ -1159,7 +1159,7 @@ export function ParentListDetailClient({
     e.preventDefault();
     const ibanClean = paymentIban.replace(/\s+/g, "").toUpperCase();
     if (ibanClean && !isValidIban(ibanClean)) {
-      setNotice("L'IBAN saisi n'est pas valide (vérifiez les caractères).");
+      setNotice("L'IBAN saisi n'est pas valide (vérifie les caractères).");
       return;
     }
     const bicClean = paymentBic.replace(/\s+/g, "").toUpperCase();
@@ -1281,7 +1281,7 @@ export function ParentListDetailClient({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors hover:text-forest sm:text-sm"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>Retour au Dashboard</span>
+            <span>Retour à mes listes</span>
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1462,7 +1462,7 @@ export function ParentListDetailClient({
                 )}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Suggestions IA</span>
+                <span>Idées cadeaux</span>
               </button>
 
               <button
@@ -1489,12 +1489,12 @@ export function ParentListDetailClient({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="font-serif text-base font-bold text-ink">
-                        Suggestions personnalisées par IA
+                        Idées sur mesure
                       </h2>
                       <p className="text-xs text-muted">
                         {hasRadar
-                          ? "Radar Prix IA actif : générations d'idées illimitées."
-                          : `Plan gratuit : ${Math.min(1, list.aiGenerationsUsed)} / 1 génération IA gratuite utilisée sur cette liste.`}
+                          ? "Radar Prix actif : idées cadeaux à volonté."
+                          : `Formule gratuite : ${Math.min(1, list.aiGenerationsUsed)} / 1 sélection d'idées utilisée sur cette liste.`}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1514,7 +1514,7 @@ export function ParentListDetailClient({
                       <button
                         type="button"
                         onClick={() => setShowAddGift(false)}
-                        aria-label="Fermer les suggestions IA"
+                        aria-label="Fermer les idées cadeaux"
                         className="inline-flex items-center gap-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1.5 text-xs font-semibold text-muted hover:text-ink"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -1585,7 +1585,7 @@ export function ParentListDetailClient({
                   {aiReasoningSummary && (
                     <p className="text-[11px] text-muted">
                       <strong className="text-ink">
-                        {aiEngineLabel || "IA"} :
+                        {aiEngineLabel || "Sélection"} :
                       </strong>{" "}
                       {aiReasoningSummary}
                     </p>
@@ -1652,7 +1652,7 @@ export function ParentListDetailClient({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-base font-bold text-ink">
-                      Ajouter un cadeau par lien URL ou saisie directe
+                      Ajouter un cadeau par lien ou à la main
                     </h2>
                     <button
                       type="button"
@@ -1702,7 +1702,7 @@ export function ParentListDetailClient({
                       type="text"
                       value={newMerchant}
                       onChange={(e) => setNewMerchant(e.target.value)}
-                      placeholder="Marchand (ex : Fnac)"
+                      placeholder="Boutique (ex : Fnac)"
                       className="rounded-lg border border-cream-dark bg-white px-3 py-2"
                     />
                     <input
@@ -1809,7 +1809,7 @@ export function ParentListDetailClient({
                           </span>
                         ) : gift.status === "funded" ? (
                           <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                            Financé 100 % ✓
+                            Offert à 100 % ✓
                           </span>
                         ) : gift.status === "funding" ? (
                           <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
@@ -1956,7 +1956,7 @@ export function ParentListDetailClient({
                     </span>
                   ) : (
                     <span>
-                      Aucune adresse postale renseignée dans votre compte.
+                      Aucune adresse postale renseignée dans ton compte.
                     </span>
                   )}
                 </div>
@@ -1978,11 +1978,11 @@ export function ParentListDetailClient({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-serif text-lg font-bold text-ink">
-                  Participation partielle directe (0 % de frais)
+                  Cadeaux à plusieurs (0 % de frais)
                 </h2>
                 <p className="text-xs text-muted">
-                  Les proches versent leur participation directement sur votre
-                  compte ou votre cagnotte externe.
+                  Tes proches versent leur participation directement chez toi ou
+                  sur ta cagnotte habituelle.
                 </p>
               </div>
 
@@ -2007,8 +2007,8 @@ export function ParentListDetailClient({
                 className="h-4 w-4 shrink-0 rounded accent-forest"
               />
               <span className="font-semibold text-forest-ink">
-                Activer la participation partielle (100 % gratuit, reçu
-                directement chez vous)
+                Activer les cadeaux à plusieurs (100 % gratuit, reçu directement
+                chez toi)
               </span>
             </label>
 
@@ -2016,7 +2016,7 @@ export function ParentListDetailClient({
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-2.5 rounded-xl border border-cream-dark bg-cream/35 p-4">
                   <p className="font-bold text-ink">
-                    Virement bancaire, Twint ou Wero (0 % de frais)
+                    Virement bancaire, TWINT ou Wero (0 % de frais)
                   </p>
                   <div>
                     <label
@@ -2042,7 +2042,7 @@ export function ParentListDetailClient({
                         htmlFor={`payment-iban-${list.id}`}
                         className="text-[11px] font-medium text-muted"
                       >
-                        IBAN (FR / CH / UE)
+                        IBAN (CH / FR / UE)
                       </label>
                       {ibanPreviewValid !== null && (
                         <span
@@ -2073,11 +2073,10 @@ export function ParentListDetailClient({
                       <div className="mt-1.5 text-[11px] leading-relaxed">
                         {isSwissQrIban(cleanDraftIban) ? (
                           <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-2.5 py-2 font-medium text-terracotta-ink">
-                            QR-IBAN suisse détecté : la QR-facture automatique
-                            n&apos;est pas générée sans référence QRR structurée
-                            (vos proches copieront l&apos;IBAN manuellement).
-                            Utilisez un IBAN suisse standard (CH/LI) pour
-                            activer la QR-facture SIX automatique.
+                            QR-IBAN détecté : tes proches pourront copier ton
+                            IBAN en 1 clic. Pour générer une QR-facture scannable
+                            automatiquement, utilise plutôt ton IBAN suisse
+                            classique (CH/LI).
                           </p>
                         ) : cleanDraftIban.startsWith("CH") ||
                           cleanDraftIban.startsWith("LI") ? (
@@ -2085,29 +2084,27 @@ export function ParentListDetailClient({
                           (Boolean(parentProfile?.postalCode?.trim()) &&
                             Boolean(parentProfile?.city?.trim())) ? (
                             <p className="text-forest">
-                              ✓ IBAN suisse détecté : une QR-facture suisse
-                              (norme SIX) avec croix suisse sera générée
-                              automatiquement pour vos proches.
+                              ✓ IBAN suisse détecté : une QR-facture suisse sera
+                              générée automatiquement pour tes proches.
                             </p>
                           ) : (
                             <p className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-2.5 py-2 font-medium text-terracotta-ink">
-                              IBAN suisse détecté : renseignez votre code postal
-                              et votre ville dans{" "}
+                              IBAN suisse détecté : ajoute ton code postal et ta
+                              ville dans{" "}
                               <Link
                                 href="/dashboard/compte"
                                 className="font-bold underline"
                               >
                                 Mon compte
                               </Link>{" "}
-                              pour activer la QR-facture suisse automatique.
+                              pour activer la QR-facture automatique.
                             </p>
                           )
                         ) : cleanDraftIban.startsWith("FR") ? (
                           <p className="text-muted">
-                            ✓ IBAN français : vos proches pourront copier
+                            ✓ IBAN français détecté : tes proches pourront copier
                             l&apos;IBAN, le montant et la référence en 1 clic
-                            (le QR SEPA reste disponible en option pour Revolut,
-                            N26…).
+                            (avec QR SEPA en option pour Revolut, N26…).
                           </p>
                         ) : cleanDraftIban.startsWith("DE") ||
                           cleanDraftIban.startsWith("AT") ||
@@ -2115,8 +2112,8 @@ export function ParentListDetailClient({
                           cleanDraftIban.startsWith("NL") ||
                           cleanDraftIban.startsWith("FI") ? (
                           <p className="text-forest">
-                            ✓ IBAN SEPA : un QR code de virement EPC sera généré
-                            automatiquement pour vos proches.
+                            ✓ IBAN européen détecté : un QR de virement sera
+                            généré automatiquement pour tes proches.
                           </p>
                         ) : null}
                       </div>
@@ -2130,7 +2127,7 @@ export function ParentListDetailClient({
                       value={paymentBic}
                       disabled={savingSettings}
                       onChange={(e) => setDraftBic(e.target.value)}
-                      placeholder="BIC / SWIFT (optionnel)"
+                      placeholder="BIC / SWIFT (facultatif)"
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 font-mono text-xs uppercase placeholder:normal-case outline-none focus:border-forest"
                     />
                     <input
@@ -2140,7 +2137,7 @@ export function ParentListDetailClient({
                       value={paymentTwintPhone}
                       disabled={savingSettings}
                       onChange={(e) => setDraftTwint(e.target.value)}
-                      placeholder="N° Twint (Suisse, optionnel)"
+                      placeholder="N° TWINT (Suisse, facultatif)"
                       className="rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                   </div>
@@ -2151,15 +2148,14 @@ export function ParentListDetailClient({
                     value={paymentWeroContact}
                     disabled={savingSettings}
                     onChange={(e) => setDraftWero(e.target.value)}
-                    placeholder="Contact Wero (France, optionnel)"
+                    placeholder="Contact Wero (France, facultatif)"
                     className="w-full rounded-md border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
                   />
                   <p className="inline-flex items-start gap-1.5 text-[11px] text-muted">
                     <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
                     <span>
-                      Votre IBAN n&apos;est jamais public sur Google : il est
-                      uniquement révélé aux proches qui valident une
-                      participation.
+                      Ton IBAN n&apos;est jamais public : il n&apos;est affiché
+                      qu&apos;aux proches qui valident une participation.
                     </span>
                   </p>
                 </div>
@@ -2380,8 +2376,8 @@ export function ParentListDetailClient({
                   {activeParticipations.length})
                 </h2>
                 <p className="text-[11px] text-muted">
-                  Confirmez la réception sur votre compte bancaire ou libérez un
-                  cadeau si besoin.
+                  Confirme la réception sur ton compte ou libère un cadeau si
+                  besoin.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2583,13 +2579,13 @@ export function ParentListDetailClient({
         onSyncSuccess={async (tier) => {
           const tierLabel =
             tier === "radar_pack"
-              ? "Pack Radar Prix IA"
+              ? "Radar Prix"
               : tier === "event_pack"
-                ? "Pack Fête Clé-en-Main"
+                ? "Pack Fête"
                 : "Pack Complet";
           await refreshList();
           setNotice(
-            `${tierLabel} activé ✓ Vos nouvelles fonctionnalités sont prêtes.`
+            `${tierLabel} activé ✓ Tes nouvelles options sont prêtes.`
           );
         }}
         onDemoUnlock={(tier) => {

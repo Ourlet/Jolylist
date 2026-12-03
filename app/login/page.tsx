@@ -45,12 +45,12 @@ export default function LoginPage() {
       if (deleted) {
         setFeedback({
           type: "success",
-          text: "Votre compte parent et vos données personnelles ont été définitivement supprimés.",
+          text: "Ton compte et tes données personnelles ont bien été supprimés.",
         });
       } else if (reset) {
         setFeedback({
           type: "success",
-          text: "Votre mot de passe a bien été réinitialisé. Connectez-vous avec votre nouveau mot de passe.",
+          text: "Ton mot de passe a été mis à jour. Tu peux maintenant te connecter.",
         });
       }
     });
@@ -86,7 +86,7 @@ export default function LoginPage() {
       setLoading(false);
       setFeedback({
         type: "error",
-        text: `Google OAuth non activé sur Supabase (${translateAuthError(error.message)}). Utilisez l'email et le mot de passe ci-dessous.`,
+        text: "La connexion avec Google n'est pas disponible pour le moment. Utilise ton e-mail et ton mot de passe ci-dessous.",
       });
     }
   };
@@ -99,7 +99,7 @@ export default function LoginPage() {
       if (!email.trim()) {
         setFeedback({
           type: "error",
-          text: "Veuillez saisir votre adresse email.",
+          text: "Indique ton adresse e-mail.",
         });
         return;
       }
@@ -116,7 +116,7 @@ export default function LoginPage() {
       }
       setFeedback({
         type: "success",
-        text: "Si un compte existe avec cet email, un lien de réinitialisation vient d'y être envoyé. Pensez à vérifier vos spams.",
+        text: "Si un compte existe avec cet e-mail, un lien de réinitialisation vient d'y être envoyé. Pense à vérifier tes spams.",
       });
       return;
     }
@@ -168,7 +168,7 @@ export default function LoginPage() {
         }
         setFeedback({
           type: "success",
-          text: "Compte créé ! Vérifiez votre boîte mail pour confirmer votre adresse, puis connectez-vous.",
+          text: "Compte créé ! Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi.",
         });
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -200,13 +200,13 @@ export default function LoginPage() {
           </h1>
           <p className="text-xs leading-relaxed text-muted">
             {mode === "forgot"
-              ? "Saisissez votre adresse email pour recevoir un lien sécurisé de réinitialisation."
-              : "Sauvegardez vos sélections IA, partagez vos listes et suivez les réservations de vos proches."}
+              ? "Indique ton adresse e-mail pour recevoir un lien de réinitialisation."
+              : "Retrouve tes listes, partage-les en un clic et suis les réservations de tes proches."}
           </p>
           {supabaseConfigured && (
             <span className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-[11px] font-semibold text-forest-ink">
               <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
-              Espace Parent sécurisé Supabase Auth
+              Connexion sécurisée
             </span>
           )}
         </div>
@@ -284,7 +284,7 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-label="Email"
-            placeholder="prenom.nom@email.fr"
+            placeholder="prenom.nom@email.com"
             className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
           />
 
@@ -368,13 +368,13 @@ export default function LoginPage() {
                 ? "Envoyer le lien de réinitialisation"
                 : mode === "signup"
                   ? "Créer mon compte parent"
-                  : "Se connecter au Dashboard"}
+                  : "Accéder à mes listes"}
             </span>
           </button>
 
           {mode === "signup" && (
             <p className="text-center text-[11px] leading-relaxed text-muted">
-              En créant un compte, vous acceptez nos{" "}
+              En créant un compte, tu acceptes nos{" "}
               <Link
                 href="/cgv"
                 target="_blank"

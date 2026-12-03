@@ -100,10 +100,10 @@ export default function DashboardPage() {
         removeLocalPublishedList(draft.slug);
         const lists = await fetchParentSupabaseLists();
         setSupabaseLists(lists);
-        setNotice(`Liste « ${draft.title} » publiée dans votre compte ✓`);
+        setNotice(`Liste « ${draft.title} » publiée sur ton compte ✓`);
       } else {
         setNotice(
-          "Impossible de synchroniser le brouillon avec Supabase pour le moment."
+          "Impossible d'enregistrer ce brouillon pour le moment. Réessaie dans un instant."
         );
       }
     } finally {
@@ -182,7 +182,7 @@ export default function DashboardPage() {
     return (
       <div className="mx-auto flex w-full max-w-5xl items-center justify-center px-4 py-20 text-sm text-muted">
         <Loader2 className="mr-2 h-4 w-4 animate-spin text-forest" />
-        Vérification de votre espace parent...
+        Chargement de ton espace...
       </div>
     );
   }
@@ -199,8 +199,8 @@ export default function DashboardPage() {
             Bonjour {displayName}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Retrouvez toutes vos listes en un coup d&apos;œil et ouvrez celle de
-            votre choix pour la gérer.
+            Retrouve toutes tes listes en un coup d&apos;œil et ouvre celle de
+            ton choix pour la gérer.
           </p>
         </div>
 
@@ -234,7 +234,7 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-forest/30 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-forest-ink">
-              Réservations &amp; Financés
+              Cadeaux réservés &amp; offerts
             </span>
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-forest-soft text-forest">
               <GiftIcon className="h-4 w-4" />
@@ -244,7 +244,7 @@ export default function DashboardPage() {
             <p className="font-serif text-3xl font-bold tabular-nums text-ink">
               {kpiMetrics.takenGiftsCount} / {kpiMetrics.totalGiftsCount}
               <span className="ml-2 text-sm font-semibold text-muted">
-                cadeaux engagés
+                cadeaux déjà pris
               </span>
             </p>
             <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
@@ -267,7 +267,7 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-forest-ink">
-              Économies IA repérées
+              Économies repérées
             </span>
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-forest-soft text-forest">
               <Tag className="h-4 w-4" />
@@ -281,7 +281,7 @@ export default function DashboardPage() {
               <strong className="font-semibold text-ink">
                 {kpiMetrics.comparedGiftsCount} / {kpiMetrics.totalGiftsCount}
               </strong>{" "}
-              cadeau(x) comparé(s) sur les marchands français
+              cadeau(x) comparé(s) en ligne
             </p>
           </div>
         </div>
@@ -289,7 +289,7 @@ export default function DashboardPage() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">
-              LISTES PREMIUM
+              TES OPTIONS ACTIVES
             </span>
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-800">
               {kpiMetrics.premiumListsCount > 0 ? (
@@ -308,8 +308,8 @@ export default function DashboardPage() {
             </p>
             <p className="mt-2 text-xs text-muted">
               {kpiMetrics.premiumListsCount > 0
-                ? "Radar Prix IA & Pack Fête disponibles selon vos Pass."
-                : "Plan gratuit actif • Paiement direct 0 % frais inclus"}
+                ? "Radar Prix & Pack Fête actifs selon tes listes."
+                : "Formule gratuite • Participations directes à 0 % de frais"}
             </p>
           </div>
         </div>
@@ -424,11 +424,11 @@ export default function DashboardPage() {
             </span>
             <div className="max-w-md space-y-1.5">
               <h3 className="font-serif text-2xl font-bold text-ink">
-                Vous n&apos;avez pas encore de liste active
+                Tu n&apos;as pas encore de liste active
               </h3>
               <p className="text-sm text-muted">
-                Créez votre sélection sur-mesure en 2 minutes et partagez-la
-                gratuitement avec vos proches.
+                Crée ta liste sur mesure en 2 minutes et partage-la gratuitement
+                avec tes proches.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">

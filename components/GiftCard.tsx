@@ -32,7 +32,7 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
           {gift.isTopPick && (
             <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-forest shadow-xs">
               <ShieldCheck className="h-3 w-3 text-forest" />
-              IA {gift.aiScore}%
+              Coup de cœur
             </span>
           )}
         </div>
@@ -68,7 +68,7 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
         {/* Encadré argumentaire nuancé selon la pertinence */}
         <p className="rounded-lg bg-cream p-2.5 text-xs leading-relaxed text-muted">
           <strong className="text-ink">
-            {gift.aiScore >= 90 ? "Pourquoi ce choix :" : "Piste d'ouverture :"}
+            {gift.aiScore >= 90 ? "Pourquoi ce choix :" : "Idée originale :"}
           </strong>{" "}
           {gift.whyIdeal}
         </p>

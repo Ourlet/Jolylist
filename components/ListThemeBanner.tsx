@@ -97,9 +97,8 @@ export function ListThemeBanner({
                 theme.textClass
               )}
             >
-              Choisissez un cadeau, réservez-le en un clic pour éviter tout
-              doublon, puis commandez directement chez le marchand au meilleur
-              prix.
+              Choisis un cadeau, réserve-le en un clic pour éviter tout doublon,
+              puis commande-le directement en boutique au meilleur prix.
             </p>
           )}
 

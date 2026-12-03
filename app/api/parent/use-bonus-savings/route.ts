@@ -3,8 +3,7 @@ import { jsonUtf8 } from "@/lib/utils";
 const GONE_RESPONSE = {
   ok: false,
   code: "DEPRECATED_V1",
-  error:
-    "Les bonus de cagnotte V1 ont été désactivés suite au pivot V2.",
+  error: "Cette ancienne fonctionnalité n'est plus active sur Jolylist.",
 };
 
 export async function POST() {

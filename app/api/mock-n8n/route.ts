@@ -70,8 +70,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 99,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Sélectionné sur-mesure suite à votre précision sur le vélo pour ${profile.childName || "votre enfant"} (${profile.age} ans).`,
-      stockStatus: "Sur-mesure • En stock Decathlon",
+      whyIdeal: `Sélectionné sur mesure suite à ta précision sur le vélo pour ${profile.childName || "ton enfant"} (${profile.age} ans).`,
+      stockStatus: "Sur mesure • En stock Decathlon",
     }),
   },
   {
@@ -93,8 +93,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 99,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Cadeau utile et durable correspondant exactement à votre demande de montre pour ${profile.childName || "votre enfant"}.`,
-      stockStatus: "Sur-mesure • En stock",
+      whyIdeal: `Cadeau utile et durable correspondant à ton idée de montre pour ${profile.childName || "ton enfant"}.`,
+      stockStatus: "Sur mesure • En stock",
     }),
   },
   {
@@ -116,8 +116,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 99,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.spaceKit,
-      whyIdeal: `Jeu de construction évolutif inspiré de votre précision pour stimuler l'ingéniosité de ${profile.childName || "votre enfant"}.`,
-      stockStatus: "Sur-mesure • En stock JouéClub",
+      whyIdeal: `Jeu de construction évolutif inspiré de ta précision pour stimuler l'ingéniosité de ${profile.childName || "ton enfant"}.`,
+      stockStatus: "Sur mesure • En stock JouéClub",
     }),
   },
   {
@@ -139,8 +139,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 99,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Instrument adapté à la taille des mains de ${profile.childName || "votre enfant"} (${profile.age} ans) selon votre recherche.`,
-      stockStatus: "Sur-mesure • En stock Cultura",
+      whyIdeal: `Instrument adapté à la taille des mains de ${profile.childName || "ton enfant"} (${profile.age} ans).`,
+      stockStatus: "Sur mesure • En stock Cultura",
     }),
   },
   {
@@ -162,8 +162,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 99,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Parfait pour partager de vrais moments sans écran avec ${profile.childName || "votre enfant"} (${profile.age} ans).`,
-      stockStatus: "Sur-mesure • En stock Oxybul",
+      whyIdeal: `Parfait pour partager de vrais moments sans écran avec ${profile.childName || "ton enfant"} (${profile.age} ans).`,
+      stockStatus: "Sur mesure • En stock Oxybul",
     }),
   },
   {
@@ -182,8 +182,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 98,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.telescope,
-      whyIdeal: `Permet à ${profile.childName || "votre enfant"} de capturer ses découvertes en autonomie totale.`,
-      stockStatus: "Sur-mesure • En stock Fnac",
+      whyIdeal: `Permet à ${profile.childName || "ton enfant"} de capturer ses découvertes en autonomie totale.`,
+      stockStatus: "Sur mesure • En stock Fnac",
     }),
   },
   {
@@ -202,8 +202,8 @@ const CUSTOM_INTENT_RULES: CustomIntentRule[] = [
       aiScore: 98,
       isTopPick: true,
       imageUrl: EDITORIAL_IMAGES.heroGiftBox,
-      whyIdeal: `Crée un cocon rassurant et évolutif dans la chambre de ${profile.childName || "votre enfant"}.`,
-      stockStatus: "Sur-mesure • En stock",
+      whyIdeal: `Crée un cocon rassurant et évolutif dans la chambre de ${profile.childName || "ton enfant"}.`,
+      stockStatus: "Sur mesure • En stock",
     }),
   },
 ];
@@ -242,7 +242,7 @@ function normalizeSuggestions(
   rawItems: unknown[],
   profile: ChildProfile
 ): GiftSuggestion[] {
-  const safeName = profile.childName.trim() || "votre enfant";
+  const safeName = profile.childName.trim() || "ton enfant";
   const normalized: GiftSuggestion[] = [];
 
   for (let i = 0; i < rawItems.length && normalized.length < 6; i += 1) {
@@ -255,7 +255,7 @@ function normalizeSuggestions(
     const category =
       typeof obj.category === "string" && obj.category.trim()
         ? obj.category.trim()
-        : "Sélection IA";
+        : "Sélection sur mesure";
     const passions = Array.isArray(obj.passions)
       ? obj.passions.filter((p): p is string => typeof p === "string")
       : profile.passions;
@@ -310,7 +310,7 @@ function normalizeSuggestions(
       stockStatus:
         typeof obj.stockStatus === "string" && obj.stockStatus.trim()
           ? obj.stockStatus.trim()
-          : "Vérifié par IA • En stock",
+          : "En stock • Sélection vérifiée",
       externalUrl,
     });
   }
@@ -446,7 +446,7 @@ function buildReasoningSummary(
   customInjectedCount: number,
   excludedCount: number
 ): string {
-  const safeName = profile.childName.trim() || "votre enfant";
+  const safeName = profile.childName.trim() || "ton enfant";
   const ageText =
     profile.age === 0
       ? "nouveau-né"
@@ -458,15 +458,15 @@ function buildReasoningSummary(
         ? `« ${profile.description.trim()} »`
         : "éveil & découverte";
   const parts = [
-    `Curation adaptée à ${safeName} (${ageText}, ${profile.occasion}) autour de : ${passionsText}.`,
+    `Sélection pensée pour ${safeName} (${ageText}, ${profile.occasion}) autour de : ${passionsText}.`,
   ];
   if (customInjectedCount > 0 && profile.description.trim()) {
     parts.push(
-      `Intègre ${customInjectedCount} recommandation(s) sur-mesure liée(s) à « ${profile.description.trim()} ».`
+      `Inclut ${customInjectedCount} idée(s) sur mesure autour de « ${profile.description.trim()} ».`
     );
   }
   if (excludedCount > 0) {
-    parts.push("Nouvelles idées priorisées pour renouveler votre liste.");
+    parts.push("Nouvelles idées choisies pour varier ta liste.");
   }
   return parts.join(" ");
 }
@@ -480,7 +480,7 @@ function rankSupabaseCatalog(
   customInjectedCount: number;
   qualifiedCount: number;
 } {
-  const safeName = profile.childName.trim() || "votre enfant";
+  const safeName = profile.childName.trim() || "ton enfant";
   const isNaissance = profile.occasion.toLowerCase().includes("naissance");
   const descNormalized = normalizeSearchText(profile.description);
   const descKeywords = extractDescriptionKeywords(profile.description);
@@ -594,7 +594,7 @@ function rankSupabaseCatalog(
         imageUrl: row.image_url,
         externalUrl: isSafeHttpsProductUrl(row.affiliate_url),
         whyIdeal: `${row.why_ideal_template} Adapté pour ${safeName} (${profile.age === 0 ? "dès la naissance" : `${profile.age} ans`}).`,
-        stockStatus: "Catalogue vérifié Supabase • En stock",
+        stockStatus: "En stock • Sélection vérifiée",
       };
     }
   );
@@ -775,7 +775,7 @@ async function callDirectGeminiApi(
       suggestions,
       reasoningSummary:
         parsed.reasoningSummary?.trim() ||
-        `Curation générée en direct par ${model} pour ${profile.childName || "votre enfant"}.`,
+        `Sélection préparée sur mesure pour ${profile.childName || "ton enfant"}.`,
       model,
     };
   } catch {
@@ -804,7 +804,7 @@ export async function POST(request: Request) {
     );
     if (!rate.allowed) {
       return Response.json(
-        { ok: false, error: "Trop de requêtes. Veuillez patienter quelques instants." },
+        { ok: false, error: "Trop de tentatives. Patiente quelques instants avant de réessayer." },
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
@@ -889,8 +889,8 @@ export async function POST(request: Request) {
           {
             ok: false,
             code: "PREMIUM_RADAR_REQUIRED",
-            message: "Passez au Pack Radar IA pour régénérer des idées en illimité.",
-            error: "Passez au Pack Radar IA pour régénérer des idées en illimité.",
+            message: "Active le Radar Prix pour générer des idées à volonté.",
+            error: "Active le Radar Prix pour générer des idées à volonté.",
             limit: FREE_AI_GENERATIONS_LIMIT,
             used: usedGenerations,
           },
@@ -910,7 +910,7 @@ export async function POST(request: Request) {
             {
               ok: false,
               error:
-                "Limite quotidienne de 20 générations IA atteinte pour cette liste aujourd'hui.",
+                "Tu as atteint la limite de 20 recherches d'idées aujourd'hui pour cette liste. Reviens demain !",
             },
             {
               status: 429,
@@ -1027,7 +1027,7 @@ export async function POST(request: Request) {
         return jsonUtf8({
           ok: true,
           source: "supabase-curated-catalog-free",
-          engineLabel: "Mon AI Personal Shopper",
+          engineLabel: "Idées sur mesure",
           reasoningSummary: buildReasoningSummary(
             profile,
             ranked.customInjectedCount,
@@ -1082,7 +1082,7 @@ export async function POST(request: Request) {
             return jsonUtf8({
               ok: true,
               source: "n8n-webhook",
-              engineLabel: "Mon AI Personal Shopper",
+              engineLabel: "Idées sur mesure",
               reasoningSummary:
                 upstreamJson.reasoningSummary ||
                 buildReasoningSummary(profile, 0, excludeTitles.length),
@@ -1116,7 +1116,7 @@ export async function POST(request: Request) {
       return jsonUtf8({
         ok: true,
         source: "gemini-direct",
-        engineLabel: "Mon AI Personal Shopper",
+        engineLabel: "Idées sur mesure",
         reasoningSummary: geminiResult.reasoningSummary,
         webhookId: `wh_gemini_${Math.random().toString(36).slice(2, 10)}`,
         latencyMs: Date.now() - startedAt,
@@ -1138,7 +1138,7 @@ export async function POST(request: Request) {
           {
             ok: false,
             code: "AI_TEMPORARILY_UNAVAILABLE",
-            error: `L'assistant IA n'a pas pu générer d'idées pour « ${profile.description.trim()} » (forte affluence temporaire sur le modèle). Réessayez dans quelques secondes ou ajoutez un cadeau via son lien URL.`,
+            error: `On n'a pas réussi à trouver d'idées pour « ${profile.description.trim()} » à l'instant. Réessaie dans quelques secondes ou ajoute un cadeau avec son lien.`,
           },
           503
         );
@@ -1154,7 +1154,7 @@ export async function POST(request: Request) {
       return jsonUtf8({
         ok: true,
         source: "supabase-curated-catalog-hybrid",
-        engineLabel: "Mon AI Personal Shopper",
+        engineLabel: "Idées sur mesure",
         reasoningSummary: buildReasoningSummary(
           profile,
           customInjectedCount,
@@ -1191,7 +1191,7 @@ export async function POST(request: Request) {
     return jsonUtf8({
       ok: true,
       source: "n8n-hybrid-catalog-gemini",
-      engineLabel: "Mon AI Personal Shopper",
+      engineLabel: "Idées sur mesure",
       reasoningSummary: buildReasoningSummary(
         profile,
         customIdeas.length,

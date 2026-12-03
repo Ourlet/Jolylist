@@ -3,8 +3,7 @@ import { jsonUtf8 } from "@/lib/utils";
 const GONE_RESPONSE = {
   ok: false,
   code: "DEPRECATED_V1",
-  error:
-    "La validation d'achat conciergerie V1 est désactivée : les proches achètent désormais directement chez les marchands.",
+  error: "Cette ancienne fonctionnalité n'est plus active sur Jolylist.",
 };
 
 export async function POST() {

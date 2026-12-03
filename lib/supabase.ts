@@ -471,12 +471,12 @@ export async function updateParentProfileDetails(
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
-    return { ok: false, error: "Supabase n'est pas configuré." };
+    return { ok: false, error: "Service momentanément indisponible." };
   }
 
   const { data: userRes } = await client.auth.getUser();
   if (!userRes.user) {
-    return { ok: false, error: "Veuillez vous connecter pour enregistrer votre profil." };
+    return { ok: false, error: "Connecte-toi pour enregistrer ton profil." };
   }
 
   const { error } = await client.from("profiles").upsert({
@@ -500,7 +500,7 @@ export async function updateParentEmail(
 ): Promise<{ ok: boolean; error?: string; requiresConfirmation?: boolean }> {
   const client = getSupabaseClient();
   if (!client) {
-    return { ok: false, error: "Supabase n'est pas configuré." };
+    return { ok: false, error: "Service momentanément indisponible." };
   }
 
   const trimmed = newEmail.trim();
@@ -522,7 +522,7 @@ export async function updateParentPassword(
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
-    return { ok: false, error: "Supabase n'est pas configuré." };
+    return { ok: false, error: "Service momentanément indisponible." };
   }
 
   const { error } = await client.auth.updateUser({ password: newPassword });
@@ -890,7 +890,7 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
           l.status === "active" || l.status === "warning" ? l.status : "done",
         title: l.title,
         detail: l.detail,
-        badge: l.badge || "Agent IA",
+        badge: l.badge || "Suivi prix",
       }));
 
     const rowAny = row as Record<string, unknown>;
@@ -1133,12 +1133,12 @@ export async function fetchPublicGiftListBySlug(
         status === "purchased"
           ? "Offert par un proche ✓"
           : status === "funded"
-            ? "Financé à 100 % ✓"
+            ? "Offert à 100 % ✓"
             : status === "reserved"
               ? "Réservé par un proche • Zéro doublon"
               : status === "funding"
                 ? "Participation partielle en cours"
-                : "Disponible • Comparateur IA actif",
+                : "Disponible",
       externalUrl: (g.external_url as string | undefined) ?? undefined,
       fundedCents,
       fundedAmount,
@@ -1155,7 +1155,7 @@ export async function fetchPublicGiftListBySlug(
 
   // Extraire le prénom depuis le titre (ex: "Anniversaire de Léo (7 ans)")
   const nameMatch = (listRow.title as string).match(/de\s+([^(]+)/i);
-  const childName = nameMatch?.[1]?.trim() || "votre enfant";
+  const childName = nameMatch?.[1]?.trim() || "ton enfant";
   const ageMatch = (listRow.title as string).match(/(\d+)\s*ans/i);
   const childAge = ageMatch ? Number(ageMatch[1]) : 7;
 
@@ -1240,7 +1240,7 @@ export async function deleteParentListInSupabase(
   listId: string
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   const { error } = await client.from("lists").delete().eq("id", listId);
   if (error) return { ok: false, error: error.message };
@@ -1262,7 +1262,7 @@ export async function addGiftToSupabaseList(
   }
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   const trimmedUrl = gift.externalUrl?.trim() || null;
   const { error } = await client.from("gifts").insert({
@@ -1293,7 +1293,7 @@ export async function deleteGiftFromSupabaseList(
   giftId: string
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   const { data, error } = await client
     .from("gifts")
@@ -1315,7 +1315,7 @@ export async function updateGiftImageInSupabase(
   imageUrl: string
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   const { error } = await client
     .from("gifts")
@@ -1345,7 +1345,7 @@ export async function requestPriceComparisonForGift(
   error?: string;
 }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   try {
     const { data: sessionData } = await client.auth.getSession();
@@ -1426,7 +1426,7 @@ export async function updateParentListSettings(
   }
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   const patch: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -1444,7 +1444,7 @@ export async function updateParentListSettings(
   if (settings.paymentIban !== undefined) {
     const rawIban = settings.paymentIban?.trim() || "";
     if (rawIban && !isValidIban(rawIban)) {
-      return { ok: false, error: "Format IBAN invalide (vérifiez les chiffres)." };
+      return { ok: false, error: "Format IBAN invalide (vérifie les chiffres)." };
     }
     patch.payment_iban = rawIban ? normalizeIban(rawIban) : null;
   }
@@ -1613,7 +1613,7 @@ export async function updateParticipationStatusByParent(
   status: "confirmed_by_parent" | "purchased" | "cancelled"
 ): Promise<{ ok: boolean; giftStatus?: string; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   try {
     const { data: sessionData } = await client.auth.getSession();
@@ -1776,7 +1776,7 @@ export async function updateGiftReservationByParent(
   error?: string;
 }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   try {
     const { data: sessionData } = await client.auth.getSession();
@@ -1820,7 +1820,7 @@ async function postAuthenticatedParentApi<T extends { ok?: boolean; error?: stri
   fallbackError: string
 ): Promise<{ ok: true; data: T } | { ok: false; error: string; data?: T }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, error: "Supabase non configuré." };
+  if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
   try {
     const { data: sessionData } = await client.auth.getSession();
@@ -1828,7 +1828,7 @@ async function postAuthenticatedParentApi<T extends { ok?: boolean; error?: stri
     if (!accessToken) {
       return {
         ok: false,
-        error: "Veuillez vous reconnecter pour effectuer cette opération.",
+        error: "Reconnecte-toi pour continuer.",
       };
     }
 
@@ -1859,11 +1859,11 @@ export async function requestParentPasswordReset(
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
-    return { ok: false, error: "Supabase n'est pas configuré." };
+    return { ok: false, error: "Service momentanément indisponible." };
   }
   const cleanEmail = email.trim();
   if (!cleanEmail) {
-    return { ok: false, error: "Veuillez saisir votre adresse email." };
+    return { ok: false, error: "Indique ton adresse e-mail." };
   }
   const redirectTo =
     typeof window !== "undefined"
@@ -1892,7 +1892,7 @@ export async function deleteCurrentParentAccount(
   }>(
     "/api/parent/delete-account",
     { confirmEmail },
-    "Impossible de supprimer votre compte."
+    "Impossible de supprimer ton compte pour le moment."
   );
   if (!res.ok) {
     return { ok: false, error: res.error, blockers: res.data?.blockers };

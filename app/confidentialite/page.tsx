@@ -93,7 +93,7 @@ export default function ConfidentialitePage() {
                 <strong>
                   Coordonnées de participation directe (facultatives) :
                 </strong>{" "}
-                nom du bénéficiaire, IBAN/BIC, numéro Twint/Wero ou lien de
+                nom du bénéficiaire, IBAN/BIC, numéro TWINT/Wero ou lien de
                 cagnotte externe. Ces informations sont protégées en base de
                 données, <strong>ne sont jamais indexées publiquement</strong>{" "}
                 et ne sont transmises qu&apos;aux Invités venant de valider une

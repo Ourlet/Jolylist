@@ -328,7 +328,7 @@ function wrapEmailLayout(
       ${bodyHtml}
     </div>
     <div style="padding:14px 24px;background:#FAF6F0;border-top:1px solid #EFE8DC;font-size:11px;color:#665D55;">
-      Jolylist — Notification transactionnelle automatique.
+      Jolylist — E-mail automatique lié à ta liste de cadeaux.
     </div>
   </div>
 </body>
@@ -367,15 +367,15 @@ export async function notifyParentGiftReserved(
   const bodyHtml = `
     <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
     <p style="margin:0 0 14px 0;">
-      <strong>${escapeHtml(cleanGuest)}</strong> vient de réserver le cadeau
-      <strong>« ${escapeHtml(params.giftTitle)} »</strong> sur votre liste
+      <strong>${escapeHtml(cleanGuest)}</strong> vient de réserver
+      <strong>« ${escapeHtml(params.giftTitle)} »</strong> sur ta liste
       <em>${escapeHtml(params.listTitle)}</em>. Il est désormais bloqué pour éviter tout doublon.
     </p>
     <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:12px;color:#1F4D36;font-weight:700;text-transform:uppercase;">Réservation enregistrée</div>
       <div style="font-size:14px;color:#1C241E;margin-top:6px;">
         Proche : <strong>${escapeHtml(cleanGuest)}</strong>
-        ${cleanMerchant ? `<br/>Marchand sélectionné : <strong>${escapeHtml(cleanMerchant)}</strong>` : ""}
+        ${cleanMerchant ? `<br/>Boutique choisie : <strong>${escapeHtml(cleanMerchant)}</strong>` : ""}
       </div>
       ${
         cleanMessage
@@ -384,13 +384,13 @@ export async function notifyParentGiftReserved(
       }
     </div>
     <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
-      Voir la réservation sur mon Dashboard →
+      Voir sur ma liste →
     </a>
   `;
 
   const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
-${cleanGuest} vient de réserver "${params.giftTitle}" sur votre liste "${params.listTitle}".${cleanMerchant ? `\nMarchand choisi : ${cleanMerchant}` : ""}${cleanMessage ? `\nMot privé : "${cleanMessage}"` : ""}
-Dashboard : ${dashboardUrl}`;
+${cleanGuest} vient de réserver "${params.giftTitle}" sur ta liste "${params.listTitle}".${cleanMerchant ? `\nBoutique choisie : ${cleanMerchant}` : ""}${cleanMessage ? `\nMot privé : "${cleanMessage}"` : ""}
+Voir ta liste : ${dashboardUrl}`;
 
   await dispatchAndAuditEmail(supabaseAdmin, {
     idempotencyKey:
@@ -477,9 +477,9 @@ export async function notifyParentParticipationReceived(
   const cleanGuestEmail = params.guestEmail?.trim() || null;
   const cleanMessage = sanitizePromptText(params.guestMessage, 500);
   const methodLabels: Record<typeof params.paymentMethod, string> = {
-    direct_purchase: "Achat direct chez le marchand",
+    direct_purchase: "Achat direct en boutique",
     bank_transfer: "Virement bancaire direct (IBAN / QR SEPA)",
-    twint_wero: "Paiement mobile direct (Twint / Wero)",
+    twint_wero: "Paiement mobile direct (TWINT / Wero)",
     external_pot: "Lien cagnotte externe des parents",
   };
   const methodLabel = methodLabels[params.paymentMethod];
@@ -508,8 +508,8 @@ export async function notifyParentParticipationReceived(
       ${
         isFull
           ? `la réservation complète du cadeau <strong>« ${escapeHtml(primaryTitle)} »</strong>`
-          : `une promesse de participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`
-      } sur votre liste <em>${escapeHtml(params.listTitle)}</em>.
+          : `une participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`
+      } sur ta liste <em>${escapeHtml(params.listTitle)}</em>.
     </p>
     <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:12px;color:#1F4D36;font-weight:700;text-transform:uppercase;">
@@ -531,11 +531,11 @@ export async function notifyParentParticipationReceived(
       ${
         isFull
           ? "Le cadeau est désormais bloqué pour les autres invités afin d'éviter tout doublon."
-          : "Pensez à confirmer la réception du règlement sur votre Dashboard une fois reçu sur votre compte."
+          : "Pense à confirmer la réception dans « Mes listes » dès que le virement arrive sur ton compte."
       }
     </p>
     <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
-      Gérer sur mon Dashboard →
+      Voir sur ma liste →
     </a>
   `;
 
@@ -544,12 +544,12 @@ ${cleanGuest}${cleanGuestEmail ? ` (${cleanGuestEmail})` : ""} a enregistré ${
     isFull
       ? `la réservation de "${primaryTitle}"`
       : `une participation de ${formatEur(params.totalAmountEuros)}`
-  } sur votre liste "${params.listTitle}".
+  } sur ta liste "${params.listTitle}".
 Référence : ${params.paymentReference}
 Moyen : ${methodLabel}
 Répartition :
 ${allocationsText}${cleanMessage ? `\nMot privé : "${cleanMessage}"` : ""}
-Dashboard : ${dashboardUrl}`;
+Voir ta liste : ${dashboardUrl}`;
 
   await dispatchAndAuditEmail(supabaseAdmin, {
     idempotencyKey:
@@ -632,10 +632,10 @@ export async function notifyGuestParticipationRecap(params: {
 
   if (params.instructions.twintPhone) {
     instructionBlocks.push(
-      `<div style="margin-top:10px;"><strong>Twint :</strong> ${escapeHtml(params.instructions.twintPhone)} (réf. ${escapeHtml(params.paymentReference)})</div>`
+      `<div style="margin-top:10px;"><strong>TWINT :</strong> ${escapeHtml(params.instructions.twintPhone)} (réf. ${escapeHtml(params.paymentReference)})</div>`
     );
     textBlocks.push(
-      `Twint : ${params.instructions.twintPhone} (réf. ${params.paymentReference})`
+      `TWINT : ${params.instructions.twintPhone} (réf. ${params.paymentReference})`
     );
   }
 
@@ -678,13 +678,13 @@ export async function notifyGuestParticipationRecap(params: {
   }
 
   const subject = isFull
-    ? `Récapitulatif de votre réservation — ${params.listTitle}`
-    : `Récapitulatif de votre participation (${formatEur(params.totalAmountEuros)}) — ${params.listTitle}`;
+    ? `Récapitulatif de ta réservation — ${params.listTitle}`
+    : `Récapitulatif de ta participation (${formatEur(params.totalAmountEuros)}) — ${params.listTitle}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;">Merci pour ${escapeHtml(params.childName || "cette fête")} !</p>
     <p style="margin:0 0 14px 0;">
-      Votre ${isFull ? "réservation" : `promesse de participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`} sur la liste
+      Ta ${isFull ? "réservation" : `participation de <strong>${escapeHtml(formatEur(params.totalAmountEuros))}</strong>`} sur la liste
       <em>${escapeHtml(params.listTitle)}</em> est bien enregistrée (référence <strong>${escapeHtml(params.paymentReference)}</strong>).
     </p>
     <div style="background:#FAF8F5;border:1px solid #EAE4DC;border-radius:12px;padding:14px 16px;margin:16px 0;">
@@ -695,14 +695,14 @@ export async function notifyGuestParticipationRecap(params: {
       ${instructionBlocks.join("")}
     </div>
     <p style="margin:0 0 14px 0;font-size:12px;color:#525C54;">
-      Besoin de modifier ou d&apos;annuler votre engagement ? Utilisez votre lien personnel ci-dessous :
+      Besoin de modifier ou d&apos;annuler ? Utilise ton lien personnel ci-dessous :
     </p>
     <a href="${escapeHtml(manageUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
       Gérer ou annuler ma participation →
     </a>
   `;
 
-  const text = `Votre participation sur "${params.listTitle}" est enregistrée (réf. ${params.paymentReference}).
+  const text = `Ta participation sur "${params.listTitle}" est enregistrée (réf. ${params.paymentReference}).
 Montant : ${formatEur(params.totalAmountEuros)}
 ${textBlocks.join("\n")}
 Gérer ou annuler : ${manageUrl}`;
@@ -745,25 +745,25 @@ export async function notifyParentPassActivated(
   const bodyHtml = `
     <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
     <p style="margin:0 0 14px 0;">
-      Votre <strong>${escapeHtml(passTitle)}</strong> (${escapeHtml(formatEur(params.amountEuros))} TTC, paiement unique) est désormais actif sur la liste
+      Ton <strong>${escapeHtml(passTitle)}</strong> (${escapeHtml(formatEur(params.amountEuros))} TTC, paiement unique) est maintenant actif sur la liste
       <em>${escapeHtml(params.listTitle)}</em>.
     </p>
     <div style="background:#FAF8F5;border:1px solid #EAE4DC;border-radius:12px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:13px;font-weight:700;color:#1F4D36;">Fonctionnalités débloquées</div>
       <ul style="margin:8px 0 0 18px;padding:0;font-size:13px;color:#273129;">
-        <li>Options personnalisées activées sur votre liste (${typeof params.giftsCount === "number" ? `${params.giftsCount} cadeau(x) ouvert(s)` : "accès immédiat"})</li>
-        <li>Comparateur multi-marchands &amp; veille prix (selon votre formule Radar Prix)</li>
-        <li>Invitations IA, thèmes, QR code &amp; RSVP allergies (selon votre formule Pack Fête)</li>
+        <li>Options activées sur ta liste (${typeof params.giftsCount === "number" ? `${params.giftsCount} cadeau(x) ouvert(s)` : "accès immédiat"})</li>
+        <li>Comparateur de boutiques &amp; alertes baisse de prix (avec Radar Prix)</li>
+        <li>Thèmes, invitations, carte QR PDF, présences/allergies &amp; mercis (avec Pack Fête)</li>
       </ul>
     </div>
     <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#C65D3B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
-      Ouvrir ma liste Premium →
+      Ouvrir ma liste →
     </a>
   `;
 
   const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
-Votre ${passTitle} (${formatEur(params.amountEuros)} TTC) est actif pour la liste "${params.listTitle}".
-Dashboard : ${dashboardUrl}`;
+Ton ${passTitle} (${formatEur(params.amountEuros)} TTC) est actif pour la liste "${params.listTitle}".
+Voir ta liste : ${dashboardUrl}`;
 
   await dispatchAndAuditEmail(supabaseAdmin, {
     idempotencyKey:
@@ -822,7 +822,7 @@ export async function notifyParentPriceDropAlert(
     ? `
       <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
       <p style="margin:0 0 14px 0;">
-        La veille quotidienne Jolylist a repéré une baisse de prix sur <strong>« ${escapeHtml(params.giftTitle)} »</strong>
+        Bonne nouvelle : le Radar Prix vient de repérer une baisse de prix sur <strong>« ${escapeHtml(params.giftTitle)} »</strong>
         (liste <em>${escapeHtml(params.listTitle)}</em>).
       </p>
       <div style="background:#EEF5F1;border:1px solid #B7D7C5;border-radius:12px;padding:14px 16px;margin:16px 0;">
@@ -840,14 +840,14 @@ export async function notifyParentPriceDropAlert(
     : `
       <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
       <p style="margin:0 0 14px 0;">
-        Notre veille quotidienne signale une rupture de stock chez <strong>${escapeHtml(cleanMerchant)}</strong>
+        Le Radar Prix signale une rupture de stock chez <strong>${escapeHtml(cleanMerchant)}</strong>
         pour <strong>« ${escapeHtml(params.giftTitle)} »</strong> (liste <em>${escapeHtml(params.listTitle)}</em>).
       </p>
       <p style="margin:0 0 16px 0;">
-        Consultez votre tableau de bord pour vérifier les marchands alternatifs disponibles avant que vos proches ne commandent.
+        Jette un œil à ta liste pour voir les autres boutiques en stock avant que tes proches ne commandent.
       </p>
       <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#C65D3B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
-        Vérifier les marchands alternatifs →
+        Voir les autres boutiques →
       </a>
     `;
 
@@ -869,7 +869,7 @@ Vérifier les alternatives : ${dashboardUrl}`;
     subject,
     html: wrapEmailLayout(
       isDrop ? "Baisse de prix repérée" : "Alerte disponibilité",
-      "Veille prix Pass Liste Magique",
+      "Radar Prix • Alerte prix",
       bodyHtml
     ),
     text,
@@ -914,8 +914,8 @@ export async function notifyParentRsvpReceived(
     : "Ne pourra malheureusement pas venir";
 
   const subject = params.attending
-    ? `RSVP confirmé : ${cleanGuest} vient à « ${params.listTitle} »`
-    : `RSVP : ${cleanGuest} a répondu pour « ${params.listTitle} »`;
+    ? `Bonne nouvelle : ${cleanGuest} vient à « ${params.listTitle} » !`
+    : `Réponse de ${cleanGuest} pour « ${params.listTitle} »`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;">Bonjour${parent.fullName ? ` ${escapeHtml(parent.fullName)}` : ""},</p>
@@ -931,13 +931,13 @@ export async function notifyParentRsvpReceived(
       }
     </div>
     <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:8px;">
-      Voir mes réponses RSVP →
+      Voir les réponses →
     </a>
   `;
 
   const text = `Bonjour${parent.fullName ? ` ${parent.fullName}` : ""},
 ${cleanGuest} a répondu pour "${params.listTitle}" : ${statusLabel}.${cleanAllergies ? `\nAllergies / remarques : ${cleanAllergies}` : ""}
-Dashboard : ${dashboardUrl}`;
+Voir les réponses : ${dashboardUrl}`;
 
   await dispatchAndAuditEmail(supabaseAdmin, {
     idempotencyKey: `parent_rsvp:${params.rsvpId}`,
@@ -945,7 +945,7 @@ Dashboard : ${dashboardUrl}`;
     recipientRole: "parent",
     recipientEmail: parent.email,
     subject,
-    html: wrapEmailLayout("Nouvelle réponse RSVP", "Pack Fête • RSVP", bodyHtml),
+    html: wrapEmailLayout("Nouvelle réponse de présence", "Pack Fête • Présence", bodyHtml),
     text,
     listId: params.listId,
     giftId: null,

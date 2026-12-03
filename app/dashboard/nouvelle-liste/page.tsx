@@ -279,7 +279,7 @@ export default function NouvelleListePage() {
       ) {
         setAiError(
           data.error ||
-          `Limite gratuite atteinte : publiez votre liste puis activez ${PREMIUM_PASSES.radar_pack.name} (${formatEuro(PREMIUM_PASSES.radar_pack.priceEuros)}) ou ${PREMIUM_PASSES.full_pack.name} (${formatEuro(PREMIUM_PASSES.full_pack.priceEuros)}).`
+          `Tu as déjà utilisé ta sélection gratuite : publie ta liste puis active ${PREMIUM_PASSES.radar_pack.name} (${formatEuro(PREMIUM_PASSES.radar_pack.priceEuros)}) ou ${PREMIUM_PASSES.full_pack.name} (${formatEuro(PREMIUM_PASSES.full_pack.priceEuros)}).`
         );
         return;
       }
@@ -297,7 +297,7 @@ export default function NouvelleListePage() {
         );
       }
     } catch {
-      setAiError("Erreur réseau lors de l'appel à l'assistant IA.");
+      setAiError("Oups, la connexion a été interrompue. Réessaie ou ajoute tes cadeaux manuellement.");
     } finally {
       setIsGenerating(false);
     }
@@ -357,7 +357,7 @@ export default function NouvelleListePage() {
     const trimmedUrl = externalUrlInput.trim();
     if (!trimmedUrl) {
       setUrlError(
-        "Collez le lien d'un article ou saisissez directement votre cadeau ci-dessous."
+        "Colle le lien d'un article ou saisis directement ton cadeau ci-dessous."
       );
       return;
     }
@@ -385,7 +385,7 @@ export default function NouvelleListePage() {
       if (!res.ok || !data.ok || !data.gift) {
         setUrlError(
           data.error ??
-            "Extraction automatique indisponible : vous pouvez tout de même compléter la fiche manuellement ci-dessous."
+            "Lecture automatique impossible sur ce site : tu peux compléter la fiche à la main ci-dessous."
         );
         setUrlDraft((prev) => ({
           title: prev?.title ?? "",
@@ -400,7 +400,7 @@ export default function NouvelleListePage() {
 
       if (data.imageBlockedByMerchant) {
         setUrlImageNotice(
-          `Ce site (${data.gift.merchant}) bloque la lecture automatique des photos. Clic droit sur l'image du site marchand ➔ « Copier l'adresse de l'image » puis collez-la ci-dessous.`
+          `Ce site (${data.gift.merchant}) bloque la récupération automatique de la photo. Fais un clic droit sur l'image ➔ « Copier l'adresse de l'image » puis colle-la ci-dessous.`
         );
       }
 
@@ -414,7 +414,7 @@ export default function NouvelleListePage() {
       }));
     } catch {
       setUrlError(
-        "Erreur réseau lors de l'analyse du lien : complétez la fiche manuellement ci-dessous."
+        "Connexion interrompue pendant l'analyse : complète la fiche à la main ci-dessous."
       );
       setUrlDraft((prev) => ({
         title: prev?.title ?? "",
@@ -452,7 +452,7 @@ export default function NouvelleListePage() {
       isTopPick: false,
       imageUrl: urlDraft.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
       whyIdeal: cleanExternalUrl
-        ? "Cadeau identifié directement par le parent. Le comparateur suivra les offres chez les marchands."
+        ? "Cadeau ajouté par les parents."
         : "Cadeau ajouté manuellement par les parents.",
       stockStatus: cleanExternalUrl
         ? "Lien externe • Comparateur disponible"
@@ -475,7 +475,7 @@ export default function NouvelleListePage() {
 
     if (selectedGifts.length === 0) {
       setPublishError(
-        "Ajoutez au moins un cadeau à votre sélection avant de publier."
+        "Ajoute au moins un cadeau avant de publier ta liste."
       );
       return;
     }
@@ -486,7 +486,7 @@ export default function NouvelleListePage() {
       const cleanPot = externalPotUrl.trim();
       if (cleanIban && !isValidIban(cleanIban)) {
         setPublishError(
-          "L'IBAN saisi n'est pas valide. Vérifiez les caractères ou laissez le champ vide."
+          "L'IBAN saisi n'est pas valide. Vérifie les caractères ou laisse le champ vide."
         );
         return;
       }
@@ -509,7 +509,7 @@ export default function NouvelleListePage() {
         !cleanPot
       ) {
         setPublishError(
-          "Veuillez renseigner au moins un moyen de réception directe (IBAN, Twint, Wero ou cagnotte externe) ou désactiver la participation partielle."
+          "Indique au moins un moyen de réception (IBAN, TWINT, Wero ou cagnotte) ou désactive les cadeaux à plusieurs."
         );
         return;
       }
@@ -517,7 +517,7 @@ export default function NouvelleListePage() {
 
     if (isPaidPassSelected && !waivedWithdrawal) {
       setPublishError(
-        "Veuillez accepter l'activation immédiate du Pass (Art. L221-28 13°) ou choisir la Formule Gratuite."
+        "Accepte l'activation immédiate du Pass (Art. L221-28 13°) ou choisis la formule gratuite."
       );
       return;
     }
@@ -595,7 +595,7 @@ export default function NouvelleListePage() {
         } else {
           if (authPassword.length < 6) {
             setPublishError(
-              "Veuillez saisir votre mot de passe (min. 6 caractères)."
+              "Saisis ton mot de passe (min. 6 caractères)."
             );
             return;
           }
@@ -672,7 +672,7 @@ export default function NouvelleListePage() {
         }
         setPublishError(
           checkout.error ||
-          "Votre liste est publiée, mais le paiement Stripe n'a pas pu s'ouvrir : activez votre Pass depuis le Dashboard."
+          "Ta liste est bien publiée, mais la page de paiement n'a pas pu s'ouvrir : tu peux activer ton Pass depuis « Mes listes »."
         );
       }
 
@@ -737,7 +737,7 @@ export default function NouvelleListePage() {
         >
           <ArrowLeft className="h-4 w-4" />
           <span>
-            {signedInProfile ? "Retour au Dashboard" : "Retour à l'accueil"}
+            {signedInProfile ? "Retour à mes listes" : "Retour à l'accueil"}
           </span>
         </Link>
       </div>
@@ -752,10 +752,10 @@ export default function NouvelleListePage() {
                 Compte créé et liste sauvegardée en brouillon !
               </p>
               <p className="mt-1">
-                Vérifiez votre boîte mail (et vos spams) pour confirmer votre
-                adresse <strong>{parentEmail}</strong>, puis connectez-vous :
-                votre sélection vous attendra sur votre Dashboard pour être
-                partagée en 1 clic.
+                Vérifie ta boîte mail (et tes spams) pour confirmer{" "}
+                <strong>{parentEmail}</strong>, puis connecte-toi : ta liste
+                t&apos;attendra dans « Mes listes », prête à être partagée en 1
+                clic.
               </p>
             </div>
           </div>
@@ -777,7 +777,7 @@ export default function NouvelleListePage() {
                 Liste en ligne • Prête à partager
               </span>
               <h1 className="mt-1 font-serif text-2xl font-bold text-ink sm:text-3xl">
-                La liste de {profile.childName || "votre enfant"} est publiée !
+                La liste de {profile.childName || "ton enfant"} est en ligne !
               </h1>
               <p className="mt-1 text-sm text-muted">
                 {selectedGifts.length} cadeau{selectedGifts.length > 1 ? "x" : ""}{" "}
@@ -788,7 +788,7 @@ export default function NouvelleListePage() {
 
           <div className="space-y-3 rounded-xl border border-cream-dark bg-cream/60 p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Lien public à envoyer à vos proches
+              Lien à partager à tes proches
             </p>
             <p className="break-all rounded-lg border border-cream-dark bg-white px-3.5 py-2.5 font-mono text-xs font-semibold text-ink sm:text-sm">
               {publicListUrl}
@@ -829,14 +829,14 @@ export default function NouvelleListePage() {
               href={`/liste/${publishedSlug}`}
               className="inline-flex items-center gap-1.5 text-terracotta hover:underline"
             >
-              <span>Aperçu Vue Invité</span>
+              <span>Aperçu invité</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </Link>
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-1.5 text-forest hover:underline"
             >
-              <span>Aller au Dashboard Parent</span>
+              <span>Voir mes listes</span>
             </Link>
             <button
               type="button"
@@ -855,15 +855,15 @@ export default function NouvelleListePage() {
             <div>
               <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
                 {signedInProfile
-                  ? "Atelier IA • Nouvelle liste"
-                  : "Atelier IA • Sans création de compte requise"}
+                  ? "Nouvelle liste"
+                  : "Nouvelle liste • Sans créer de compte"}
               </span>
               <h1 className="mt-1 font-serif text-2xl font-bold text-ink sm:text-3xl">
                 {step === 1
-                  ? "Créer une liste sur-mesure"
+                  ? "Crée une liste sur mesure"
                   : step === 2
                     ? "Composer la sélection"
-                    : `Finaliser la liste de ${profile.childName || "votre enfant"}`}
+                    : `Finalise la liste de ${profile.childName || "ton enfant"}`}
               </h1>
             </div>
 
@@ -1073,7 +1073,7 @@ export default function NouvelleListePage() {
                   htmlFor="free-desc"
                   className="mb-2 block text-sm font-semibold text-ink"
                 >
-                  Envies particulières ou thèmes (optionnel)
+                  Envies particulières ou thèmes (facultatif)
                 </label>
                 <input
                   id="free-desc"
@@ -1104,8 +1104,8 @@ export default function NouvelleListePage() {
               {isGenerating && (
                 <div className="rounded-xl border border-cream-dark bg-cream p-5">
                   <p className="text-xs font-semibold text-forest">
-                    Recherche d&apos;idées sur-mesure pour{" "}
-                    {profile.childName || "votre enfant"}...
+                    On cherche des idées sur mesure pour{" "}
+                    {profile.childName || "ton enfant"}...
                   </p>
                   <div className="mt-3 grid gap-4 sm:grid-cols-3">
                     {[1, 2, 3].map((slot) => (
@@ -1130,7 +1130,7 @@ export default function NouvelleListePage() {
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-sm border border-outline-variant bg-white px-5 py-3 text-xs font-semibold text-ink transition-colors hover:border-forest hover:bg-cream sm:w-auto sm:text-sm"
                 >
                   <Plus className="h-4 w-4 text-forest" />
-                  <span>Composer sans IA (ajout manuel) →</span>
+                  <span>Ajouter mes idées manuellement →</span>
                 </button>
 
                 <button
@@ -1164,17 +1164,17 @@ export default function NouvelleListePage() {
                       <Sparkles className="h-3 w-3" />
                       {suggestions.length === 0
                         ? "Sélection manuelle"
-                        : aiEngineLabel || "Mon AI Personal Shopper"}
+                        : aiEngineLabel || "Sélection sur mesure"}
                     </span>
                     <span className="text-xs font-semibold text-ink">
-                      {profile.childName || "Votre enfant"} •{" "}
+                      {profile.childName || "Ton enfant"} •{" "}
                       {profile.age === 0 ? "Naissance" : `${profile.age} ans`} •{" "}
                       {profile.occasion}
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-forest-ink">
                     {suggestions.length === 0
-                      ? "Ajoutez vos propres idées cadeaux à la main ou via un lien marchand."
+                      ? "Ajoute tes propres idées cadeaux à la main ou en collant un lien de boutique."
                       : aiReasoningSummary ||
                         `${displayGridGifts.length} idées prêtes à être ajoutées à la liste.`}
                   </p>
@@ -1203,7 +1203,7 @@ export default function NouvelleListePage() {
                     )}
                     {suggestions.length > 0
                       ? "Régénérer d'autres idées"
-                      : "Essayer l'assistant IA"}
+                      : "Trouver des idées pour moi"}
                   </button>
 
                   <button
@@ -1226,12 +1226,11 @@ export default function NouvelleListePage() {
                 <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-cream-dark bg-cream/35 px-6 py-12 text-center">
                   <div className="max-w-md space-y-1.5">
                     <h3 className="font-serif text-xl font-bold text-ink">
-                      Ajoutez vos premiers cadeaux à la liste
+                      Ajoute tes premiers cadeaux
                     </h3>
                     <p className="text-xs leading-relaxed text-muted">
-                      Saisissez directement le nom, le prix et le marchand de
-                      votre choix (ou collez une URL produit), même sans
-                      suggestion IA.
+                      Indique le nom, le prix et la boutique de ton choix — ou
+                      colle simplement le lien du produit.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1250,7 +1249,7 @@ export default function NouvelleListePage() {
                       className="inline-flex items-center gap-1.5 rounded-sm border border-terracotta/40 bg-white px-4 py-2.5 text-xs font-semibold text-terracotta-ink hover:bg-terracotta-soft disabled:opacity-60"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      <span>Réessayer l&apos;assistant IA</span>
+                      <span>Relancer les idées</span>
                     </button>
                   </div>
                 </div>
@@ -1294,7 +1293,7 @@ export default function NouvelleListePage() {
               {signedInProfile ? (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/60 px-4 py-3 text-xs text-forest-ink">
                   <span>
-                    Liste enregistrée sous votre compte{" "}
+                    Liste enregistrée sur ton compte{" "}
                     <strong>{signedInProfile.email}</strong>
                   </span>
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-forest" />
@@ -1340,8 +1339,8 @@ export default function NouvelleListePage() {
                     autoComplete="email"
                     value={parentEmail}
                     onChange={(e) => setParentEmail(e.target.value)}
-                    placeholder="Votre e-mail parent (ex : prenom@email.fr)"
-                    aria-label="Votre e-mail parent"
+                    placeholder="Ton e-mail (ex : prenom@email.com)"
+                    aria-label="Ton e-mail"
                     className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                   />
 
@@ -1359,7 +1358,7 @@ export default function NouvelleListePage() {
                       placeholder={
                         publishAuthMode === "signup"
                           ? "Mot de passe (min. 10 car.)"
-                          : "Votre mot de passe"
+                          : "Ton mot de passe"
                       }
                       aria-label="Mot de passe"
                       className={cn(
@@ -1392,14 +1391,14 @@ export default function NouvelleListePage() {
               ) : (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-ink">
-                    Votre e-mail parent
+                    Ton e-mail
                   </label>
                   <input
                     type="email"
                     required
                     value={parentEmail}
                     onChange={(e) => setParentEmail(e.target.value)}
-                    placeholder="prenom.nom@email.fr"
+                    placeholder="prenom.nom@email.com"
                     className="w-full rounded-xl border border-cream-dark px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                   />
                 </div>
@@ -1413,8 +1412,8 @@ export default function NouvelleListePage() {
                       1. Récapitulatif &amp; Livraison
                     </h2>
                     <p className="text-xs text-muted">
-                      Vérifiez vos cadeaux, la date de l&apos;événement et
-                      indiquez si vous souhaitez partager votre adresse postale.
+                      Vérifie tes cadeaux, la date de la fête et choisis si tu
+                      veux partager ton adresse de livraison.
                     </p>
                   </div>
                   <div className="w-full sm:w-52">
@@ -1466,28 +1465,28 @@ export default function NouvelleListePage() {
                   </div>
                   <p className="mb-3 text-[11px] text-muted">
                     Utile uniquement si un proche réserve un cadeau entier et
-                    souhaite vous le faire livrer directement.
+                    souhaite te le faire livrer.
                   </p>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <input
                       type="text"
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
-                      placeholder="Numéro et rue (optionnel)"
+                      placeholder="Numéro et rue (facultatif)"
                       className="rounded-md border border-cream-dark bg-cream/30 px-3 py-2 text-xs outline-none focus:border-forest sm:col-span-2"
                     />
                     <input
                       type="text"
                       value={postalCode}
                       onChange={(e) => setPostalCode(e.target.value)}
-                      placeholder="Code postal (optionnel)"
+                      placeholder="Code postal (facultatif)"
                       className="rounded-md border border-cream-dark bg-cream/30 px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                     <input
                       type="text"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="Ville (optionnel)"
+                      placeholder="Ville (facultatif)"
                       className="rounded-md border border-cream-dark bg-cream/30 px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                   </div>
@@ -1515,14 +1514,14 @@ export default function NouvelleListePage() {
                     <span className="inline-flex items-start gap-2 font-serif text-lg font-bold text-forest-ink">
                       <Wallet className="mt-1 h-4 w-4 shrink-0 text-forest" />
                       <span>
-                        2. Activer la participation partielle (0 % de frais, reçu
-                        directement chez vous)
+                        2. Activer les cadeaux à plusieurs (0 % de frais, reçu
+                        directement chez toi)
                       </span>
                     </span>
                     <p className="mt-0.5 text-xs text-muted">
-                      Permet à plusieurs proches de financer ensemble un cadeau
-                      par virement direct (QR SEPA), Twint, Wero ou sur votre
-                      cagnotte externe.
+                      Permet à plusieurs proches de participer ensemble via
+                      TWINT, Wero, virement (QR-facture / SEPA) ou ta cagnotte
+                      habituelle.
                     </p>
                   </div>
                   <input
@@ -1539,7 +1538,7 @@ export default function NouvelleListePage() {
                     <div className="flex flex-col justify-between gap-3 rounded-xl border border-cream-dark bg-white p-4">
                       <div className="space-y-2.5">
                         <p className="text-xs font-bold text-forest-ink">
-                          Virement bancaire, Twint ou Wero (0 % de frais)
+                          Virement bancaire, TWINT ou Wero (0 % de frais)
                         </p>
                         <input
                           type="text"
@@ -1557,7 +1556,7 @@ export default function NouvelleListePage() {
                             maxLength={42}
                             value={paymentIban}
                             onChange={(e) => setPaymentIban(e.target.value)}
-                            placeholder="IBAN FR / CH / UE (optionnel)"
+                            placeholder="IBAN CH / FR / UE (facultatif)"
                             className="w-full rounded-md border border-cream-dark bg-cream/30 px-3 py-2 font-mono text-xs outline-none focus:border-forest"
                           />
                           {paymentIban.trim().length > 0 && (
@@ -1570,8 +1569,8 @@ export default function NouvelleListePage() {
                               )}
                             >
                               {isValidIban(paymentIban)
-                                ? `✓ IBAN valide (${formatIban(paymentIban)}) — QR code SEPA EPC généré automatiquement`
-                                : "IBAN incomplet ou invalide (vérifiez les caractères)"}
+                                ? `✓ IBAN valide (${formatIban(paymentIban)}) — QR de paiement généré automatiquement`
+                                : "IBAN incomplet ou invalide (vérifie les caractères)"}
                             </p>
                           )}
                         </div>
@@ -1581,7 +1580,7 @@ export default function NouvelleListePage() {
                             maxLength={16}
                             value={paymentBic}
                             onChange={(e) => setPaymentBic(e.target.value)}
-                            placeholder="BIC / SWIFT (optionnel)"
+                            placeholder="BIC / SWIFT (facultatif)"
                             className="rounded-md border border-cream-dark bg-cream/30 px-3 py-2 font-mono text-xs outline-none focus:border-forest"
                           />
                           <input
@@ -1591,7 +1590,7 @@ export default function NouvelleListePage() {
                             onChange={(e) =>
                               setPaymentTwintPhone(e.target.value)
                             }
-                            placeholder="N° Twint (Suisse, optionnel)"
+                            placeholder="N° TWINT (Suisse, facultatif)"
                             className="rounded-md border border-cream-dark bg-cream/30 px-3 py-2 text-xs outline-none focus:border-forest"
                           />
                         </div>
@@ -1602,15 +1601,15 @@ export default function NouvelleListePage() {
                           onChange={(e) =>
                             setPaymentWeroContact(e.target.value)
                           }
-                          placeholder="Contact Wero (France, optionnel)"
+                          placeholder="Contact Wero (France, facultatif)"
                           className="w-full rounded-md border border-cream-dark bg-cream/30 px-3 py-2 text-xs outline-none focus:border-forest"
                         />
                       </div>
                       <p className="flex items-start gap-1.5 rounded-md bg-forest-soft/60 px-3 py-2 text-[11px] text-forest-ink">
                         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest" />
                         <span>
-                          Votre IBAN n&apos;est jamais public sur Google : il
-                          est révélé uniquement aux proches qui valident une
+                          Ton IBAN n&apos;est jamais public : il n&apos;est
+                          affiché qu&apos;aux proches qui valident une
                           participation.
                         </span>
                       </p>
@@ -1640,7 +1639,7 @@ export default function NouvelleListePage() {
                         />
                       </div>
                       <p className="text-[11px] text-muted">
-                        Combinable avec le virement bancaire : vos proches
+                        Combinable avec le virement bancaire : tes proches
                         choisissent leur moyen préféré après validation.
                       </p>
                     </div>
@@ -1652,12 +1651,11 @@ export default function NouvelleListePage() {
               <div className="space-y-4 rounded-xl border border-cream-dark bg-cream/40 p-5">
                 <div>
                   <h2 className="font-serif text-lg font-bold text-ink">
-                    3. Choisir votre formule
+                    3. Choisis ta formule
                   </h2>
                   <p className="text-xs text-muted">
-                    Sans abonnement : publiez gratuitement ou ajoutez un Pass
-                    unique pour débloquer le comparateur IA ou les outils de
-                    fête.
+                    Sans abonnement : publie gratuitement ou ajoute un Pass
+                    unique pour le comparateur de prix ou les outils de fête.
                   </p>
                 </div>
 
@@ -1685,8 +1683,8 @@ export default function NouvelleListePage() {
                         </span>
                       </div>
                       <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-                        Liste IA, réservation anti-doublon &amp; paiement direct
-                        inclus.
+                        Idées sur mesure, zéro doublon &amp; participations à 0 %
+                        de frais.
                       </p>
                     </div>
                   </button>
@@ -2011,8 +2009,8 @@ export default function NouvelleListePage() {
                   Ajouter un cadeau (manuel ou via URL)
                 </h2>
                 <p className="mt-0.5 text-xs text-muted">
-                  Saisissez directement votre idée cadeau, ou collez un lien
-                  marchand pour pré-remplir la fiche.
+                  Saisis ton idée cadeau ou colle le lien de la boutique pour
+                  pré-remplir la fiche.
                 </p>
               </div>
               <button
@@ -2032,7 +2030,7 @@ export default function NouvelleListePage() {
                   className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted"
                 >
                   <Link2 className="h-3.5 w-3.5 text-forest" />
-                  Lien marchand (optionnel)
+                  Lien de la boutique (facultatif)
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -2137,7 +2135,7 @@ export default function NouvelleListePage() {
                           htmlFor="manual-gift-merchant"
                           className="mb-1 block text-[11px] font-semibold text-ink"
                         >
-                          Marchand (optionnel)
+                          Boutique (facultatif)
                         </label>
                         <input
                           id="manual-gift-merchant"
@@ -2165,7 +2163,7 @@ export default function NouvelleListePage() {
                       htmlFor="manual-gift-category"
                       className="mb-1 block text-[11px] font-semibold text-ink"
                     >
-                      Catégorie (optionnel)
+                      Catégorie (facultatif)
                     </label>
                     <select
                       id="manual-gift-category"
@@ -2201,7 +2199,7 @@ export default function NouvelleListePage() {
                       htmlFor="manual-gift-image-url"
                       className="mb-1 block text-[11px] font-semibold text-ink"
                     >
-                      URL de l&apos;image (optionnel)
+                      Lien de l&apos;image (facultatif)
                     </label>
                     <input
                       id="manual-gift-image-url"

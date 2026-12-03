@@ -8,49 +8,49 @@ import { formatEuro } from "@/lib/utils";
 
 const HOW_IT_WORKS = [
   {
-    code: "01 • Liste IA gratuite",
-    title: "Des idées sur-mesure en 30 secondes",
+    code: "01 • Idées sur mesure",
+    title: "Ta liste prête en 30 secondes",
     description:
-      "Indiquez l'âge et les passions de votre enfant pour obtenir une première sélection IA gratuite, et ajoutez autant d'URL marchandes que vous voulez.",
+      "Indique l'âge et les passions de ton enfant pour recevoir une première sélection d'idées gratuite, puis ajoute librement les liens de tes boutiques préférées.",
   },
   {
-    code: "02 • Participation 0 % frais & anti-doublon",
-    title: "Réservation ou don direct vers votre compte",
+    code: "02 • Zéro doublon & 0 % de frais",
+    title: "Réservation en 1 clic ou cadeau à plusieurs",
     description:
-      "Vos proches réservent en 1 clic sans compte ou participent à plusieurs par virement direct (IBAN + QR SEPA), Twint/Wero ou votre cagnotte externe — sans jamais transiter par Jolylist.",
+      "Tes proches réservent sans créer de compte ou se mettent à plusieurs pour un gros cadeau via TWINT, Wero, virement (QR-facture / SEPA) ou ta cagnotte habituelle. L'argent arrive directement chez toi, jamais chez nous.",
   },
   {
-    code: "03 • Comparateur de prix affilié",
-    title: "Les meilleurs prix multi-marchands",
+    code: "03 • Au juste prix",
+    title: "Les meilleures offres repérées pour tes proches",
     description:
-      "Les offres marchandes sont classées par prix total pour vous aider à acheter au plus juste, sans aucun surcoût pour vos proches.",
+      "On compare les boutiques en ligne frais de port compris pour aider ta famille à acheter au meilleur prix — sans aucun surcoût.",
   },
 ];
 
 const FREE_PLAN_FEATURES = [
-  "1 génération d'idées IA + ajout d'URL illimité",
-  "Réservation anti-doublon sans compte invité",
-  "Participation partielle 0 % de frais (IBAN + QR SEPA, Twint/Wero ou cagnotte externe)",
-  "Partage privé par lien & adresse postale sur réservation",
+  "1 sélection d'idées personnalisée + ajout illimité de liens",
+  "Réservation sans doublon et sans compte pour tes proches",
+  "Cadeaux à plusieurs à 0 % de frais (TWINT, virement, Wero ou cagnotte)",
+  "Lien privé à partager & adresse postale révélée uniquement à la réservation",
 ];
 
 const RADAR_FEATURES = [
-  "Générations d'idées IA illimitées sur la liste",
-  "Comparateur multi-marchands complet",
-  "Veille prix quotidienne à 06h00 (baisses & stocks)",
+  "Idées cadeaux sur mesure à volonté sur ta liste",
+  "Comparateur complet entre les meilleures boutiques",
+  "Alerte automatique chaque matin en cas de baisse de prix ou de rupture",
 ];
 
 const EVENT_PACK_FEATURES = [
-  "5 thèmes visuels & bannière de couverture",
-  "Invitations IA prêtes à copier sur WhatsApp",
-  "Carte imprimable PDF avec QR code & suivi RSVP / allergies",
-  "Remerciements IA personnalisés par proche",
+  "5 thèmes illustrés & bannière personnalisée",
+  "Textes d'invitation prêts à envoyer sur WhatsApp",
+  "Carte d'invitation PDF avec QR code + suivi des présences et allergies",
+  "Petits mots de remerciement rédigés pour chaque proche",
 ];
 
 const FULL_PACK_FEATURES = [
-  "Tout le Radar Prix IA (idées illimitées & veille 06h)",
-  "Tout le Pack Fête (thèmes, QR PDF, RSVP & mercis IA)",
-  "Un seul paiement unique pour toute l'occasion",
+  "Tout le Radar Prix (idées à volonté, comparateur & alertes baisse de prix)",
+  "Tout le Pack Fête (thèmes, carte QR PDF, présences/allergies & mercis)",
+  "Un seul paiement pour toute la fête, sans abonnement",
 ];
 
 export default function HomePage() {
@@ -61,17 +61,18 @@ export default function HomePage() {
         <div className="flex flex-col gap-6 lg:col-span-6">
           <span className="inline-flex items-center gap-2 self-start text-xs font-semibold uppercase tracking-widest text-terracotta">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            <span>Liste de cadeaux IA • Participation directe 0 % frais</span>
+            <span>Gratuit pour démarrer • Zéro doublon • 0 % de frais</span>
           </span>
 
           <h1 className="font-serif text-3xl font-bold leading-tight tracking-tight text-ink text-balance sm:text-5xl sm:leading-[54px]">
-            Des cadeaux choisis avec soin, financés directement chez vous sans frais.
+            La liste de cadeaux enfant sans doublon, sans prise de tête et au meilleur prix.
           </h1>
 
           <p className="max-w-lg text-base leading-relaxed text-muted text-pretty">
-            Composez votre liste avec l&apos;IA gratuitement, activez si besoin la
-            participation à plusieurs par virement direct (QR SEPA, Twint, Wero
-            ou lien externe) et laissez vos proches réserver sans doublon ni compte.
+            Trouve des idées sur mesure en 30 secondes, ajoute tes coups de cœur
+            en un lien et partage une jolie liste à tes proches. Ils réservent
+            sans créer de compte — ou participent à plusieurs directement vers
+            toi (TWINT, virement, Wero), sans aucune commission.
           </p>
 
           <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -85,22 +86,22 @@ export default function HomePage() {
               href="/liste/demo"
               className="rounded-sm border border-forest bg-white px-6 py-3.5 text-sm font-semibold text-forest shadow-2xs transition-colors duration-state-change hover:bg-forest-soft"
             >
-              Voir une liste exemple
+              Voir un exemple
             </Link>
           </div>
 
           <div className="flex flex-wrap items-center gap-6 pt-2 text-xs font-medium text-forest">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>100 % gratuit pour les invités</span>
+              <span>Gratuit et sans compte pour tes proches</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Wallet className="h-4 w-4 shrink-0" />
-              <span>Zéro commission sur les participations</span>
+              <span>0 % de commission sur les participations</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Crown className="h-4 w-4 shrink-0" />
-              <span>Pass optionnels dès 4,90 € sans abonnement</span>
+              <span>Sans abonnement (options dès 4,90 €)</span>
             </span>
           </div>
         </div>
@@ -110,7 +111,7 @@ export default function HomePage() {
           <div className="relative h-[340px] w-full overflow-hidden rounded-2xl shadow-lg sm:h-[420px]">
             <Image
               src={EDITORIAL_IMAGES.heroGiftBox}
-              alt="Coffret cadeaux curaté"
+              alt="Sélection de cadeaux enfant préparée avec Jolylist"
               fill
               sizes="(max-width: 1024px) 100vw, 50vw"
               unoptimized
@@ -148,10 +149,10 @@ export default function HomePage() {
       <section className="mx-auto w-full max-w-7xl border-t border-cream-dark px-4 py-12 sm:px-8">
         <div className="mb-8 max-w-2xl">
           <span className="text-xs font-bold uppercase tracking-widest text-terracotta">
-            Tarification transparente &amp; sans abonnement
+            Sans abonnement, zéro mauvaise surprise
           </span>
           <h2 className="mt-1 font-serif text-2xl font-bold text-ink sm:text-3xl">
-            Gratuit pour l&apos;essentiel, des Pass uniques selon vos besoins
+            Gratuit pour l&apos;essentiel, des petits coups de pouce à la carte
           </h2>
         </div>
 
@@ -168,8 +169,8 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted">
-                Tout pour organiser vos cadeaux et recevoir les participations sans
-                frais.
+                Tout ce qu&apos;il faut pour une belle liste sans doublon ni
+                commission.
               </p>
               <ul className="mt-4 space-y-2 text-xs text-ink">
                 {FREE_PLAN_FEATURES.map((feat) => (
@@ -206,7 +207,7 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted">
-                Rentabilisé dès la première économie repérée chez les marchands.
+                Souvent rentabilisé dès le premier cadeau acheté au meilleur prix.
               </p>
               <ul className="mt-4 space-y-2 text-xs text-ink">
                 {RADAR_FEATURES.map((feat) => (
@@ -222,7 +223,7 @@ export default function HomePage() {
               href="/dashboard/nouvelle-liste"
               className="mt-5 inline-flex items-center justify-center rounded-xl border border-forest bg-forest-soft/50 px-4 py-2.5 text-xs font-semibold text-forest-ink transition hover:bg-forest hover:text-white"
             >
-              Choisir Radar Prix IA
+              Choisir Radar Prix
             </Link>
           </div>
 
@@ -243,7 +244,8 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted">
-                Pour inviter, suivre les présences / allergies et remercier facilement.
+                Pour tout gérer au même endroit : invitations, présences,
+                allergies et mercis.
               </p>
               <ul className="mt-4 space-y-2 text-xs text-ink">
                 {EVENT_PACK_FEATURES.map((feat) => (
@@ -280,7 +282,8 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted">
-                Radar Prix IA + Pack Fête réunis en paiement unique par liste.
+                Tout pour organiser la fête sereinement et faire économiser tes
+                proches.
               </p>
               <ul className="mt-4 space-y-2 text-xs text-ink">
                 {FULL_PACK_FEATURES.map((feat) => (
@@ -296,7 +299,7 @@ export default function HomePage() {
               href="/dashboard/nouvelle-liste"
               className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-semibold text-white transition hover:opacity-95"
             >
-              Créer ma liste &amp; activer
+              Choisir le Pack Complet
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -309,18 +312,17 @@ export default function HomePage() {
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="font-serif text-2xl font-bold text-ink sm:text-3xl">
-                Sélections thématiques par IA
+                Besoin d&apos;inspiration ? Quelques idées selon son âge
               </h2>
               <p className="mt-1 text-sm text-muted">
-                Recommandations validées selon l&apos;âge et la disponibilité
-                réelle.
+                Des idées concrètes, adaptées à son âge et disponibles en ligne.
               </p>
             </div>
             <Link
               href="/dashboard/nouvelle-liste"
               className="inline-flex items-center gap-1.5 rounded-sm border border-forest/40 bg-white px-4 py-2 text-xs font-semibold text-forest shadow-2xs transition-colors duration-state-change hover:border-forest hover:bg-forest-soft sm:text-sm"
             >
-              Personnaliser pour mon enfant
+              Trouver des idées pour mon enfant
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

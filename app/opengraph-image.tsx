@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const alt =
-  "Jolylist — Listes de cadeaux enfants, comparateur IA & zéro doublon";
+  "Jolylist — La liste de cadeaux enfant sans doublon (et au meilleur prix)";
 
 export const size = {
   width: 1200,
@@ -48,7 +48,7 @@ export default function OpenGraphImage() {
               textTransform: "uppercase",
             }}
           >
-            Personal Shopper IA &amp; Liste anti-doublon
+            La liste de cadeaux enfant anti-doublon
           </div>
 
           <div
@@ -113,7 +113,7 @@ export default function OpenGraphImage() {
               color: "#241E1A",
             }}
           >
-            Des cadeaux choisis avec soin, réservés sans doublon.
+            Des cadeaux qui font vraiment mouche, réservés sans doublon.
           </div>
 
           <div
@@ -124,8 +124,8 @@ export default function OpenGraphImage() {
               color: "#665D55",
             }}
           >
-            Curation sur-mesure par IA • Réservation sans compte • Comparateur
-            multi-marchands
+            Idées cadeaux sur mesure • Réservation sans compte • Meilleurs prix
+            vérifiés
           </div>
         </div>
 
@@ -148,7 +148,7 @@ export default function OpenGraphImage() {
               fontWeight: 700,
             }}
           >
-            100 % gratuit pour démarrer • Pass Premium dès 4,90 €
+            Gratuit pour démarrer • 0 % de frais sur les participations
           </div>
           <div style={{ display: "flex" }}>jolylist.com</div>
         </div>

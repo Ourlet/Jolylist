@@ -24,12 +24,12 @@ export interface PremiumPassDefinition {
 export const PREMIUM_PASSES: Record<PaidPremiumTier, PremiumPassDefinition> = {
   radar_pack: {
     tier: "radar_pack",
-    name: "Radar Prix IA",
+    name: "Radar Prix",
     shortLabel: "Radar Prix",
     priceCents: PREMIUM_PASS_PRICES_CENTS.radar_pack,
     priceEuros: PREMIUM_PASS_PRICES_CENTS.radar_pack / 100,
     description:
-      "Générations IA illimitées, comparateur multi-marchands complet et veille prix quotidienne à 06h.",
+      "Idées cadeaux à volonté, comparateur complet entre boutiques et alertes automatiques dès qu'un prix baisse.",
   },
   event_pack: {
     tier: "event_pack",
@@ -38,7 +38,7 @@ export const PREMIUM_PASSES: Record<PaidPremiumTier, PremiumPassDefinition> = {
     priceCents: PREMIUM_PASS_PRICES_CENTS.event_pack,
     priceEuros: PREMIUM_PASS_PRICES_CENTS.event_pack / 100,
     description:
-      "Thèmes visuels, bannière, invitations IA, QR code imprimable, module RSVP & allergies et remerciements IA.",
+      "Thèmes illustrés, carte d'invitation PDF avec QR code, messages WhatsApp, suivi des présences/allergies et mots de remerciement.",
   },
   full_pack: {
     tier: "full_pack",
@@ -47,7 +47,7 @@ export const PREMIUM_PASSES: Record<PaidPremiumTier, PremiumPassDefinition> = {
     priceCents: PREMIUM_PASS_PRICES_CENTS.full_pack,
     priceEuros: PREMIUM_PASS_PRICES_CENTS.full_pack / 100,
     description:
-      "Tous les avantages Pack Fête + Radar Prix IA réunis pour une seule fête sans limite.",
+      "Le Radar Prix et le Pack Fête réunis pour organiser toute la fête l'esprit léger, en un seul paiement.",
   },
 };
 

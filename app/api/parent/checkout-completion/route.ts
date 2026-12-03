@@ -3,8 +3,7 @@ import { jsonUtf8 } from "@/lib/utils";
 const GONE_RESPONSE = {
   ok: false,
   code: "DEPRECATED_V1",
-  error:
-    "Cette route de paiement conciergerie V1 a été désactivée suite au pivot V2 (Pass Liste Magique uniquement).",
+  error: "Cette ancienne fonctionnalité n'est plus active sur Jolylist.",
 };
 
 export async function POST() {

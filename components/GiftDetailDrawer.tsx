@@ -218,7 +218,7 @@ export function GiftDetailDrawer({
                 <span className="rounded-full bg-cream px-2.5 py-0.5 font-semibold text-ink">
                   {gift.source === "parent_url"
                     ? "Lien parent"
-                    : "Sélection IA"}
+                    : "Idée suggérée"}
                 </span>
                 {isPurchased ? (
                   <span className="rounded-full bg-forest px-2.5 py-0.5 font-semibold text-white">
@@ -226,7 +226,7 @@ export function GiftDetailDrawer({
                   </span>
                 ) : isFunded ? (
                   <span className="rounded-full bg-forest px-2.5 py-0.5 font-semibold text-white">
-                    Financé 100 % ✓
+                    Offert à 100 % ✓
                   </span>
                 ) : isFunding ? (
                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-900">
@@ -244,7 +244,7 @@ export function GiftDetailDrawer({
               </div>
 
               <p className="text-muted">
-                Marchand :{" "}
+                Boutique :{" "}
                 <strong className="text-ink">{gift.merchant}</strong> • Prix :{" "}
                 <strong className="tabular-nums text-ink">
                   {formatEuro(gift.price)}
@@ -254,7 +254,7 @@ export function GiftDetailDrawer({
               {savingsEuros > 0 && bestPrice !== null && (
                 <p className="inline-flex items-center gap-1 rounded-full bg-forest-soft px-2.5 py-0.5 text-[11px] font-bold text-forest-ink">
                   <Tag className="h-3 w-3" />
-                  Meilleur prix IA : {formatEuro(bestPrice)} (-
+                  Meilleur prix : {formatEuro(bestPrice)} (-
                   {formatEuro(savingsEuros)})
                 </p>
               )}
@@ -326,7 +326,7 @@ export function GiftDetailDrawer({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-bold text-ink">
                     <Wallet className="h-3.5 w-3.5 text-forest" />
-                    Financement direct auprès des proches
+                    Participations de tes proches
                   </span>
                   <span className="font-bold tabular-nums text-forest">
                     {formatEuro(gift.fundedEuros)} / {formatEuro(gift.price)} (
@@ -382,10 +382,10 @@ export function GiftDetailDrawer({
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted">
                     {isFunded
-                      ? "Objectif 100 % atteint ! Commandez directement chez le marchand de votre choix."
+                      ? "Cadeau complet ! Tu peux maintenant le commander dans la boutique de ton choix."
                       : checkedLabel
                         ? `Dernière vérification Radar : ${checkedLabel}`
-                        : "Comparez les offres marchands ou achetez directement."}
+                        : "Compare les boutiques en ligne ou commande directement."}
                   </p>
                 </div>
 
@@ -401,21 +401,21 @@ export function GiftDetailDrawer({
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
-                    Actualiser les prix (IA)
+                    Actualiser les prix
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() =>
                       onOpenUpgradePass(
-                        "Débloquez le comparateur multi-marchands illimité et la veille 06h avec Radar Prix IA (4,90 €).",
+                        "Débloque le comparateur de boutiques et les alertes baisse de prix chaque matin avec le Radar Prix (4,90 €).",
                         "radar_pack"
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-terracotta/40 bg-white px-3 py-1.5 text-[11px] font-bold text-terracotta-ink hover:bg-terracotta-soft"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Débloquer Radar IA (4,90 €)
+                    Débloquer Radar Prix (4,90 €)
                   </button>
                 )}
               </div>
@@ -475,7 +475,7 @@ export function GiftDetailDrawer({
                         }
                         className="font-semibold text-forest underline"
                       >
-                        Pack Radar Prix IA (4,90 €)
+                        Radar Prix (4,90 €)
                       </button>
                       .
                     </p>
@@ -501,7 +501,7 @@ export function GiftDetailDrawer({
                     </a>
                   ) : (
                     <span className="text-[11px] text-muted">
-                      Ajoutez une URL produit pour commander en 1 clic
+                      Ajoute un lien produit pour commander en 1 clic
                     </span>
                   )}
                 </div>
@@ -518,7 +518,7 @@ export function GiftDetailDrawer({
               <span className="text-[11px] text-muted">
                 {hasFullReservation
                   ? "Cadeau acheté directement par le proche"
-                  : "Argent reçu directement chez vous"}
+                  : "Reçu directement chez toi"}
               </span>
             </div>
 
@@ -679,18 +679,18 @@ export function GiftDetailDrawer({
             <div className="flex items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink">
                 <Bot className="h-3.5 w-3.5 text-forest" />
-                Journal de l&apos;Agent IA ({logs.length})
+                Historique des prix vérifiés ({logs.length})
               </p>
               <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2 py-0.5 text-[10px] font-semibold text-muted">
                 <Sparkles className="h-2.5 w-2.5 text-terracotta" />
-                Transparence EU AI Act
+                Suivi transparent
               </span>
             </div>
 
             {logs.length === 0 ? (
               <p className="mt-2 text-xs text-muted">
-                Aucune vérification comparateur enregistrée pour ce cadeau pour
-                le moment.
+                Aucune vérification de prix enregistrée pour ce cadeau pour le
+                moment.
               </p>
             ) : (
               <div className="mt-2.5 space-y-2">

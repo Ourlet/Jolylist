@@ -38,26 +38,26 @@ const PASS_CARDS: Array<{
   {
     tier: "radar_pack",
     bullets: [
-      "Générations d'idées IA illimitées",
-      "Comparateur multi-marchands complet",
-      "Veille prix quotidienne à 06h00",
+      "Idées cadeaux à volonté",
+      "Comparateur complet entre boutiques",
+      "Alertes baisse de prix & stock chaque matin",
     ],
   },
   {
     tier: "event_pack",
     bullets: [
-      "5 thèmes visuels & bannière de couverture",
-      "Invitations IA + QR code PDF imprimable",
-      "Suivi RSVP, allergies & remerciements IA",
+      "5 thèmes illustrés & bannière personnalisée",
+      "Textes d'invitation + carte PDF avec QR code",
+      "Suivi des présences, allergies & petits mots de merci",
     ],
   },
   {
     tier: "full_pack",
     badge: "Meilleure offre",
     bullets: [
-      "Tout le Pack Radar Prix IA inclus",
-      "Tout le Pack Fête Clé-en-Main inclus",
-      "Économisez 2,90 € en un seul paiement",
+      "Tout le Radar Prix inclus",
+      "Tout le Pack Fête inclus",
+      "Économise 2,90 € en un seul paiement",
     ],
   },
 ];
@@ -133,7 +133,7 @@ export function UpgradePassModal({
   async function handleCheckout() {
     if (!waivedWithdrawal) {
       setErrorMsg(
-        "Veuillez accepter l'activation immédiate du Pass avant de continuer."
+        "Coche la case d'activation immédiate avant de continuer."
       );
       return;
     }
@@ -204,7 +204,7 @@ export function UpgradePassModal({
               id="upgrade-pass-modal-title"
               className="mt-2 font-serif text-xl font-bold text-ink sm:text-2xl"
             >
-              Options Premium pour votre fête
+              Des petits coups de pouce pour ta fête
             </h2>
             <p className="mt-0.5 text-xs text-muted">
               Liste concernée : <strong className="text-ink">{listTitle}</strong>

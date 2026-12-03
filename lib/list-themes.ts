@@ -35,7 +35,7 @@ export const LIST_THEMES: readonly ListThemeDefinition[] = [
   {
     id: "classic",
     label: "Classique Forêt",
-    description: "Élégance éditoriale verte & terracotta",
+    description: "Vert forêt profond & terracotta",
     swatchPrimary: "#1F4D36",
     swatchAccent: "#C65D3B",
     pageSurfaceClass: "",
@@ -152,7 +152,7 @@ export function resolveListTheme(value: unknown): ListThemeDefinition {
 const TERRACOTTA_STYLE_THEME: ListThemeDefinition = {
   id: "festive",
   label: "Terracotta",
-  description: "Terracotta chaleureux & crème éditoriale",
+  description: "Terracotta chaleureux & crème doux",
   swatchPrimary: "#C65D3B",
   swatchAccent: "#1F4D36",
   pageSurfaceClass:

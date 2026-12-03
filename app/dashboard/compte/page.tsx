@@ -133,7 +133,7 @@ export default function CompteParentPage() {
       res.ok
         ? {
             type: "success",
-            text: "Vos coordonnées et votre adresse de livraison ont été enregistrées.",
+            text: "Tes coordonnées et ton adresse de livraison sont enregistrées ✓",
           }
         : { type: "error", text: res.error ?? "Impossible d'enregistrer." }
     );
@@ -150,7 +150,7 @@ export default function CompteParentPage() {
       res.ok
         ? {
             type: "success",
-            text: "Demande envoyée ! Vérifiez votre boîte mail (et l'ancienne le cas échéant) pour confirmer le changement d'adresse.",
+            text: "Demande envoyée ! Vérifie ta boîte mail (et l'ancienne si besoin) pour confirmer le changement d'adresse.",
           }
         : {
             type: "error",
@@ -185,7 +185,7 @@ export default function CompteParentPage() {
       setConfirmPassword("");
       setPasswordNotice({
         type: "success",
-        text: "Votre mot de passe a été mis à jour avec succès.",
+        text: "Ton mot de passe a bien été mis à jour ✓",
       });
     } else {
       setPasswordNotice({
@@ -214,7 +214,7 @@ export default function CompteParentPage() {
     if (!res.ok) {
       setDeletingAccount(false);
       setDeleteError({
-        text: res.error ?? "Impossible de supprimer votre compte.",
+        text: res.error ?? "Impossible de supprimer ton compte pour le moment.",
         blockers: res.blockers,
       });
       return;
@@ -241,7 +241,7 @@ export default function CompteParentPage() {
           className="inline-flex items-center gap-2 rounded-sm border border-outline-variant bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-2xs transition-colors duration-state-change hover:border-forest hover:bg-cream sm:text-sm"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Retour au Dashboard</span>
+          <span>Retour à mes listes</span>
         </Link>
 
         {profile && (
@@ -261,16 +261,15 @@ export default function CompteParentPage() {
           Mon compte &amp; Coordonnées
         </h1>
         <p className="mt-1.5 text-sm text-muted">
-          Gérez vos identifiants Supabase (email, mot de passe) et votre adresse
-          postale facultative, communiquée uniquement après réservation si vous
-          activez l&apos;option sur votre liste.
+          Gère tes identifiants et ton adresse de livraison facultative, partagée
+          uniquement après réservation si tu actives l&apos;option sur ta liste.
         </p>
       </div>
 
       {loading ? (
         <div className="flex items-center gap-2 rounded-2xl border border-cream-dark bg-white p-8 text-sm text-muted">
           <Loader2 className="h-4 w-4 animate-spin text-forest" />
-          Chargement de votre espace parent...
+          Chargement de ton compte...
         </div>
       ) : (
         <>
@@ -278,11 +277,11 @@ export default function CompteParentPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-terracotta/30 bg-terracotta-soft p-5">
               <div>
                 <p className="text-sm font-bold text-terracotta-ink">
-                  Vous n&apos;êtes pas encore connecté à un compte parent
+                  Tu n&apos;es pas encore connecté(e)
                 </p>
                 <p className="mt-0.5 text-xs text-terracotta-ink/90">
-                  Connectez-vous ou créez un compte pour modifier votre email, mot de
-                  passe et adresse de livraison en base Supabase.
+                  Connecte-toi ou crée un compte pour gérer ton e-mail, ton mot de
+                  passe et ton adresse de livraison.
                 </p>
               </div>
               <Link
@@ -305,7 +304,7 @@ export default function CompteParentPage() {
                   </h2>
                   <p className="text-xs text-muted">
                     Visible par un proche uniquement après réservation d&apos;un
-                    cadeau si vous activez l&apos;option sur votre liste.
+                    cadeau, si tu actives l&apos;option sur ta liste.
                   </p>
                 </div>
               </div>
@@ -341,7 +340,7 @@ export default function CompteParentPage() {
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="06 12 34 56 78"
+                      placeholder="+41 79 123 45 67 ou +33 6 12 34 56 78"
                       className="w-full rounded-xl border border-cream-dark bg-cream/40 px-4 py-2.5 text-sm outline-none focus:border-forest"
                     />
                   </div>
@@ -461,7 +460,7 @@ export default function CompteParentPage() {
                     required
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="nouveau@email.fr"
+                    placeholder="nouveau@email.com"
                     className="w-full rounded-xl border border-cream-dark bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest"
                   />
 
@@ -546,7 +545,7 @@ export default function CompteParentPage() {
               <section className="flex items-center justify-between gap-3 rounded-2xl border border-cream-dark bg-white p-5">
                 <span className="inline-flex items-center gap-2 text-xs font-medium text-muted">
                   <ShieldCheck className="h-5 w-5 shrink-0 text-forest" />
-                  Données protégées par RLS Supabase
+                  Tes données sont protégées et restent strictement privées.
                 </span>
                 {profile && (
                   <button
@@ -594,10 +593,10 @@ export default function CompteParentPage() {
                       Zone de danger — Supprimer mon compte
                     </h2>
                     <p className="mt-0.5 text-xs text-muted">
-                      Supprime définitivement votre profil, votre adresse
-                      postale et vos listes à tout moment. Les justificatifs
-                      comptables obligatoires (ventes numériques Stripe) sont
-                      conservés de façon anonyme.
+                      Supprime définitivement ton profil, ton adresse et tes
+                      listes à tout moment. Seuls les justificatifs comptables
+                      obligatoires (achats de Pass) sont conservés de façon
+                      anonyme.
                     </p>
                   </div>
                 </div>
@@ -623,7 +622,7 @@ export default function CompteParentPage() {
                     htmlFor="confirm-delete-email"
                     className="text-xs font-semibold text-ink"
                   >
-                    Pour confirmer, saisissez votre adresse email exacte (
+                    Pour confirmer, saisis ton adresse e-mail exacte (
                     <span className="font-mono">{profile.email}</span>) :
                   </label>
                   <input
@@ -675,7 +674,7 @@ export default function CompteParentPage() {
           {profileNotice?.type === "success" && (
             <div className="flex items-center gap-2 text-xs text-forest">
               <CheckCircle2 className="h-4 w-4" />
-              Synchronisé avec votre table <code>public.profiles</code> dans Supabase.
+              Modifications enregistrées ✓
             </div>
           )}
         </>

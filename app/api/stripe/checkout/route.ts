@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -69,8 +69,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error:
-            "Formule Pass invalide (radar_pack, event_pack ou full_pack attendu).",
+          error: "Formule invalide.",
         },
         400
       );
@@ -83,7 +82,7 @@ export async function POST(request: Request) {
           ok: false,
           code: "WITHDRAWAL_WAIVER_REQUIRED",
           error:
-            "Vous devez accepter l'activation immédiate et le renoncement au droit de rétractation (Art. L221-28 13°) avant de régler le Pass.",
+            "Coche l'activation immédiate du Pass (Art. L221-28 13°) avant de passer au paiement.",
         },
         400
       );
@@ -96,7 +95,7 @@ export async function POST(request: Request) {
           ok: false,
           code: "STRIPE_NOT_CONFIGURED",
           error:
-            "Stripe Checkout n'est pas encore configuré (ajoutez STRIPE_SECRET_KEY dans .env.local).",
+            "Le paiement en ligne est momentanément indisponible. Réessaie dans quelques instants.",
         },
         503
       );
@@ -127,7 +126,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           code: "ALREADY_PREMIUM",
-          error: "Cette formule est déjà active sur votre liste.",
+          error: "Cette formule est déjà active sur ta liste.",
         },
         409
       );

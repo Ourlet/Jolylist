@@ -109,7 +109,7 @@ export function ListSummaryCard({
               <strong className="tabular-nums text-ink">
                 {takenCount} / {totalCount}
               </strong>{" "}
-              cadeaux réservés ou financés
+              cadeaux réservés ou offerts
             </span>
             <span className="font-bold tabular-nums text-forest">{pct} %</span>
           </div>
@@ -151,8 +151,8 @@ export function ListSummaryCard({
 
         <Link
           href={`/liste/${list.slug}`}
-          title="Aperçu Vue Invité"
-          aria-label={`Aperçu Vue Invité de ${list.title}`}
+          title="Aperçu invité"
+          aria-label={`Aperçu invité de ${list.title}`}
           className="inline-flex items-center justify-center rounded-sm border border-cream-dark bg-cream/60 p-2 text-forest-ink transition hover:border-forest hover:bg-forest-soft"
         >
           <ExternalLink className="h-3.5 w-3.5" />

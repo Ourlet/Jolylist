@@ -29,10 +29,10 @@ export function GiftPotPreview() {
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-terracotta">
           <Sparkles className="h-3 w-3" />
-          Comparateur IA affilié
+          Meilleur prix repéré
         </span>
         <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[11px] font-bold text-forest-ink">
-          -10 € trouvés
+          -10 € économisés
         </span>
       </div>
 
@@ -58,7 +58,7 @@ export function GiftPotPreview() {
         <div className="flex items-center justify-between font-semibold text-ink">
           <span className="inline-flex items-center gap-1 text-forest-ink">
             <Wallet className="h-3 w-3 text-forest" />
-            Virement direct parents (0 % frais)
+            Participation directe aux parents (0 % de frais)
           </span>
           <span className="tabular-nums text-forest">
             {reservedFull
@@ -84,7 +84,7 @@ export function GiftPotPreview() {
               }
               className="inline-flex items-center gap-1 rounded-sm bg-forest px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-95"
             >
-              +20 € (0 % frais)
+              Participer (+20 €)
             </button>
             <button
               type="button"
@@ -92,13 +92,13 @@ export function GiftPotPreview() {
               className="inline-flex items-center gap-1 rounded-sm bg-terracotta-soft px-2 py-1 text-[11px] font-semibold text-terracotta-ink transition-colors hover:bg-terracotta hover:text-white"
             >
               <Gift className="h-3 w-3" />
-              Réserver
+              Réserver ce cadeau
             </button>
           </div>
         ) : (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            {reservedFull ? "Réservé — zéro doublon ✓" : "Financé 100 % ✓"}
+            {reservedFull ? "Réservé — zéro doublon ✓" : "Offert à 100 % ✓"}
             <button
               type="button"
               onClick={() => {
@@ -117,7 +117,7 @@ export function GiftPotPreview() {
           href="/liste/demo"
           className="inline-flex items-center gap-1 rounded-sm border border-forest/30 bg-forest-soft/70 px-2.5 py-1 text-[11px] font-semibold text-forest-ink transition-colors duration-state-change hover:border-forest hover:bg-forest-soft"
         >
-          Voir l&apos;exemple
+          Explorer une vraie liste
           <ArrowRight className="h-3 w-3" />
         </Link>
       </div>

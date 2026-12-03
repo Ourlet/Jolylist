@@ -50,7 +50,7 @@ export function Navbar() {
           <span className="inline-flex items-center gap-1.5 justify-self-end text-xs font-semibold text-forest">
             <Lock className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden sm:inline">
-              Liste gratuite • 0 % de frais • Zéro doublon
+              Liste gratuite • Zéro doublon • Sans compte
             </span>
           </span>
         </div>
@@ -61,7 +61,7 @@ export function Navbar() {
   const navLinks = signedInEmail
     ? [
         { href: "/", label: "Accueil" },
-        { href: "/dashboard", label: "Dashboard Parent" },
+        { href: "/dashboard", label: "Mes listes" },
       ]
     : [
         { href: "/", label: "Accueil" },
@@ -77,8 +77,8 @@ export function Navbar() {
     <>
       {showPromoBanner && (
         <div className="bg-forest px-4 py-2 text-center text-xs font-medium tracking-wide text-white">
-          Liste de cadeaux IA gratuite • Participation directe 0 % de frais •
-          Pass Premium dès 4,90 €
+          Crée ta liste gratuitement • Zéro doublon • 0 % de frais sur les
+          participations
         </div>
       )}
 
@@ -174,7 +174,7 @@ export function Navbar() {
               }}
               className="whitespace-nowrap rounded-sm bg-terracotta px-2.5 py-1.5 text-xs font-semibold text-white transition-opacity duration-state-change hover:opacity-90 sm:px-5 sm:py-2.5 sm:text-sm"
             >
-              Composer une liste
+              Créer ma liste
             </Link>
           </div>
         </div>
@@ -233,7 +233,7 @@ export function Navbar() {
                       : "border-outline-variant/70 bg-white text-ink hover:border-forest hover:bg-cream"
                   )}
                 >
-                  Connexion Parent
+                  Connexion
                 </Link>
               )}
             </nav>

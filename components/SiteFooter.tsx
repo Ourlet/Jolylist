@@ -46,7 +46,7 @@ export function SiteFooter() {
             <JolylistLogo size="sm" />
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-forest" />
-              Liste 100 % gratuite • Zéro doublon
+              Offert avec Jolylist • Réservation gratuite, sans compte et sans doublon
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
@@ -60,7 +60,7 @@ export function SiteFooter() {
               Mentions légales
             </Link>
             <Link href="/" className="font-medium text-forest hover:underline">
-              Créer une liste Jolylist →
+              Créer la mienne gratuitement →
             </Link>
           </div>
         </div>
@@ -77,30 +77,30 @@ export function SiteFooter() {
               <JolylistLogo size="md" />
             </div>
             <p className="text-xs leading-relaxed text-muted">
-              Le premier Personal Shopper IA pour créer des listes de cadeaux
-              sans doublon, comparer les prix multi-marchands et guider vos
-              proches en toute transparence.
+              L&apos;allié des parents organisés : des idées cadeaux sur mesure,
+              zéro doublon et les meilleurs prix trouvés pour tes proches, en
+              toute transparence.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-forest" />
-              Zéro doublon sans compte
+              Zéro doublon, sans compte
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-terracotta" />
-              Comparateur de prix IA
+              Meilleurs prix vérifiés
             </span>
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-              Transparence EU AI Act
+              0 % de frais sur les participations
             </span>
           </div>
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
-          <p>© 2026 Jolylist — Listes de cadeaux intelligentes &amp; comparateur IA.</p>
+          <p>© 2026 Jolylist — Des listes de cadeaux simples, jolies et sans doublon.</p>
           <div className="flex flex-wrap gap-5">
             <Link href="/" className="hover:text-ink">
               Accueil
@@ -108,13 +108,13 @@ export function SiteFooter() {
             {signedInEmail ? (
               <>
                 <Link href="/dashboard" className="hover:text-ink">
-                  Dashboard Parent
+                  Mes listes
                 </Link>
                 <Link href="/dashboard/compte" className="hover:text-ink">
                   Mon compte
                 </Link>
                 <Link href="/dashboard/nouvelle-liste" className="hover:text-ink">
-                  Composer une liste
+                  Créer ma liste
                 </Link>
               </>
             ) : (
@@ -123,7 +123,7 @@ export function SiteFooter() {
                   Voir un exemple
                 </Link>
                 <Link href="/dashboard/nouvelle-liste" className="hover:text-ink">
-                  Composer une liste
+                  Créer ma liste
                 </Link>
                 <Link href="/login" className="hover:text-ink">
                   Connexion

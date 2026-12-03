@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           ok: false,
-          error: "Trop de requêtes. Veuillez patienter quelques instants.",
+          error: "Trop de tentatives. Patiente quelques instants avant de réessayer.",
         },
         {
           status: 429,
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
           ok: false,
           code: "STRIPE_NOT_CONFIGURED",
           error:
-            "Stripe n'est pas configuré (ajoutez STRIPE_SECRET_KEY dans .env.local).",
+            "La vérification du paiement est momentanément indisponible. Réessaie dans quelques instants.",
         },
         503
       );
@@ -146,7 +146,7 @@ export async function POST(request: Request) {
             ok: false,
             code: "PAYMENT_PENDING",
             error:
-              "Le paiement est encore en cours de confirmation chez Stripe. Réessayez dans quelques secondes.",
+              "Ton paiement est en cours de confirmation. Réessaie dans quelques secondes.",
           },
           409
         );

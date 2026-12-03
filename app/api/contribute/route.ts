@@ -11,7 +11,7 @@ export async function POST() {
       ok: false,
       code: "GONE",
       error:
-        "Les contributions cagnotte V1 sont désactivées : utilisez /api/reservations ou /api/stripe/checkout.",
+        "Cette ancienne méthode de participation n'est plus active.",
     },
     410
   );
