@@ -74,7 +74,11 @@ function isBareHomepageUrl(parsed: URL): boolean {
 
 function isRejectedNonProductImage(url: string): boolean {
   if (/\.svg(\?|$)/i.test(url)) return true;
-  if (/akamai|datadome|cloudflare|captcha|access[-_]?denied|bot[-_]?block/i.test(url)) {
+  if (
+    /akamai|datadome|cloudflare|captcha|access[-_]?denied|bot[-_]?block|share[-_]?icons|previewdoh|\/amazon\.png(\?|$)/i.test(
+      url
+    )
+  ) {
     return true;
   }
   if (
@@ -85,6 +89,44 @@ function isRejectedNonProductImage(url: string): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * Extrait la vraie photo produit HTTPS depuis un document HTML (JSON-LD, Amazon hiRes, OpenGraph).
+ */
+export function extractProductImageFromHtml(
+  html: string,
+  origin: string
+): string | null {
+  const hiResMatch =
+    html.match(/"hiRes"\s*:\s*"(https:\/\/m\.media-amazon\.com\/images\/I\/[^"]+)"/i) ??
+    html.match(/data-old-hires="(https:\/\/m\.media-amazon\.com\/images\/I\/[^"]+)"/i);
+
+  const rawImage =
+    extractJsonLdImage(html) ??
+    hiResMatch?.[1] ??
+    extractMeta(
+      html,
+      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+    ) ??
+    extractMeta(
+      html,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i
+    ) ??
+    extractMeta(
+      html,
+      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i
+    ) ??
+    extractMeta(
+      html,
+      /<meta[^>]+itemprop=["']image["'][^>]+content=["']([^"']+)["']/i
+    );
+
+  const resolved = resolveHttpsUrl(rawImage, origin);
+  if (resolved && !isRejectedNonProductImage(resolved)) {
+    return resolved;
+  }
+  return null;
 }
 
 /**
@@ -107,28 +149,8 @@ export async function extractProductImageFromUrl(
       const origin = fetched.finalUrl
         ? new URL(fetched.finalUrl).origin
         : parsed.origin;
-      const html = fetched.html;
-      const rawImage =
-        extractJsonLdImage(html) ??
-        extractMeta(
-          html,
-          /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
-        ) ??
-        extractMeta(
-          html,
-          /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i
-        ) ??
-        extractMeta(
-          html,
-          /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i
-        ) ??
-        extractMeta(
-          html,
-          /<meta[^>]+itemprop=["']image["'][^>]+content=["']([^"']+)["']/i
-        );
-
-      const resolved = resolveHttpsUrl(rawImage, origin);
-      if (resolved && !isRejectedNonProductImage(resolved)) return resolved;
+      const extracted = extractProductImageFromHtml(fetched.html, origin);
+      if (extracted) return extracted;
     }
   } catch {
     // Repli vers Microlink ci-dessous

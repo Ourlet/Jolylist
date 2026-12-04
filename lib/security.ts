@@ -753,8 +753,46 @@ export async function safeCheckPublicImageUrl(
 const SOFT_404_TITLE_RE =
   /\b404\b|page\s+(?:introuvable|non\s+trouv[ée]e|inexistante)|not\s+found|produit\s+introuvable|oops.*introuvable/i;
 
+function detectOutOfStockHtml(html: string): boolean {
+  const availMatches = html.matchAll(/"availability"\s*:\s*"([^"]{1,100})"/gi);
+  let sawInStock = false;
+  let sawOutOfStock = false;
+  for (const m of availMatches) {
+    const val = (m[1] ?? "").toLowerCase();
+    if (val.includes("instock")) sawInStock = true;
+    else if (
+      val.includes("outofstock") ||
+      val.includes("discontinued") ||
+      val.includes("soldout")
+    ) {
+      sawOutOfStock = true;
+    }
+  }
+  if (sawOutOfStock && !sawInStock) return true;
+
+  const amzAvail = html.match(/id=["'](?:availability|outOfStock)["'][^>]*>([\s\S]{0,1200}?)<\/div>/i);
+  if (
+    amzAvail?.[1] &&
+    /\b(?:actuellement indisponible|currently unavailable|temporarily out of stock)\b/i.test(
+      amzAvail[1]
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:ce produit n'est plus disponible|victime de son succ[èe]s|temporairement indisponible)\b/i.test(
+      html
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
- * Vérifie si une URL produit HTTPS est vivante ou s'il s'agit d'un 404 (strict ou soft-404),
+ * Vérifie si une URL produit HTTPS est vivante, en stock, ou s'il s'agit d'un 404 (strict ou soft-404),
  * tout en distinguant les blocages WAF anti-bot (403/429/503).
  */
 export async function safeVerifyPublicProductUrl(
@@ -763,6 +801,7 @@ export async function safeVerifyPublicProductUrl(
 ): Promise<{
   alive: boolean;
   definitive404: boolean;
+  outOfStock: boolean;
   html?: string;
   finalUrl?: string;
 }> {
@@ -771,7 +810,7 @@ export async function safeVerifyPublicProductUrl(
   });
 
   if (fetched.status === 404 || fetched.status === 410 || fetched.status === 400) {
-    return { alive: false, definitive404: true };
+    return { alive: false, definitive404: true, outOfStock: false };
   }
 
   if (fetched.ok && fetched.html) {
@@ -781,17 +820,19 @@ export async function safeVerifyPublicProductUrl(
       200
     );
     if (titleText && SOFT_404_TITLE_RE.test(titleText)) {
-      return { alive: false, definitive404: true };
+      return { alive: false, definitive404: true, outOfStock: false };
     }
+    const outOfStock = detectOutOfStockHtml(fetched.html);
     return {
-      alive: true,
+      alive: !outOfStock,
       definitive404: false,
+      outOfStock,
       html: fetched.html,
       finalUrl: fetched.finalUrl,
     };
   }
 
-  return { alive: false, definitive404: false };
+  return { alive: false, definitive404: false, outOfStock: false };
 }
 
 const NON_PRODUCT_AGGREGATORS = [
@@ -805,6 +846,13 @@ const NON_PRODUCT_AGGREGATORS = [
   "shopalike.",
   "shopping.google.",
   "twenga.",
+  "amazon.ca",
+  "amazon.com",
+  "amazon.de",
+  "amazon.co.uk",
+  "amazon.es",
+  "amazon.it",
+  "be.shop-orchestra.com",
 ];
 
 /**

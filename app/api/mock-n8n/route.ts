@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  extractProductImageFromHtml,
   extractProductImageFromUrl,
   searchProductImageByTitle,
 } from "@/lib/extract-product-image";
@@ -332,62 +333,136 @@ function normalizeSuggestions(
   return normalized;
 }
 
+interface FallbackCandidateOffer {
+  url: string;
+  merchant: string;
+  price?: number;
+  imageUrl?: string;
+}
+
 async function verifyAndEnrichSuggestions(
   suggestions: GiftSuggestion[],
-  options?: { trustedSearchUrls?: Set<string> }
+  options?: {
+    trustedSearchUrls?: Set<string>;
+    fallbacksById?: Map<string, FallbackCandidateOffer[]>;
+  }
 ): Promise<GiftSuggestion[]> {
   const trustedSearchUrls = options?.trustedSearchUrls;
+  const fallbacksById = options?.fallbacksById;
 
   return Promise.all(
     suggestions.map(async (suggestion) => {
-      let verifiedExternalUrl = suggestion.externalUrl;
+      const candidateQueue: Array<{
+        url?: string;
+        merchant: string;
+        price: number;
+        imageUrl: string;
+      }> = [
+        {
+          url: suggestion.externalUrl,
+          merchant: suggestion.merchant,
+          price: suggestion.price,
+          imageUrl: suggestion.imageUrl,
+        },
+        ...(fallbacksById?.get(suggestion.id) ?? []).map((fb) => ({
+          url: fb.url,
+          merchant: fb.merchant || suggestion.merchant,
+          price:
+            typeof fb.price === "number" &&
+            Number.isFinite(fb.price) &&
+            fb.price >= 1
+              ? fb.price
+              : suggestion.price,
+          imageUrl: fb.imageUrl || suggestion.imageUrl,
+        })),
+      ];
+
+      let verifiedExternalUrl: string | undefined;
+      let selectedMerchant = suggestion.merchant;
       let livePrice = suggestion.price;
       let liveOriginalPrice = suggestion.originalPrice;
+      let candidateImageUrl = suggestion.imageUrl;
+      let pageExtractedImage = "";
 
-      if (verifiedExternalUrl && isNonProductListingUrl(verifiedExternalUrl)) {
-        verifiedExternalUrl = undefined;
-      }
+      for (const cand of candidateQueue) {
+        const rawCandUrl = cand.url;
+        if (!rawCandUrl || isNonProductListingUrl(rawCandUrl)) {
+          continue;
+        }
 
-      if (verifiedExternalUrl) {
-        const probe = await safeVerifyPublicProductUrl(verifiedExternalUrl, 3500);
-        if (probe.definitive404) {
-          verifiedExternalUrl = undefined;
-        } else if (!probe.alive) {
-          const isTrusted = Boolean(trustedSearchUrls?.has(verifiedExternalUrl));
-          if (!isTrusted) {
-            verifiedExternalUrl = undefined;
+        const probe = await safeVerifyPublicProductUrl(rawCandUrl, 3500);
+        if (probe.definitive404 || probe.outOfStock) {
+          continue;
+        }
+        if (!probe.alive && !trustedSearchUrls?.has(rawCandUrl)) {
+          continue;
+        }
+
+        let resolvedUrl = rawCandUrl;
+        if (probe.alive && probe.finalUrl) {
+          const safeFinal = isSafeHttpsProductUrl(probe.finalUrl);
+          if (safeFinal && isNonProductListingUrl(safeFinal)) {
+            continue;
           }
-        } else {
-          if (probe.finalUrl) {
-            const safeFinal = isSafeHttpsProductUrl(probe.finalUrl);
-            if (safeFinal && !isNonProductListingUrl(safeFinal)) {
-              verifiedExternalUrl = safeFinal;
-            } else if (safeFinal && isNonProductListingUrl(safeFinal)) {
-              verifiedExternalUrl = undefined;
-            }
-          }
-          if (verifiedExternalUrl && probe.html) {
-            const structuredPrice = extractStructuredPriceFromHtml(probe.html);
-            if (
-              structuredPrice !== undefined &&
-              Number.isFinite(structuredPrice) &&
-              structuredPrice >= 1 &&
-              structuredPrice < 50_000
-            ) {
-              livePrice = Math.round(structuredPrice * 100) / 100;
-              liveOriginalPrice = livePrice;
-            }
+          if (safeFinal) {
+            resolvedUrl = safeFinal;
           }
         }
+
+        verifiedExternalUrl = resolvedUrl;
+        selectedMerchant = cand.merchant;
+        livePrice = cand.price;
+        liveOriginalPrice = cand.price;
+        candidateImageUrl = cand.imageUrl;
+
+        if (probe.alive && probe.html) {
+          const structuredPrice = extractStructuredPriceFromHtml(
+            probe.html,
+            verifiedExternalUrl
+          );
+          if (
+            structuredPrice !== undefined &&
+            Number.isFinite(structuredPrice) &&
+            structuredPrice >= 1 &&
+            structuredPrice < 50_000
+          ) {
+            livePrice = Math.round(structuredPrice * 100) / 100;
+            liveOriginalPrice = livePrice;
+          }
+
+          try {
+            const origin = new URL(verifiedExternalUrl).origin;
+            const extractedFromSamePage = extractProductImageFromHtml(
+              probe.html,
+              origin
+            );
+            if (
+              extractedFromSamePage &&
+              (await safeCheckPublicImageUrl(extractedFromSamePage, 2500))
+            ) {
+              pageExtractedImage = extractedFromSamePage;
+            }
+          } catch {
+            // Repli ci-dessous si extraction HTML impossible
+          }
+        }
+        break;
       }
 
-      let resolvedImageUrl = suggestion.imageUrl;
-      const isExternalImg =
-        Boolean(resolvedImageUrl) &&
-        !resolvedImageUrl.startsWith("/") &&
-        resolvedImageUrl.startsWith("https://");
+      let resolvedImageUrl = pageExtractedImage || candidateImageUrl;
+      const isBadProxyOrLogo =
+        /share[-_]?icons|previewdoh|\/amazon\.png(\?|$)/i.test(
+          resolvedImageUrl || ""
+        );
+      if (isBadProxyOrLogo) {
+        resolvedImageUrl = "";
+      }
 
-      if (isExternalImg) {
+      if (
+        !pageExtractedImage &&
+        resolvedImageUrl &&
+        resolvedImageUrl.startsWith("https://")
+      ) {
         const imageOk = await safeCheckPublicImageUrl(resolvedImageUrl, 2500);
         if (!imageOk) {
           resolvedImageUrl = "";
@@ -405,7 +480,7 @@ async function verifyAndEnrichSuggestions(
         if (!resolvedImageUrl || resolvedImageUrl.startsWith("/images/")) {
           const searched = await searchProductImageByTitle(
             suggestion.title,
-            suggestion.merchant
+            selectedMerchant
           );
           if (searched) {
             resolvedImageUrl = searched.imageUrl;
@@ -429,6 +504,7 @@ async function verifyAndEnrichSuggestions(
 
       return {
         ...suggestion,
+        merchant: selectedMerchant,
         price: livePrice,
         originalPrice: liveOriginalPrice,
         imageUrl: resolvedImageUrl,
@@ -1007,21 +1083,60 @@ async function callN8nCurationWebhook(
     }
 
     const trustedSearchUrls = new Set<string>();
+    const fallbacksById = new Map<string, FallbackCandidateOffer[]>();
     for (const row of catalogRows) {
       const safe = isSafeHttpsProductUrl(row.affiliate_url);
       if (safe) trustedSearchUrls.add(safe);
     }
+
+    let normCursor = 0;
     for (const item of rawItems) {
       if (!item || typeof item !== "object") continue;
       const obj = item as Record<string, unknown>;
+      if (typeof obj.title !== "string" || !obj.title.trim()) continue;
+      const matchedNormalized = rawNormalized[normCursor];
+      normCursor += 1;
+      if (!matchedNormalized) break;
+
       if (obj.urlVerifiedBySearch === true) {
         const safe = isSafeHttpsProductUrl(obj.externalUrl);
         if (safe) trustedSearchUrls.add(safe);
+      }
+
+      if (Array.isArray(obj.fallbackCandidates)) {
+        const cleanFallbacks: FallbackCandidateOffer[] = [];
+        for (const rawFb of obj.fallbackCandidates.slice(0, 3)) {
+          if (!rawFb || typeof rawFb !== "object") continue;
+          const fb = rawFb as Record<string, unknown>;
+          const safeFbUrl = isSafeHttpsProductUrl(fb.url);
+          if (!safeFbUrl || isNonProductListingUrl(safeFbUrl)) continue;
+          trustedSearchUrls.add(safeFbUrl);
+          const rawFbPrice = Number(fb.price);
+          const rawFbImg =
+            typeof fb.imageUrl === "string" ? fb.imageUrl.trim() : "";
+          cleanFallbacks.push({
+            url: safeFbUrl,
+            merchant:
+              typeof fb.merchant === "string" && fb.merchant.trim()
+                ? fb.merchant.trim()
+                : matchedNormalized.merchant,
+            ...(Number.isFinite(rawFbPrice) && rawFbPrice >= 1
+              ? { price: Math.round(rawFbPrice * 100) / 100 }
+              : {}),
+            ...(isSafeHttpsProductUrl(rawFbImg)
+              ? { imageUrl: rawFbImg }
+              : {}),
+          });
+        }
+        if (cleanFallbacks.length > 0) {
+          fallbacksById.set(matchedNormalized.id, cleanFallbacks);
+        }
       }
     }
 
     const enriched = await verifyAndEnrichSuggestions(rawNormalized, {
       trustedSearchUrls,
+      fallbacksById,
     });
     return {
       suggestions: enriched,

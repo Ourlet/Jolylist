@@ -350,11 +350,53 @@ function extractHtmlTitle(html: string): string | null {
   return clean || null;
 }
 
+function extractAmazonPrimaryPrice(html: string): number | undefined {
+  const scopeMatch =
+    html.match(
+      /id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,6000}/i
+    ) ??
+    html.match(/id=["']corePrice_feature_div["'][\s\S]{0,6000}/i) ??
+    html.match(/class=["'][^"']*priceToPay[^"']*["'][\s\S]{0,1500}/i);
+
+  const scope = scopeMatch?.[0] ?? "";
+  if (!scope) return undefined;
+
+  const offscreen = scope.match(
+    /<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([^<]{1,40})\s*<\/span>/i
+  );
+  if (offscreen?.[1] && !/[$£]/.test(offscreen[1])) {
+    const parsed = parsePriceNumber(offscreen[1]);
+    if (parsed !== undefined && parsed >= 1 && parsed < 50_000) {
+      return parsed;
+    }
+  }
+
+  const whole = scope.match(
+    /<span[^>]*class=["'][^"']*a-price-whole[^"']*["'][^>]*>\s*(\d[\d\s\u00A0]*)/i
+  );
+  if (whole?.[1]) {
+    const fraction = scope.match(
+      /<span[^>]*class=["'][^"']*a-price-fraction[^"']*["'][^>]*>\s*(\d{1,2})/i
+    );
+    const wholeDigits = whole[1].replace(/[^\d]/g, "");
+    const fracDigits = (fraction?.[1] ?? "00").padEnd(2, "0").slice(0, 2);
+    const val = Number.parseFloat(`${wholeDigits}.${fracDigits}`);
+    if (Number.isFinite(val) && val >= 1 && val < 50_000) {
+      return Math.round(val * 100) / 100;
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Extrait le prix réel en EUR depuis les données structurées d'une page produit
- * (JSON-LD `schema.org/Product` puis balises meta `product:price:amount` / `og:price:amount`).
+ * (JSON-LD `schema.org/Product`, balises meta, puis `corePrice` / `a-offscreen` Amazon).
  */
-export function extractStructuredPriceFromHtml(html: string): number | undefined {
+export function extractStructuredPriceFromHtml(
+  html: string,
+  url?: string
+): number | undefined {
   const ldPrice = extractProductFromJsonLd(html).price;
   if (ldPrice !== undefined && Number.isFinite(ldPrice) && ldPrice > 0 && ldPrice < 50_000) {
     return ldPrice;
@@ -362,6 +404,14 @@ export function extractStructuredPriceFromHtml(html: string): number | undefined
   const metaPrice = extractMetaTagPrice(html);
   if (metaPrice !== undefined && Number.isFinite(metaPrice) && metaPrice > 0 && metaPrice < 50_000) {
     return metaPrice;
+  }
+  const looksLikeAmazon =
+    (url && /(?:^|\.)amazon\.fr\b/i.test(url)) ||
+    /corePriceDisplay_desktop_feature_div|corePrice_feature_div|priceToPay/i.test(
+      html
+    );
+  if (looksLikeAmazon) {
+    return extractAmazonPrimaryPrice(html);
   }
   return undefined;
 }
@@ -442,7 +492,10 @@ async function verifyOfferOnTargetPage(
         BOT_WALL_PATTERNS.some((pat) => pat.test(pageTitle!));
 
       if (!isBotWall) {
-        const structuredPrice = ld.price ?? extractMetaTagPrice(fetched.html);
+        const structuredPrice = extractStructuredPriceFromHtml(
+          fetched.html,
+          fetched.finalUrl || offer.url
+        );
         if (
           !isPageCoherentWithGift(
             giftTitle,
