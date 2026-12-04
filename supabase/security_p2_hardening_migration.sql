@@ -60,53 +60,69 @@ create policy "Parent deletes gifts in own lists"
     )
   );
 
--- 3. [F4] Vérifier que `lists.child_id` (si renseigné) appartient bien au parent
-alter policy "Parent inserts own lists"
-  on public.lists
-  to authenticated
-  with check (
-    (select auth.uid()) = parent_id
-    and (
-      child_id is null
-      or exists (
-        select 1
-        from public.children c
-        where c.id = lists.child_id
-          and c.parent_id = (select auth.uid())
-      )
-    )
-    and bonus_savings_cents = 0
-    and is_premium = false
-    and premium_unlocked_at is null
-    and premium_tier = 'free'
-    and premium_paid_at is null
-    and premium_stripe_session_id is null
-    and ai_generations_used = 0
-    and ai_curation_count = 0
-    and theme_style = 'sage'
-    and theme_preset = 'classic'
-    and welcome_message is null
-    and cover_image_url is null
-    and rsvp_enabled = false
-    and invitation_text is null
-  );
+-- 3. [F4] Vérifier que `lists.child_id` (si la colonne existe) appartient bien au parent
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'lists'
+      and column_name = 'child_id'
+  ) and to_regclass('public.children') is not null then
+    execute $policy$
+      alter policy "Parent inserts own lists"
+        on public.lists
+        to authenticated
+        with check (
+          (select auth.uid()) = parent_id
+          and (
+            child_id is null
+            or exists (
+              select 1
+              from public.children c
+              where c.id = lists.child_id
+                and c.parent_id = (select auth.uid())
+            )
+          )
+          and bonus_savings_cents = 0
+          and is_premium = false
+          and premium_unlocked_at is null
+          and premium_tier = 'free'
+          and premium_paid_at is null
+          and premium_stripe_session_id is null
+          and ai_generations_used = 0
+          and ai_curation_count = 0
+          and theme_style = 'sage'
+          and theme_preset = 'classic'
+          and welcome_message is null
+          and cover_image_url is null
+          and rsvp_enabled = false
+          and invitation_text is null
+        );
+    $policy$;
 
-alter policy "Parent updates own lists"
-  on public.lists
-  to authenticated
-  using ((select auth.uid()) = parent_id)
-  with check (
-    (select auth.uid()) = parent_id
-    and (
-      child_id is null
-      or exists (
-        select 1
-        from public.children c
-        where c.id = lists.child_id
-          and c.parent_id = (select auth.uid())
-      )
-    )
-  );
+    execute $policy$
+      alter policy "Parent updates own lists"
+        on public.lists
+        to authenticated
+        using ((select auth.uid()) = parent_id)
+        with check (
+          (select auth.uid()) = parent_id
+          and (
+            child_id is null
+            or exists (
+              select 1
+              from public.children c
+              where c.id = lists.child_id
+                and c.parent_id = (select auth.uid())
+            )
+          )
+        );
+    $policy$;
+  end if;
+end
+$$;
 
 -- 4. [F4] Allowlist `theme_style` (NOT VALID)
 alter table public.lists
