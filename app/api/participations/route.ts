@@ -329,7 +329,11 @@ export async function GET(request: Request) {
     const participationId = (
       url.searchParams.get("participationId") ?? ""
     ).trim();
-    const cancelToken = (url.searchParams.get("cancelToken") ?? "").trim();
+    const cancelToken = (
+      request.headers.get("x-cancel-token") ??
+      url.searchParams.get("cancelToken") ??
+      ""
+    ).trim();
 
     if (!isUuid(participationId) || cancelToken.length < 16) {
       return jsonNoStore(

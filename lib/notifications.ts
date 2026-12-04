@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sanitizePromptText } from "@/lib/security";
+import { toSafeHttpsUrl } from "@/lib/utils";
 
 function escapeHtml(value: string): string {
   return value
@@ -87,12 +88,25 @@ interface DispatchOutcome {
   errorMessage: string | null;
 }
 
+const SAFE_EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+
 async function sendEmailViaConfiguredProvider(params: {
   to: string;
   subject: string;
   html: string;
   text: string;
 }): Promise<DispatchOutcome> {
+  const cleanTo = params.to.trim();
+  if (!SAFE_EMAIL_RE.test(cleanTo) || cleanTo.toLowerCase().endsWith(".local")) {
+    return {
+      provider: "none",
+      status: "skipped",
+      errorMessage: "Adresse e-mail destinataire invalide ou anonymisée.",
+    };
+  }
+  const cleanSubject =
+    sanitizePromptText(params.subject, 240) || "Notification Jolylist";
+
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey && !resendKey.includes("votre")) {
     const fromEmail =
@@ -107,8 +121,8 @@ async function sendEmailViaConfiguredProvider(params: {
         },
         body: JSON.stringify({
           from: fromEmail,
-          to: [params.to],
-          subject: params.subject,
+          to: [cleanTo],
+          subject: cleanSubject,
           html: params.html,
           text: params.text,
         }),
@@ -143,13 +157,14 @@ async function sendEmailViaConfiguredProvider(params: {
     try {
       const res = await fetch(n8nUrl, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           ...(secret ? { "x-cadeaubot-secret": secret } : {}),
         },
         body: JSON.stringify({
-          to: params.to,
-          subject: params.subject,
+          to: cleanTo,
+          subject: cleanSubject,
           html: params.html,
           text: params.text,
         }),
@@ -267,7 +282,7 @@ export async function retryNotificationEvent(
 }> {
   const { data: row, error } = await supabaseAdmin
     .from("notification_events")
-    .select("id, recipient_email, subject, body_html, body_text")
+    .select("id, status, recipient_email, subject, body_html, body_text")
     .eq("id", notificationId)
     .maybeSingle();
 
@@ -276,6 +291,23 @@ export async function retryNotificationEvent(
       ok: false,
       status: "failed",
       errorMessage: "Notification introuvable.",
+    };
+  }
+
+  if (row.status === "sent") {
+    return {
+      ok: false,
+      status: "skipped",
+      errorMessage: "Cette notification a déjà été envoyée.",
+    };
+  }
+
+  const recipientEmail = String(row.recipient_email ?? "").trim();
+  if (!recipientEmail || recipientEmail.toLowerCase().endsWith(".local")) {
+    return {
+      ok: false,
+      status: "skipped",
+      errorMessage: "Impossible de relancer une notification anonymisée.",
     };
   }
 
@@ -649,12 +681,15 @@ export async function notifyGuestParticipationRecap(params: {
   }
 
   if (params.instructions.externalPot) {
-    instructionBlocks.push(
-      `<div style="margin-top:10px;"><strong>${escapeHtml(params.instructions.externalPot.label)} :</strong> <a href="${escapeHtml(params.instructions.externalPot.url)}">${escapeHtml(params.instructions.externalPot.url)}</a></div>`
-    );
-    textBlocks.push(
-      `${params.instructions.externalPot.label} : ${params.instructions.externalPot.url}`
-    );
+    const safePotUrl = toSafeHttpsUrl(params.instructions.externalPot.url);
+    if (safePotUrl) {
+      instructionBlocks.push(
+        `<div style="margin-top:10px;"><strong>${escapeHtml(params.instructions.externalPot.label)} :</strong> <a href="${escapeHtml(safePotUrl)}">${escapeHtml(safePotUrl)}</a></div>`
+      );
+      textBlocks.push(
+        `${params.instructions.externalPot.label} : ${safePotUrl}`
+      );
+    }
   }
 
   if (params.instructions.shippingAddress) {
@@ -973,10 +1008,11 @@ export async function sendGuestThankYouEmail(params: {
     .map((p) => `<p style="margin:0 0 12px 0;">${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`)
     .join("");
 
+  const safeListUrl = toSafeHttpsUrl(params.listUrl) ?? getAppBaseUrl();
   const bodyHtml = `
     ${paragraphsHtml}
     <div style="margin-top:18px;">
-      <a href="${escapeHtml(params.listUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:10px 18px;border-radius:8px;">
+      <a href="${escapeHtml(safeListUrl)}" style="display:inline-block;background:#1F4D36;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13px;padding:10px 18px;border-radius:8px;">
         Revoir la liste de cadeaux →
       </a>
     </div>
@@ -990,6 +1026,6 @@ export async function sendGuestThankYouEmail(params: {
       "Mot de remerciement",
       bodyHtml
     ),
-    text: `${params.thankYouText}\n\nVoir la liste : ${params.listUrl}`,
+    text: `${params.thankYouText}\n\nVoir la liste : ${safeListUrl}`,
   });
 }

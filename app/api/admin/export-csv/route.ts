@@ -6,10 +6,11 @@ function sanitizeCsvCell(value: unknown): string {
   let str =
     typeof value === "object" ? JSON.stringify(value) : String(value);
 
-  // Neutraliser l'injection de formules tableur tout en conservant les nombres négatifs
+  // Neutraliser l'injection de formules tableur (y compris après espaces/retours à la ligne)
+  // tout en conservant les nombres négatifs valides
   if (
-    /^[=+@\t\r]/.test(str) ||
-    (/^-/.test(str) && !/^-\d+(?:[.,]\d+)?$/.test(str))
+    /^[\s\u00A0]*[=+@\t\r\n]/.test(str) ||
+    (/^[\s\u00A0]*-/.test(str) && !/^-?\d+(?:[.,]\d+)?$/.test(str.trim()))
   ) {
     str = `'${str}`;
   }

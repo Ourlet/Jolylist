@@ -59,7 +59,7 @@ import {
   startPremiumTierCheckout,
   type ParentProfile,
 } from "@/lib/supabase";
-import { cn, formatEuro, slugifyFrench } from "@/lib/utils";
+import { cn, formatEuro, slugifyFrench, toSafeHttpsUrl, toSafeImageSrc } from "@/lib/utils";
 
 const GENDERS: ChildGender[] = ["Garçon", "Fille", "Neutre"];
 
@@ -445,8 +445,13 @@ export default function NouvelleListePage() {
       1,
       Math.round((Number(urlDraft.price) || 35) * 100) / 100
     );
-    const cleanExternalUrl =
+    const rawExternalUrl =
       urlDraft.externalUrl.trim() || externalUrlInput.trim() || undefined;
+    const cleanExternalUrl = rawExternalUrl
+      ? toSafeHttpsUrl(rawExternalUrl) ?? undefined
+      : undefined;
+    const cleanImageUrl =
+      toSafeImageSrc(urlDraft.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox;
     const cleanCategory = urlDraft.category.trim() || "Ajout manuel";
 
     const customGift: GiftSuggestion = {
@@ -459,7 +464,7 @@ export default function NouvelleListePage() {
       merchant: urlDraft.merchant.trim() || "Boutique au choix",
       aiScore: 100,
       isTopPick: false,
-      imageUrl: urlDraft.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
+      imageUrl: cleanImageUrl,
       whyIdeal: cleanExternalUrl
         ? "Cadeau ajouté par les parents."
         : "Cadeau ajouté manuellement par les parents.",

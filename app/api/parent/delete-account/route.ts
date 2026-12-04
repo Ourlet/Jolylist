@@ -80,27 +80,30 @@ export async function POST(request: Request) {
 
     const listIds = (lists ?? []).map((l) => l.id as string);
 
-    // Anonymiser les traces d'e-mails contenant la PII parent avant la suppression
-    const anonymizedPayload = {
-      recipient_email: "compte-supprime@anonymise.local",
-      body_html: null,
-      body_text: null,
-      metadata: {},
-    };
+    // Pré-collecter les identifiants `notification_events` à anonymiser avant suppression
+    // (car `auth.admin.deleteUser` déclenche `ON DELETE SET NULL` sur `list_id`).
+    const notificationIdsToAnonymize = new Set<string>();
 
     if (listIds.length > 0) {
-      await auth.supabaseAdmin
+      const { data: listNotifs } = await auth.supabaseAdmin
         .from("notification_events")
-        .update(anonymizedPayload)
+        .select("id")
         .in("list_id", listIds);
+      for (const row of listNotifs ?? []) {
+        if (typeof row.id === "string") notificationIdsToAnonymize.add(row.id);
+      }
     }
 
     if (accountEmail) {
-      await auth.supabaseAdmin
+      const escapedEmail = accountEmail.replace(/[\\%_]/g, "\\$&");
+      const { data: emailNotifs } = await auth.supabaseAdmin
         .from("notification_events")
-        .update(anonymizedPayload)
+        .select("id")
         .eq("recipient_role", "parent")
-        .ilike("recipient_email", accountEmail);
+        .ilike("recipient_email", escapedEmail);
+      for (const row of emailNotifs ?? []) {
+        if (typeof row.id === "string") notificationIdsToAnonymize.add(row.id);
+      }
     }
 
     const { error: deleteErr } = await auth.supabaseAdmin.auth.admin.deleteUser(
@@ -111,12 +114,26 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error:
-            deleteErr.message ||
-            "Impossible de supprimer ton compte pour le moment.",
+          error: "Impossible de supprimer ton compte pour le moment.",
         },
         500
       );
+    }
+
+    const anonymizedPayload = {
+      recipient_email: "compte-supprime@anonymise.local",
+      subject: "Notification anonymisée (compte supprimé)",
+      body_html: null,
+      body_text: null,
+      metadata: {},
+    };
+
+    const idsArray = Array.from(notificationIdsToAnonymize);
+    if (idsArray.length > 0) {
+      await auth.supabaseAdmin
+        .from("notification_events")
+        .update(anonymizedPayload)
+        .in("id", idsArray);
     }
 
     return jsonUtf8({ ok: true }, 200);

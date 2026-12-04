@@ -84,11 +84,51 @@ export function formatEventDateFr(rawDate?: string | null): string {
   return clean;
 }
 
+const LOCAL_IMAGE_PATH_RE = /^\/images\/[a-zA-Z0-9._-]+$/;
+
 /**
- * Décode un corps de requête JSON explicitement en UTF-8.
+ * Valide une URL HTTPS publique sûre (bloque `javascript:`, `data:`, identifiants intégrés).
  */
-export async function readJsonUtf8<T>(request: Request): Promise<T> {
+export function toSafeHttpsUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Valide une source d'image produit (chemin `/images/...` local ou URL HTTPS publique).
+ */
+export function toSafeImageSrc(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (LOCAL_IMAGE_PATH_RE.test(trimmed)) return trimmed;
+  return toSafeHttpsUrl(trimmed);
+}
+
+/**
+ * Décode un corps de requête JSON explicitement en UTF-8 avec plafond d'octets.
+ */
+export async function readJsonUtf8<T>(
+  request: Request,
+  maxBytes = 128_000
+): Promise<T> {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error("Payload too large");
+  }
   const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > maxBytes) {
+    throw new Error("Payload too large");
+  }
   const decoded = new TextDecoder("utf-8").decode(bytes);
   return JSON.parse(decoded) as T;
 }

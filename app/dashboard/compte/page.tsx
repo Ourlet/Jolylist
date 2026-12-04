@@ -198,6 +198,7 @@ export default function CompteParentPage() {
   };
 
   const handleSignOut = async () => {
+    clearLocalPublishedLists();
     const client = getSupabaseClient();
     if (client) {
       await client.auth.signOut();

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { getSupabaseAdminClient } from "@/lib/stripe";
 
 /**
@@ -46,7 +47,7 @@ export type AdminAuthResult =
     }
   | {
       ok: false;
-      status: 401 | 403 | 503;
+      status: 401 | 403 | 429 | 503;
       code?: "PASSCODE_REQUIRED";
       error: string;
     };
@@ -59,6 +60,16 @@ export async function requireAdminFromRequest(
   request: Request,
   options?: { skipPasscode?: boolean }
 ): Promise<AdminAuthResult> {
+  const clientIp = getClientIp(request);
+  const apiRate = checkRateLimit(`admin-api:${clientIp}`, 60, 5 * 60_000);
+  if (!apiRate.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Trop de requêtes administrateur. Patiente quelques instants.",
+    };
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
   const supabaseAdmin = getSupabaseAdminClient();
@@ -108,7 +119,7 @@ export async function requireAdminFromRequest(
   }
 
   const userEmail = userRes.user.email ?? "";
-  if (!isAdminEmail(userEmail)) {
+  if (!userRes.user.email_confirmed_at || !isAdminEmail(userEmail)) {
     return {
       ok: false,
       status: 403,
@@ -121,6 +132,19 @@ export async function requireAdminFromRequest(
   if (passcodeProtected && !options?.skipPasscode) {
     const providedPasscode =
       request.headers.get("x-admin-passcode")?.trim() ?? "";
+    const failKey = `admin-passcode-fail:${userRes.user.id}:${clientIp}`;
+
+    if (providedPasscode) {
+      const failLimit = checkRateLimit(failKey, 5, 15 * 60_000);
+      if (!failLimit.allowed) {
+        return {
+          ok: false,
+          status: 429,
+          error: "Trop de tentatives de code d'accès. Patiente 15 minutes.",
+        };
+      }
+    }
+
     if (!verifyPasscodeConstantTime(configuredPasscode, providedPasscode)) {
       return {
         ok: false,

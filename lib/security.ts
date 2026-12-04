@@ -157,6 +157,9 @@ export function parseSafePublicUrl(rawUrl: string): URL | null {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return null;
   }
+  if (parsed.port !== "" && parsed.port !== "80" && parsed.port !== "443") {
+    return null;
+  }
   if (parsed.username || parsed.password) {
     return null;
   }
@@ -165,6 +168,109 @@ export function parseSafePublicUrl(rawUrl: string): URL | null {
   }
 
   return parsed;
+}
+
+function isPrivateIpv4Tuple(nums: number[]): boolean {
+  if (nums.length !== 4 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = nums;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    a >= 224
+  );
+}
+
+function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  if (!ip) return true;
+
+  if (!ip.includes(":")) {
+    const parts = ip.split(".");
+    if (parts.length !== 4 || !parts.every((p) => /^\d+$/.test(p))) {
+      return true;
+    }
+    return isPrivateIpv4Tuple(parts.map((p) => Number(p)));
+  }
+
+  if (ip === "::" || ip === "::1") return true;
+
+  const mappedIpv4Match = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mappedIpv4Match) {
+    return isPrivateIpv4Tuple(mappedIpv4Match[1].split(".").map((p) => Number(p)));
+  }
+
+  const mappedHexMatch = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (mappedHexMatch) {
+    const hi = Number.parseInt(mappedHexMatch[1], 16);
+    const lo = Number.parseInt(mappedHexMatch[2], 16);
+    return isPrivateIpv4Tuple([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+  }
+
+  // Bloquer ULA (fc00::/7), link-local (fe80::/10) et multicast (ff00::/8)
+  const firstSegment = ip.split(":")[0] ?? "";
+  if (firstSegment) {
+    const val = Number.parseInt(firstSegment, 16);
+    if (!Number.isFinite(val)) return true;
+    if ((val & 0xfe00) === 0xfc00) return true;
+    if ((val & 0xffc0) === 0xfe80) return true;
+    if ((val & 0xff00) === 0xff00) return true;
+  }
+
+  return false;
+}
+
+async function resolveAndVerifyPublicHost(hostname: string): Promise<boolean> {
+  if (isPrivateOrBlockedHostname(hostname)) return false;
+  try {
+    const { lookup } = await import("node:dns/promises");
+    const records = await lookup(hostname, { all: true });
+    if (!Array.isArray(records) || records.length === 0) return false;
+    return records.every((rec) => !isPrivateOrReservedIp(rec.address));
+  } catch {
+    return false;
+  }
+}
+
+async function readResponseTextCapped(
+  res: Response,
+  maxBytes: number
+): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        break;
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(combined);
 }
 
 /**
@@ -198,6 +304,10 @@ export async function safeFetchPublicHtml(
   }
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (!(await resolveAndVerifyPublicHost(current.hostname))) {
+      return { ok: false, status: 400 };
+    }
+
     const res = await fetch(current.toString(), {
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
@@ -237,7 +347,7 @@ export async function safeFetchPublicHtml(
       return { ok: false, status: 415, finalUrl: current.toString() };
     }
 
-    const html = (await res.text()).slice(0, maxBytes);
+    const html = await readResponseTextCapped(res, maxBytes);
     return {
       ok: true,
       status: res.status,

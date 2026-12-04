@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Image, { type ImageProps } from "next/image";
-import { cn } from "@/lib/utils";
+import { cn, toSafeImageSrc } from "@/lib/utils";
 
 interface SafeGiftImageProps extends Omit<ImageProps, "src" | "onError"> {
   src?: ImageProps["src"] | null;
@@ -112,7 +112,8 @@ export function SafeGiftImage({
 }: SafeGiftImageProps) {
   const [erroredSrc, setErroredSrc] = useState<string | null>(null);
 
-  const normalizedSrc = typeof src === "string" ? src.trim() : src;
+  const normalizedSrc =
+    typeof src === "string" ? toSafeImageSrc(src) ?? "" : src;
   const srcKey =
     typeof normalizedSrc === "string"
       ? normalizedSrc

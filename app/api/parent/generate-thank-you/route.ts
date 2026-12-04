@@ -69,10 +69,13 @@ async function generateThankYouWithGemini(params: {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      )}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -158,7 +161,7 @@ export async function POST(request: Request) {
     const { data: partRow, error: partErr } = await auth.supabaseAdmin
       .from("gift_participations")
       .select(
-        "id, list_id, gift_id, participation_type, guest_name, guest_email, guest_message, amount_cents, thank_you_sent_at"
+        "id, list_id, gift_id, status, participation_type, guest_name, guest_email, guest_message, amount_cents, thank_you_sent_at"
       )
       .eq("id", participationId)
       .eq("list_id", listId)
@@ -168,6 +171,16 @@ export async function POST(request: Request) {
       return jsonUtf8(
         { ok: false, error: "Participation introuvable sur cette liste." },
         404
+      );
+    }
+
+    if (partRow.status === "cancelled") {
+      return jsonUtf8(
+        {
+          ok: false,
+          error: "Impossible de remercier une participation annulée.",
+        },
+        400
       );
     }
 
@@ -225,6 +238,24 @@ export async function POST(request: Request) {
     let emailError: string | null = null;
 
     if (body.sendEmail === true) {
+      const emailRate = checkRateLimit(
+        `parent-thank-you-email:${auth.userId}`,
+        10,
+        THANK_YOU_WINDOW_MS
+      );
+      if (!emailRate.allowed) {
+        return Response.json(
+          {
+            ok: false,
+            error: "Trop d'e-mails de remerciement envoyés d'un coup. Patiente quelques minutes.",
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(emailRate.retryAfterSeconds) },
+          }
+        );
+      }
+
       if (!guestEmail) {
         return jsonUtf8(
           {
@@ -236,6 +267,48 @@ export async function POST(request: Request) {
             source,
           },
           400
+        );
+      }
+
+      if (partRow.thank_you_sent_at) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "THANK_YOU_ALREADY_SENT",
+            error:
+              "Un e-mail de remerciement a déjà été envoyé pour cette participation.",
+            thankYouText,
+            source,
+            thankYouSentAt: partRow.thank_you_sent_at,
+          },
+          409
+        );
+      }
+
+      const claimIso = new Date().toISOString();
+      const { data: claimedRow } = await auth.supabaseAdmin
+        .from("gift_participations")
+        .update({
+          thank_you_sent_at: claimIso,
+          updated_at: claimIso,
+        })
+        .eq("id", participationId)
+        .eq("list_id", listId)
+        .is("thank_you_sent_at", null)
+        .select("id")
+        .maybeSingle();
+
+      if (!claimedRow) {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "THANK_YOU_ALREADY_SENT",
+            error:
+              "Un e-mail de remerciement a déjà été envoyé pour cette participation.",
+            thankYouText,
+            source,
+          },
+          409
         );
       }
 
@@ -251,15 +324,16 @@ export async function POST(request: Request) {
 
       if (outcome.status === "sent") {
         emailSent = true;
-        thankYouSentAt = new Date().toISOString();
+        thankYouSentAt = claimIso;
+      } else {
         await auth.supabaseAdmin
           .from("gift_participations")
           .update({
-            thank_you_sent_at: thankYouSentAt,
-            updated_at: thankYouSentAt,
+            thank_you_sent_at: null,
+            updated_at: new Date().toISOString(),
           })
-          .eq("id", participationId);
-      } else {
+          .eq("id", participationId)
+          .eq("list_id", listId);
         emailError =
           outcome.errorMessage || "Impossible d'expédier l'e-mail pour le moment.";
       }

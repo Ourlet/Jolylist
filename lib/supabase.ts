@@ -25,7 +25,7 @@ import {
   type PaidPremiumTier,
   type PremiumTier,
 } from "@/lib/payment-direct";
-import { slugifyFrench } from "@/lib/utils";
+import { slugifyFrench, toSafeHttpsUrl, toSafeImageSrc } from "@/lib/utils";
 
 export { hasEventPackAccess, hasRadarAccess };
 
@@ -194,8 +194,9 @@ export async function savePublishedList(
           category: gift.category,
           price_cents: Math.round(gift.price * 100),
           merchant: gift.merchant,
-          external_url: gift.externalUrl ?? null,
-          image_url: gift.imageUrl,
+          external_url: toSafeHttpsUrl(gift.externalUrl),
+          image_url:
+            toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
           why_ideal: gift.whyIdeal,
           status: "available",
         }));
@@ -1264,7 +1265,9 @@ export async function addGiftToSupabaseList(
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
-  const trimmedUrl = gift.externalUrl?.trim() || null;
+  const trimmedUrl = toSafeHttpsUrl(gift.externalUrl);
+  const safeImageUrl =
+    toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox;
   const { error } = await client.from("gifts").insert({
     list_id: listId,
     position: gift.position ?? 0,
@@ -1276,7 +1279,7 @@ export async function addGiftToSupabaseList(
     price_cents: Math.max(100, Math.round(gift.price * 100)),
     merchant: gift.merchant.trim() || "Boutique partenaire",
     external_url: trimmedUrl,
-    image_url: gift.imageUrl.trim() || EDITORIAL_IMAGES.heroGiftBox,
+    image_url: safeImageUrl,
     why_ideal:
       gift.whyIdeal?.trim() ||
       (trimmedUrl
@@ -1317,9 +1320,17 @@ export async function updateGiftImageInSupabase(
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: "Service momentanément indisponible." };
 
+  const safeImageUrl = toSafeImageSrc(imageUrl);
+  if (!safeImageUrl) {
+    return {
+      ok: false,
+      error: "L'URL de l'image doit commencer par https://",
+    };
+  }
+
   const { error } = await client
     .from("gifts")
-    .update({ image_url: imageUrl.trim(), updated_at: new Date().toISOString() })
+    .update({ image_url: safeImageUrl, updated_at: new Date().toISOString() })
     .eq("id", giftId);
 
   if (error) return { ok: false, error: error.message };

@@ -38,7 +38,7 @@ import {
   hasEventPackAccess,
 } from "@/lib/payment-direct";
 import { getSupabaseClient } from "@/lib/supabase";
-import { cn, formatEuro } from "@/lib/utils";
+import { cn, formatEuro, toSafeHttpsUrl } from "@/lib/utils";
 
 interface GuestListClientProps {
   initialList: GiftList;
@@ -346,6 +346,13 @@ export function GuestListClient({
       ? initialList.gifts.find((g) => g.id === giftParam) ?? null
       : null;
 
+    if (params.has("cancelToken")) {
+      params.delete("cancelToken");
+      const nextQuery = params.toString();
+      const scrubbedUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", scrubbedUrl);
+    }
+
     const frameId = window.requestAnimationFrame(() => {
       setLocalParticipations(loaded);
       if (matchedGift) {
@@ -561,8 +568,11 @@ export function GuestListClient({
     async function syncParticipationInstructions() {
       try {
         const res = await fetch(
-          `/api/participations?participationId=${encodeURIComponent(participationId)}&cancelToken=${encodeURIComponent(cancelToken)}`,
-          { cache: "no-store" }
+          `/api/participations?participationId=${encodeURIComponent(participationId)}`,
+          {
+            cache: "no-store",
+            headers: { "x-cancel-token": cancelToken },
+          }
         );
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
@@ -2628,28 +2638,30 @@ export function GuestListClient({
                         </div>
                       )}
 
-                      {drawerMyParticipation.directPaymentInstructions
-                        ?.externalPot && (
-                        <a
-                          href={
-                            drawerMyParticipation.directPaymentInstructions
-                              .externalPot.url
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
-                        >
-                          <span>
-                            Envoyer{" "}
-                            {formatEuro(drawerMyParticipation.amountEuros)} via{" "}
-                            {
-                              drawerMyParticipation.directPaymentInstructions
-                                .externalPot.label
-                            }
-                          </span>
-                          <ExternalLink className="h-4 w-4 shrink-0" />
-                        </a>
-                      )}
+                      {(() => {
+                        const pot =
+                          drawerMyParticipation.directPaymentInstructions
+                            ?.externalPot;
+                        const safePotHref = pot
+                          ? toSafeHttpsUrl(pot.url)
+                          : null;
+                        if (!pot || !safePotHref) return null;
+                        return (
+                          <a
+                            href={safePotHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-3.5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                          >
+                            <span>
+                              Envoyer{" "}
+                              {formatEuro(drawerMyParticipation.amountEuros)} via{" "}
+                              {pot.label}
+                            </span>
+                            <ExternalLink className="h-4 w-4 shrink-0" />
+                          </a>
+                        );
+                      })()}
                     </div>
                   )}
 

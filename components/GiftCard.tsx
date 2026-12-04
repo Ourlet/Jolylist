@@ -3,7 +3,7 @@
 import { Check, ExternalLink, Plus, ShieldCheck } from "lucide-react";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import type { GiftSuggestion } from "@/lib/mock-data";
-import { cn, formatEuro } from "@/lib/utils";
+import { cn, formatEuro, toSafeHttpsUrl } from "@/lib/utils";
 
 interface GiftCardProps {
   gift: GiftSuggestion;
@@ -12,6 +12,8 @@ interface GiftCardProps {
 }
 
 export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
+  const safeExternalUrl = toSafeHttpsUrl(gift.externalUrl);
+
   return (
     <article
       className={cn(
@@ -44,9 +46,9 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                 {gift.merchant}
               </p>
-              {gift.externalUrl && (
+              {safeExternalUrl && (
                 <a
-                  href={gift.externalUrl}
+                  href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-terracotta hover:underline"
