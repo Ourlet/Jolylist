@@ -766,7 +766,7 @@ export async function safeVerifyPublicProductUrl(
   html?: string;
   finalUrl?: string;
 }> {
-  const fetched = await safeFetchPublicHtml(rawUrl, timeoutMs, 90_000, 3, {
+  const fetched = await safeFetchPublicHtml(rawUrl, timeoutMs, 350_000, 3, {
     requireHttpsOnly: true,
   });
 
@@ -792,6 +792,85 @@ export async function safeVerifyPublicProductUrl(
   }
 
   return { alive: false, definitive404: false };
+}
+
+const NON_PRODUCT_AGGREGATORS = [
+  "idealo.",
+  "ledenicheur.",
+  "123comparer.",
+  "listy.fr",
+  "kelkoo.",
+  "touslesprix.",
+  "comparateur.",
+  "shopalike.",
+  "shopping.google.",
+  "twenga.",
+];
+
+/**
+ * Détecte les pages de recherche, catégories, comparateurs ou pages d'accueil nues
+ * qui ne sont pas des fiches produits directes.
+ */
+export function isNonProductListingUrl(rawUrl: string): boolean {
+  const parsed = parseSafePublicUrl(rawUrl);
+  if (!parsed) return true;
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const path = parsed.pathname || "/";
+  const search = parsed.search || "";
+
+  if (NON_PRODUCT_AGGREGATORS.some((agg) => host === agg || host.includes(agg))) {
+    return true;
+  }
+  if (path === "/" || path === "") return true;
+  if (/^\/(fr|fr-fr|search|recherche|rechercher)\/?$/i.test(path)) return true;
+  if (/\/q$/i.test(path)) return true;
+  if (
+    /\/(search|recherche|rechercher|categorie|category|cat|collection|brand|marque|univers|nos-univers|tag)\b/i.test(
+      path
+    )
+  ) {
+    return true;
+  }
+  if (/\/c-[a-z0-9-]+/i.test(path)) return true;
+  if (/[?&](q|s|k|search|query)=/i.test(search)) return true;
+
+  if (host === "fnac.com" || host.endsWith(".fnac.com")) {
+    return !/\/(a\d+|mp\d+)\b/i.test(path);
+  }
+  if (host === "amazon.fr" || host.endsWith(".amazon.fr")) {
+    return !/\/(?:dp|gp\/product)\/[A-Z0-9]{10}\b/i.test(path);
+  }
+  if (host === "joueclub.fr" || host.endsWith(".joueclub.fr")) {
+    return !/-\d{5,}\.html$/i.test(path);
+  }
+  if (host === "king-jouet.com" || host.endsWith(".king-jouet.com")) {
+    return !/(\/jeu-jouet\/|-ref-)/i.test(path);
+  }
+  if (host === "cultura.com" || host.endsWith(".cultura.com")) {
+    return !(/\/p-/i.test(path) && /\.html$/i.test(path));
+  }
+  if (host === "oxybul.com" || host.endsWith(".oxybul.com") || host === "idkids.com" || host.endsWith(".idkids.com")) {
+    return !/(-\d{4,}|\/p\/)/i.test(path);
+  }
+  if (host === "decathlon.fr" || host.endsWith(".decathlon.fr")) {
+    return !/\/p\//i.test(path);
+  }
+  if (host === "lego.com" || host.endsWith(".lego.com")) {
+    return !/\/product\//i.test(path);
+  }
+  if (host === "smythstoys.com" || host.endsWith(".smythstoys.com")) {
+    return !/\/p\//i.test(path);
+  }
+  if (
+    host === "lagranderecre.fr" ||
+    host.endsWith(".lagranderecre.fr") ||
+    host === "la-grande-recre.fr"
+  ) {
+    return !/\d{4,}/.test(path);
+  }
+
+  return false;
 }
 
 /**

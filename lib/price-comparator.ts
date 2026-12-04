@@ -350,6 +350,22 @@ function extractHtmlTitle(html: string): string | null {
   return clean || null;
 }
 
+/**
+ * Extrait le prix réel en EUR depuis les données structurées d'une page produit
+ * (JSON-LD `schema.org/Product` puis balises meta `product:price:amount` / `og:price:amount`).
+ */
+export function extractStructuredPriceFromHtml(html: string): number | undefined {
+  const ldPrice = extractProductFromJsonLd(html).price;
+  if (ldPrice !== undefined && Number.isFinite(ldPrice) && ldPrice > 0 && ldPrice < 50_000) {
+    return ldPrice;
+  }
+  const metaPrice = extractMetaTagPrice(html);
+  if (metaPrice !== undefined && Number.isFinite(metaPrice) && metaPrice > 0 && metaPrice < 50_000) {
+    return metaPrice;
+  }
+  return undefined;
+}
+
 function isPageCoherentWithGift(
   giftTitle: string,
   pageTitle: string | null,

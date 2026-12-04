@@ -19,10 +19,12 @@ import {
 } from "@/lib/mock-data";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import { hasRadarAccess } from "@/lib/payment-direct";
+import { extractStructuredPriceFromHtml } from "@/lib/price-comparator";
 import { getSupabaseAdminClient } from "@/lib/stripe";
 import {
   checkRateLimit,
   getClientIp,
+  isNonProductListingUrl,
   isSafeHttpsProductUrl,
   isUuid,
   normalizeIpForRateLimit,
@@ -339,6 +341,12 @@ async function verifyAndEnrichSuggestions(
   return Promise.all(
     suggestions.map(async (suggestion) => {
       let verifiedExternalUrl = suggestion.externalUrl;
+      let livePrice = suggestion.price;
+      let liveOriginalPrice = suggestion.originalPrice;
+
+      if (verifiedExternalUrl && isNonProductListingUrl(verifiedExternalUrl)) {
+        verifiedExternalUrl = undefined;
+      }
 
       if (verifiedExternalUrl) {
         const probe = await safeVerifyPublicProductUrl(verifiedExternalUrl, 3500);
@@ -349,10 +357,26 @@ async function verifyAndEnrichSuggestions(
           if (!isTrusted) {
             verifiedExternalUrl = undefined;
           }
-        } else if (probe.finalUrl) {
-          const safeFinal = isSafeHttpsProductUrl(probe.finalUrl);
-          if (safeFinal) {
-            verifiedExternalUrl = safeFinal;
+        } else {
+          if (probe.finalUrl) {
+            const safeFinal = isSafeHttpsProductUrl(probe.finalUrl);
+            if (safeFinal && !isNonProductListingUrl(safeFinal)) {
+              verifiedExternalUrl = safeFinal;
+            } else if (safeFinal && isNonProductListingUrl(safeFinal)) {
+              verifiedExternalUrl = undefined;
+            }
+          }
+          if (verifiedExternalUrl && probe.html) {
+            const structuredPrice = extractStructuredPriceFromHtml(probe.html);
+            if (
+              structuredPrice !== undefined &&
+              Number.isFinite(structuredPrice) &&
+              structuredPrice >= 1 &&
+              structuredPrice < 50_000
+            ) {
+              livePrice = Math.round(structuredPrice * 100) / 100;
+              liveOriginalPrice = livePrice;
+            }
           }
         }
       }
@@ -385,7 +409,11 @@ async function verifyAndEnrichSuggestions(
           );
           if (searched) {
             resolvedImageUrl = searched.imageUrl;
-            if (!verifiedExternalUrl && searched.productUrl) {
+            if (
+              !verifiedExternalUrl &&
+              searched.productUrl &&
+              !isNonProductListingUrl(searched.productUrl)
+            ) {
               verifiedExternalUrl = searched.productUrl;
             }
           }
@@ -401,6 +429,8 @@ async function verifyAndEnrichSuggestions(
 
       return {
         ...suggestion,
+        price: livePrice,
+        originalPrice: liveOriginalPrice,
         imageUrl: resolvedImageUrl,
         externalUrl: verifiedExternalUrl,
       };
@@ -799,7 +829,7 @@ async function callDirectGeminiApi(
     "- Priorité absolue : respecte d'abord `profile.description` (mots-clés saisis par le parent), puis `profile.passions` et `profile.age`. Ne copie pas le catalogue si d'autres idées réelles correspondent mieux.",
     "- Ne propose JAMAIS un titre présent dans `excludeTitles`, ni aucune variante proche du même produit.",
     "- Pertinence stricte : ne comble jamais avec un article hors-sujet. Si un article est une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
-    "- Fournis des prix indicatifs réalistes en EUR et un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat, King Jouet, LEGO). N'invente jamais d'URL de mémoire : laisse `externalUrl` vide (`\"\"`) sauf pour un article exactement issu du catalogue partenaire fourni.",
+    "- Fournis des prix indicatifs réalistes en EUR et un marchand français crédible (Amazon, Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat, King Jouet, LEGO). N'invente jamais d'URL de mémoire : laisse `externalUrl` vide (`\"\"`) sauf pour un article exactement issu du catalogue partenaire fourni.",
     "- Pour imageUrl, privilégie un visuel du catalogue correspondant ou `/images/*.svg`.",
   ].join("\n");
 
