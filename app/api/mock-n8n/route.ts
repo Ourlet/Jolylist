@@ -26,6 +26,8 @@ import {
   isSafeHttpsProductUrl,
   isUuid,
   normalizeIpForRateLimit,
+  safeCheckPublicImageUrl,
+  safeVerifyPublicProductUrl,
   sanitizePromptText,
 } from "@/lib/security";
 import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
@@ -328,40 +330,80 @@ function normalizeSuggestions(
   return normalized;
 }
 
-async function enrichSuggestionImages(
-  suggestions: GiftSuggestion[]
+async function verifyAndEnrichSuggestions(
+  suggestions: GiftSuggestion[],
+  options?: { trustedSearchUrls?: Set<string> }
 ): Promise<GiftSuggestion[]> {
+  const trustedSearchUrls = options?.trustedSearchUrls;
+
   return Promise.all(
     suggestions.map(async (suggestion) => {
-      const hasRealImage =
-        Boolean(suggestion.imageUrl) &&
-        !suggestion.imageUrl.startsWith("/images/");
-      if (hasRealImage) {
-        return suggestion;
-      }
+      let verifiedExternalUrl = suggestion.externalUrl;
 
-      if (suggestion.externalUrl) {
-        const extracted = await extractProductImageFromUrl(
-          suggestion.externalUrl
-        );
-        if (extracted) {
-          return { ...suggestion, imageUrl: extracted };
+      if (verifiedExternalUrl) {
+        const probe = await safeVerifyPublicProductUrl(verifiedExternalUrl, 3500);
+        if (probe.definitive404) {
+          verifiedExternalUrl = undefined;
+        } else if (!probe.alive) {
+          const isTrusted = Boolean(trustedSearchUrls?.has(verifiedExternalUrl));
+          if (!isTrusted) {
+            verifiedExternalUrl = undefined;
+          }
+        } else if (probe.finalUrl) {
+          const safeFinal = isSafeHttpsProductUrl(probe.finalUrl);
+          if (safeFinal) {
+            verifiedExternalUrl = safeFinal;
+          }
         }
       }
 
-      const searched = await searchProductImageByTitle(
-        suggestion.title,
-        suggestion.merchant
-      );
-      if (searched) {
-        return {
-          ...suggestion,
-          imageUrl: searched.imageUrl,
-          externalUrl: suggestion.externalUrl ?? searched.productUrl,
-        };
+      let resolvedImageUrl = suggestion.imageUrl;
+      const isExternalImg =
+        Boolean(resolvedImageUrl) &&
+        !resolvedImageUrl.startsWith("/") &&
+        resolvedImageUrl.startsWith("https://");
+
+      if (isExternalImg) {
+        const imageOk = await safeCheckPublicImageUrl(resolvedImageUrl, 2500);
+        if (!imageOk) {
+          resolvedImageUrl = "";
+        }
       }
 
-      return suggestion;
+      if (!resolvedImageUrl || resolvedImageUrl.startsWith("/images/")) {
+        if (verifiedExternalUrl) {
+          const extracted = await extractProductImageFromUrl(verifiedExternalUrl);
+          if (extracted) {
+            resolvedImageUrl = extracted;
+          }
+        }
+
+        if (!resolvedImageUrl || resolvedImageUrl.startsWith("/images/")) {
+          const searched = await searchProductImageByTitle(
+            suggestion.title,
+            suggestion.merchant
+          );
+          if (searched) {
+            resolvedImageUrl = searched.imageUrl;
+            if (!verifiedExternalUrl && searched.productUrl) {
+              verifiedExternalUrl = searched.productUrl;
+            }
+          }
+        }
+      }
+
+      if (!resolvedImageUrl) {
+        resolvedImageUrl = fallbackImageForSuggestion(
+          suggestion.category,
+          suggestion.passions
+        );
+      }
+
+      return {
+        ...suggestion,
+        imageUrl: resolvedImageUrl,
+        externalUrl: verifiedExternalUrl,
+      };
     })
   );
 }
@@ -757,7 +799,7 @@ async function callDirectGeminiApi(
     "- Priorité absolue : respecte d'abord `profile.description` (mots-clés saisis par le parent), puis `profile.passions` et `profile.age`. Ne copie pas le catalogue si d'autres idées réelles correspondent mieux.",
     "- Ne propose JAMAIS un titre présent dans `excludeTitles`, ni aucune variante proche du même produit.",
     "- Pertinence stricte : ne comble jamais avec un article hors-sujet. Si un article est une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
-    "- Fournis des prix indicatifs réalistes en EUR et un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat, King Jouet, LEGO) avec `externalUrl` HTTPS ou omission propre.",
+    "- Fournis des prix indicatifs réalistes en EUR et un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat, King Jouet, LEGO). N'invente jamais d'URL de mémoire : laisse `externalUrl` vide (`\"\"`) sauf pour un article exactement issu du catalogue partenaire fourni.",
     "- Pour imageUrl, privilégie un visuel du catalogue correspondant ou `/images/*.svg`.",
   ].join("\n");
 
@@ -857,9 +899,17 @@ async function callDirectGeminiApi(
 
     const rawNormalized = normalizeSuggestions(parsed.suggestions, profile);
     if (rawNormalized.length === 0) return null;
+    const catalogTrustedUrls = new Set<string>();
+    for (const row of catalogRows) {
+      const safe = isSafeHttpsProductUrl(row.affiliate_url);
+      if (safe) catalogTrustedUrls.add(safe);
+    }
     const suggestions = options?.skipImageEnrichment
       ? rawNormalized
-      : await enrichSuggestionImages(rawNormalized);
+      : await verifyAndEnrichSuggestions(rawNormalized, {
+          trustedSearchUrls:
+            catalogTrustedUrls.size > 0 ? catalogTrustedUrls : undefined,
+        });
 
     return {
       suggestions,
@@ -918,14 +968,31 @@ async function callN8nCurationWebhook(
       suggestions?: unknown[];
       reasoningSummary?: string;
     };
-    const rawNormalized = Array.isArray(upstreamJson.suggestions)
-      ? normalizeSuggestions(upstreamJson.suggestions, profile)
+    const rawItems = Array.isArray(upstreamJson.suggestions)
+      ? upstreamJson.suggestions
       : [];
+    const rawNormalized = normalizeSuggestions(rawItems, profile);
     if (rawNormalized.length === 0) {
       return null;
     }
 
-    const enriched = await enrichSuggestionImages(rawNormalized);
+    const trustedSearchUrls = new Set<string>();
+    for (const row of catalogRows) {
+      const safe = isSafeHttpsProductUrl(row.affiliate_url);
+      if (safe) trustedSearchUrls.add(safe);
+    }
+    for (const item of rawItems) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as Record<string, unknown>;
+      if (obj.urlVerifiedBySearch === true) {
+        const safe = isSafeHttpsProductUrl(obj.externalUrl);
+        if (safe) trustedSearchUrls.add(safe);
+      }
+    }
+
+    const enriched = await verifyAndEnrichSuggestions(rawNormalized, {
+      trustedSearchUrls,
+    });
     return {
       suggestions: enriched,
       reasoningSummary:
@@ -1832,7 +1899,14 @@ export async function POST(request: Request) {
           503
         );
       }
-      const enriched = await enrichSuggestionImages(rawSuggestions);
+      const catalogTrustedUrls = new Set<string>();
+      for (const row of catalogRows) {
+        const safe = isSafeHttpsProductUrl(row.affiliate_url);
+        if (safe) catalogTrustedUrls.add(safe);
+      }
+      const enriched = await verifyAndEnrichSuggestions(rawSuggestions, {
+        trustedSearchUrls: catalogTrustedUrls,
+      });
       const suggestions = finalizeSuggestions(
         enriched,
         profile,

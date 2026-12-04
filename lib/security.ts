@@ -452,10 +452,45 @@ async function decodeIncomingHtmlCapped(
   return combined.toString("utf8");
 }
 
+function createPinnedLookup() {
+  return (
+    hostname: string,
+    options: unknown,
+    callback: (
+      err: NodeJS.ErrnoException | null,
+      address: string | LookupAddress[],
+      family?: number
+    ) => void
+  ) => {
+    void resolvePublicAddresses(hostname).then((records) => {
+      const wantsAll =
+        Boolean(options && typeof options === "object" && (options as { all?: unknown }).all);
+      if (!records || records.length === 0) {
+        const err = Object.assign(
+          new Error("Blocked or unresolvable private host"),
+          { code: "ERR_SSRF_BLOCKED" }
+        );
+        if (wantsAll) {
+          callback(err, []);
+        } else {
+          callback(err, "", 4);
+        }
+        return;
+      }
+      if (wantsAll) {
+        callback(null, records);
+        return;
+      }
+      callback(null, records[0].address, records[0].family);
+    });
+  };
+}
+
 async function requestWithPinnedDns(
   targetUrl: URL,
   timeoutMs: number,
-  maxBytes: number
+  maxBytes: number,
+  probeMode: "html" | "head" | "range_get" = "html"
 ): Promise<{
   status: number;
   locationHeader: string | null;
@@ -464,42 +499,27 @@ async function requestWithPinnedDns(
 }> {
   const isHttps = targetUrl.protocol === "https:";
   const mod = isHttps ? await import("node:https") : await import("node:http");
+  const method = probeMode === "head" ? "HEAD" : "GET";
+  const headers: Record<string, string> =
+    probeMode === "html"
+      ? FETCH_HEADERS
+      : {
+          ...FETCH_HEADERS,
+          Accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
+          ...(probeMode === "range_get" ? { Range: "bytes=0-64" } : {}),
+        };
 
   return new Promise((resolve, reject) => {
     let settled = false;
     const req = mod.request(
       targetUrl,
       {
-        method: "GET",
-        headers: FETCH_HEADERS,
+        method,
+        headers,
         timeout: timeoutMs,
-        lookup: (hostname, options, callback) => {
-          void resolvePublicAddresses(hostname).then((records) => {
-            if (!records || records.length === 0) {
-              const err = Object.assign(
-                new Error("Blocked or unresolvable private host"),
-                { code: "ERR_SSRF_BLOCKED" }
-              );
-              if (options && typeof options === "object" && options.all) {
-                (callback as unknown as (e: Error, a: LookupAddress[]) => void)(
-                  err,
-                  []
-                );
-              } else {
-                callback(err, "", 4);
-              }
-              return;
-            }
-            if (options && typeof options === "object" && options.all) {
-              (callback as unknown as (e: null, a: LookupAddress[]) => void)(
-                null,
-                records
-              );
-              return;
-            }
-            callback(null, records[0].address, records[0].family);
-          });
-        },
+        lookup: createPinnedLookup() as unknown as NonNullable<
+          Parameters<typeof mod.request>[1]
+        >["lookup"],
       },
       (res) => {
         const status = res.statusCode ?? 500;
@@ -507,7 +527,18 @@ async function requestWithPinnedDns(
         const locationHeader = Array.isArray(rawLoc)
           ? rawLoc[0] ?? null
           : rawLoc ?? null;
-        const contentType = String(res.headers["content-type"] ?? "").toLowerCase();
+        const contentType = String(res.headers["content-type"] ?? "")
+          .trim()
+          .toLowerCase();
+
+        if (probeMode !== "html") {
+          res.destroy();
+          if (!settled) {
+            settled = true;
+            resolve({ status, locationHeader, contentType, html: "" });
+          }
+          return;
+        }
 
         if (status >= 300 && status < 400) {
           res.resume();
@@ -660,6 +691,107 @@ export async function safeFetchPublicHtml(
   }
 
   return { ok: false, status: 400 };
+}
+
+/**
+ * Vérifie qu'une URL d'image HTTPS est joignable (2xx et Content-Type image/*),
+ * avec protection SSRF + DNS épinglé.
+ */
+export async function safeCheckPublicImageUrl(
+  rawUrl: string,
+  timeoutMs = 2500
+): Promise<boolean> {
+  let current = parseSafePublicUrl(rawUrl);
+  if (!current || current.protocol !== "https:") return false;
+
+  const deadline = Date.now() + Math.max(500, timeoutMs);
+  for (let hop = 0; hop <= 2; hop += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 100) return false;
+
+    let res: Awaited<ReturnType<typeof requestWithPinnedDns>>;
+    try {
+      res = await requestWithPinnedDns(current, remainingMs, 0, "head");
+      const headIsRedirect = res.status >= 300 && res.status < 400;
+      const headConfirmedImage =
+        res.status >= 200 &&
+        res.status < 300 &&
+        res.contentType.startsWith("image/");
+      if (!headIsRedirect && !headConfirmedImage) {
+        const rangeRemaining = deadline - Date.now();
+        if (rangeRemaining <= 100) return false;
+        res = await requestWithPinnedDns(current, rangeRemaining, 0, "range_get");
+      }
+    } catch {
+      return false;
+    }
+
+    if (res.status >= 300 && res.status < 400) {
+      if (!res.locationHeader || hop === 2) return false;
+      try {
+        const nextUrl = new URL(res.locationHeader, current.origin);
+        const verified = parseSafePublicUrl(nextUrl.toString());
+        if (!verified || verified.protocol !== "https:") return false;
+        current = verified;
+        continue;
+      } catch {
+        return false;
+      }
+    }
+
+    return (
+      res.status >= 200 &&
+      res.status < 300 &&
+      res.contentType.startsWith("image/") &&
+      !res.contentType.includes("text/html")
+    );
+  }
+
+  return false;
+}
+
+const SOFT_404_TITLE_RE =
+  /\b404\b|page\s+(?:introuvable|non\s+trouv[ée]e|inexistante)|not\s+found|produit\s+introuvable|oops.*introuvable/i;
+
+/**
+ * Vérifie si une URL produit HTTPS est vivante ou s'il s'agit d'un 404 (strict ou soft-404),
+ * tout en distinguant les blocages WAF anti-bot (403/429/503).
+ */
+export async function safeVerifyPublicProductUrl(
+  rawUrl: string,
+  timeoutMs = 3500
+): Promise<{
+  alive: boolean;
+  definitive404: boolean;
+  html?: string;
+  finalUrl?: string;
+}> {
+  const fetched = await safeFetchPublicHtml(rawUrl, timeoutMs, 90_000, 3, {
+    requireHttpsOnly: true,
+  });
+
+  if (fetched.status === 404 || fetched.status === 410 || fetched.status === 400) {
+    return { alive: false, definitive404: true };
+  }
+
+  if (fetched.ok && fetched.html) {
+    const titleMatch = fetched.html.match(/<title\b[^>]{0,200}>([\s\S]{0,400}?)<\/title>/i);
+    const titleText = sanitizePromptText(
+      (titleMatch?.[1] ?? "").replace(/<[^>]{0,200}>/g, " "),
+      200
+    );
+    if (titleText && SOFT_404_TITLE_RE.test(titleText)) {
+      return { alive: false, definitive404: true };
+    }
+    return {
+      alive: true,
+      definitive404: false,
+      html: fetched.html,
+      finalUrl: fetched.finalUrl,
+    };
+  }
+
+  return { alive: false, definitive404: false };
 }
 
 /**
