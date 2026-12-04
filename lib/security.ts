@@ -32,13 +32,19 @@ const FETCH_HEADERS: Record<string, string> = {
  * Extrait l'adresse IP client depuis les en-têtes proxy standards.
  */
 export function getClientIp(request: Request): string {
+  const vercelXff = request.headers.get("x-vercel-forwarded-for");
+  if (vercelXff) {
+    const first = vercelXff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
   const xff = request.headers.get("x-forwarded-for");
   if (xff) {
     const first = xff.split(",")[0]?.trim();
     if (first) return first;
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  return realIp || "local";
+  return "local";
 }
 
 /**

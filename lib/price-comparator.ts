@@ -439,20 +439,32 @@ export async function compareAvailableListGifts(
     return { count: 0 };
   }
 
-  const results = await Promise.allSettled(
-    rows.map((g) =>
-      compareGiftPricesWithCache(supabaseAdmin, {
-        listId,
-        listTitle,
-        giftId: String(g.id),
-        giftTitle: sanitizePromptText(g.title, 140) || "Cadeau",
-        merchant: sanitizePromptText(g.merchant, 80) || "Boutique partenaire",
-        priceCents: Number(g.price_cents ?? 100),
-        externalUrl: isSafeHttpsProductUrl(g.external_url) ?? null,
-      })
-    )
-  );
+  const concurrency = Math.min(3, rows.length);
+  let cursor = 0;
+  let fulfilledCount = 0;
 
-  const count = results.filter((r) => r.status === "fulfilled").length;
-  return { count };
+  async function worker() {
+    while (cursor < rows.length) {
+      const row = rows[cursor];
+      cursor += 1;
+      if (!row) continue;
+      try {
+        await compareGiftPricesWithCache(supabaseAdmin, {
+          listId,
+          listTitle,
+          giftId: String(row.id),
+          giftTitle: sanitizePromptText(row.title, 140) || "Cadeau",
+          merchant: sanitizePromptText(row.merchant, 80) || "Boutique partenaire",
+          priceCents: Number(row.price_cents ?? 100),
+          externalUrl: isSafeHttpsProductUrl(row.external_url) ?? null,
+        });
+        fulfilledCount += 1;
+      } catch {
+        // Poursuivre sur les cadeaux suivants
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  return { count: fulfilledCount };
 }

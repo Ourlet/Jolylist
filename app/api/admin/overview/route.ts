@@ -1,6 +1,6 @@
 import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { normalizePremiumTier, type PaidPremiumTier } from "@/lib/payment-direct";
-import { jsonUtf8 } from "@/lib/utils";
+import { jsonNoStore } from "@/lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,7 +34,7 @@ function resolveSaleTier(params: {
 export async function GET(request: Request) {
   const admin = await requireAdminFromRequest(request);
   if (!admin.ok) {
-    return jsonUtf8(
+    return jsonNoStore(
       { ok: false, error: admin.error, ...(admin.code ? { code: admin.code } : {}) },
       admin.status
     );
@@ -140,14 +140,10 @@ export async function GET(request: Request) {
   }
 
   if (salesRes.error || clicksError || listsError) {
-    return jsonUtf8(
+    return jsonNoStore(
       {
         ok: false,
-        error:
-          salesRes.error?.message ||
-          clicksError?.message ||
-          listsError?.message ||
-          "Erreur lors du chargement du back-office.",
+        error: "Erreur lors du chargement du back-office.",
       },
       500
     );
@@ -417,7 +413,7 @@ export async function GET(request: Request) {
     full_name: meta.full_name,
   }));
 
-  return jsonUtf8({
+  return jsonNoStore({
     ok: true,
     adminEmail: admin.email,
     stripeDashboardBaseUrl,

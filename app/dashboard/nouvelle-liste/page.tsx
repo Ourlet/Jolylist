@@ -257,9 +257,28 @@ export default function NouvelleListePage() {
         )
         : [];
 
+      const requestHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (isSupabaseConfigured()) {
+        try {
+          const supabase = getSupabaseClient();
+          if (supabase) {
+            const {
+              data: { session },
+            } = await supabase.auth.getSession();
+            if (session?.access_token) {
+              requestHeaders.Authorization = `Bearer ${session.access_token}`;
+            }
+          }
+        } catch {
+          // Mode visiteur anonyme par défaut
+        }
+      }
+
       const res = await fetch("/api/mock-n8n", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders,
         body: JSON.stringify({
           ...profile,
           excludeTitles,

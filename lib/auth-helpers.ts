@@ -33,13 +33,21 @@ export function sanitizeNextPath(
   const candidate = raw?.trim() ?? "";
   if (
     !candidate ||
+    /[\u0000-\u001F\u007F\\]/.test(candidate) ||
     !candidate.startsWith("/") ||
     candidate.startsWith("//") ||
-    candidate.startsWith("/\\") ||
     candidate.startsWith("/api/") ||
     candidate === "/login" ||
     candidate.startsWith("/login?")
   ) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(candidate, "https://jolylist.invalid");
+    if (parsed.origin !== "https://jolylist.invalid") {
+      return fallback;
+    }
+  } catch {
     return fallback;
   }
   return candidate;

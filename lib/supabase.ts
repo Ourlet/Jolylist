@@ -505,15 +505,8 @@ export async function updateParentEmail(
   }
 
   const trimmed = newEmail.trim();
-  const { data, error } = await client.auth.updateUser({ email: trimmed });
+  const { error } = await client.auth.updateUser({ email: trimmed });
   if (error) return { ok: false, error: error.message };
-
-  if (data.user) {
-    await client
-      .from("profiles")
-      .update({ email: trimmed, updated_at: new Date().toISOString() })
-      .eq("id", data.user.id);
-  }
 
   return { ok: true, requiresConfirmation: true };
 }

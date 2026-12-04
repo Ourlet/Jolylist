@@ -15,6 +15,7 @@ export const maxDuration = 30;
 
 const RSVP_POST_LIMIT = 20;
 const RSVP_WINDOW_MS = 5 * 60_000;
+const MAX_RSVPS_PER_LIST = 250;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 interface CreateRsvpBody {
@@ -147,6 +148,21 @@ export async function POST(request: Request) {
       );
     }
 
+    const { count: existingRsvpCount } = await supabaseAdmin
+      .from("event_rsvps")
+      .select("id", { count: "exact", head: true })
+      .eq("list_id", listRow.id);
+
+    if ((existingRsvpCount ?? 0) >= MAX_RSVPS_PER_LIST) {
+      return jsonUtf8(
+        {
+          ok: false,
+          error: "Le nombre maximal de réponses pour cette fête a été atteint.",
+        },
+        429
+      );
+    }
+
     const { data: inserted, error: insertErr } = await supabaseAdmin
       .from("event_rsvps")
       .insert({
@@ -165,7 +181,7 @@ export async function POST(request: Request) {
       return jsonUtf8(
         {
           ok: false,
-          error: insertErr?.message || "Impossible d'enregistrer ta réponse pour le moment.",
+          error: "Impossible d'enregistrer ta réponse pour le moment.",
         },
         500
       );

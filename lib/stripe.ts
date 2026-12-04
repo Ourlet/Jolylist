@@ -64,8 +64,19 @@ export function resolvePublicOrigin(request: Request): string {
         return url.origin;
       }
     } catch {
-      // Fallback sur l'origine de la requête entrante
+      // Fallback sur l'environnement Vercel / requête entrante
     }
   }
+
+  const vercelHost =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim();
+  if (vercelHost) {
+    const cleanHost = vercelHost.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+    if (cleanHost) {
+      return `https://${cleanHost}`;
+    }
+  }
+
   return new URL(request.url).origin;
 }

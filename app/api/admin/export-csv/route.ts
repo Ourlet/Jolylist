@@ -1,5 +1,5 @@
 import { requireAdminFromRequest } from "@/lib/admin-auth";
-import { jsonUtf8 } from "@/lib/utils";
+import { jsonNoStore } from "@/lib/utils";
 
 function sanitizeCsvCell(value: unknown): string {
   if (value == null) return "";
@@ -37,7 +37,7 @@ function toFrenchCsv(
 export async function GET(request: Request) {
   const admin = await requireAdminFromRequest(request);
   if (!admin.ok) {
-    return jsonUtf8(
+    return jsonNoStore(
       { ok: false, error: admin.error, ...(admin.code ? { code: admin.code } : {}) },
       admin.status
     );
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
     }
 
     if (error) {
-      return jsonUtf8({ ok: false, error: error.message }, 500);
+      return jsonNoStore({ ok: false, error: "Erreur lors de l'export." }, 500);
     }
 
     const headers = [
@@ -112,7 +112,7 @@ export async function GET(request: Request) {
       .limit(5000);
 
     if (error) {
-      return jsonUtf8({ ok: false, error: error.message }, 500);
+      return jsonNoStore({ ok: false, error: "Erreur lors de l'export." }, 500);
     }
 
     const headers = [
@@ -147,7 +147,7 @@ export async function GET(request: Request) {
     .limit(5000);
 
   if (error) {
-    return jsonUtf8({ ok: false, error: error.message }, 500);
+    return jsonNoStore({ ok: false, error: "Erreur lors de l'export." }, 500);
   }
 
   const headers = [

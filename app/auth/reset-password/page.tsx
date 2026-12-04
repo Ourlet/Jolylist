@@ -41,10 +41,20 @@ export default function ResetPasswordPage() {
       setStatus("invalid");
     };
 
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(
+      window.location.hash.replace(/^#/, "")
+    );
+    const hasRecoverySignal =
+      searchParams.get("type") === "recovery" ||
+      hashParams.get("type") === "recovery" ||
+      Boolean(searchParams.get("code")?.trim());
+
     const { data: sub } = client.auth.onAuthStateChange((event, session) => {
       if (
-        (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") &&
-        session
+        session &&
+        (event === "PASSWORD_RECOVERY" ||
+          (event === "SIGNED_IN" && hasRecoverySignal))
       ) {
         markReady();
       }
@@ -72,20 +82,24 @@ export default function ResetPasswordPage() {
         }
       }
 
-      const { data } = await client!.auth.getSession();
-      if (data.session) {
-        markReady();
-        return;
+      if (hasRecoverySignal) {
+        const { data } = await client!.auth.getUser();
+        if (data.user) {
+          markReady();
+          return;
+        }
       }
 
       window.setTimeout(async () => {
         if (!active || settled) return;
-        const retry = await client!.auth.getSession();
-        if (retry.data.session) {
-          markReady();
-        } else {
-          markInvalid();
+        if (hasRecoverySignal) {
+          const retry = await client!.auth.getUser();
+          if (retry.data.user) {
+            markReady();
+            return;
+          }
         }
+        markInvalid();
       }, 1200);
     }
 

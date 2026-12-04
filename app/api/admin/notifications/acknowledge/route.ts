@@ -1,6 +1,6 @@
 import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { isUuid } from "@/lib/security";
-import { jsonUtf8, readJsonUtf8 } from "@/lib/utils";
+import { jsonNoStore, readJsonUtf8 } from "@/lib/utils";
 
 interface AcknowledgeBody {
   notificationId?: string;
@@ -13,7 +13,7 @@ interface AcknowledgeBody {
 export async function POST(request: Request) {
   const admin = await requireAdminFromRequest(request);
   if (!admin.ok) {
-    return jsonUtf8(
+    return jsonNoStore(
       { ok: false, error: admin.error, ...(admin.code ? { code: admin.code } : {}) },
       admin.status
     );
@@ -30,18 +30,18 @@ export async function POST(request: Request) {
         .is("acknowledged_at", null);
 
       if (error) {
-        return jsonUtf8(
-          { ok: false, error: error.message || "Impossible d'acquitter les notifications." },
+        return jsonNoStore(
+          { ok: false, error: "Impossible d'acquitter les notifications." },
           500
         );
       }
 
-      return jsonUtf8({ ok: true, acknowledgedAll: true });
+      return jsonNoStore({ ok: true, acknowledgedAll: true });
     }
 
     const notificationId = body.notificationId?.trim() ?? "";
     if (!isUuid(notificationId)) {
-      return jsonUtf8(
+      return jsonNoStore(
         { ok: false, error: "Identifiant de notification invalide." },
         400
       );
@@ -53,15 +53,15 @@ export async function POST(request: Request) {
       .eq("id", notificationId);
 
     if (error) {
-      return jsonUtf8(
-        { ok: false, error: error.message || "Impossible d'acquitter cette notification." },
+      return jsonNoStore(
+        { ok: false, error: "Impossible d'acquitter cette notification." },
         500
       );
     }
 
-    return jsonUtf8({ ok: true, notificationId });
+    return jsonNoStore({ ok: true, notificationId });
   } catch {
-    return jsonUtf8(
+    return jsonNoStore(
       { ok: false, error: "Requête d'acquittement invalide." },
       400
     );

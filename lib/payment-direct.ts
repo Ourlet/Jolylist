@@ -375,7 +375,7 @@ export function buildSepaEpcQrPayload(input: SepaEpcQrInput): string | null {
   if (!isValidIban(input.iban)) return null;
 
   const beneficiary = input.beneficiary
-    .replace(/[\r\n]+/g, " ")
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 70);
@@ -394,7 +394,7 @@ export function buildSepaEpcQrPayload(input: SepaEpcQrInput): string | null {
       : "";
 
   const reference = (input.reference ?? "")
-    .replace(/[\r\n]+/g, " ")
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 140);

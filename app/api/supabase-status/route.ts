@@ -1,50 +1,39 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireAdminFromRequest } from "@/lib/admin-auth";
+import { jsonNoStore } from "@/lib/utils";
 
-export async function GET() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (
-    !supabaseUrl ||
-    !supabaseKey ||
-    supabaseUrl.includes("votre-projet") ||
-    supabaseKey.includes("votre-cle")
-  ) {
-    return NextResponse.json(
+export async function GET(request: Request) {
+  const admin = await requireAdminFromRequest(request);
+  if (!admin.ok) {
+    return jsonNoStore(
       {
         ok: false,
         connected: false,
-        error: "Variables Supabase absentes dans .env.local",
+        error: admin.error,
+        ...(admin.code ? { code: admin.code } : {}),
       },
-      { status: 503 }
+      admin.status
     );
   }
 
-  const supabase = createClient(supabaseUrl, supabaseKey);
-  const { data, count, error } = await supabase
+  const { count, error } = await admin.supabaseAdmin
     .from("curated_catalog")
-    .select("slug, title, merchant, price_cents", { count: "exact" })
-    .eq("is_active", true)
-    .limit(5);
+    .select("slug", { count: "exact", head: true })
+    .eq("is_active", true);
 
   if (error) {
-    return NextResponse.json(
+    return jsonNoStore(
       {
         ok: false,
         connected: false,
-        projectUrl: supabaseUrl,
-        error: error.message,
+        error: "Erreur de connexion à la base de données.",
       },
-      { status: 500 }
+      500
     );
   }
 
-  return NextResponse.json({
+  return jsonNoStore({
     ok: true,
     connected: true,
-    projectUrl: supabaseUrl,
-    curatedCatalogCount: count ?? data?.length ?? 0,
-    sample: data ?? [],
+    curatedCatalogCount: count ?? 0,
   });
 }

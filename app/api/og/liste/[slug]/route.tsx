@@ -1,7 +1,10 @@
 import { ImageResponse } from "next/og";
 import { DEMO_LIST_SLUGS } from "@/lib/auth-helpers";
 import { getDemoListById, type GiftList } from "@/lib/mock-data";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { fetchPublicGiftListBySlug } from "@/lib/supabase";
+
+const SAFE_SLUG_RE = /^[a-z0-9-]{2,120}$/i;
 
 const IMAGE_WIDTH = 1200;
 const IMAGE_HEIGHT = 630;
@@ -13,10 +16,25 @@ function truncateLabel(value: string, maxLen: number): string {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  const rate = checkRateLimit(
+    `og-liste:${getClientIp(request)}`,
+    60,
+    5 * 60_000
+  );
+  if (!rate.allowed) {
+    return new Response("Too many requests", {
+      status: 429,
+      headers: { "Retry-After": String(rate.retryAfterSeconds) },
+    });
+  }
+
   const { slug } = await context.params;
+  if (!SAFE_SLUG_RE.test(slug)) {
+    return new Response("Not found", { status: 404 });
+  }
   let list: GiftList | null = null;
 
   if (DEMO_LIST_SLUGS.has(slug.toLowerCase())) {

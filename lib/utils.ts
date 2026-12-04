@@ -144,3 +144,16 @@ export function jsonUtf8(data: unknown, status = 200): Response {
     },
   });
 }
+
+/**
+ * Retourne une réponse JSON UTF-8 non cachée (`Cache-Control: no-store`).
+ */
+export function jsonNoStore(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}

@@ -1,3 +1,9 @@
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   extractProductImageFromUrl,
@@ -13,6 +19,7 @@ import {
 } from "@/lib/mock-data";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import { hasRadarAccess } from "@/lib/payment-direct";
+import { getSupabaseAdminClient } from "@/lib/stripe";
 import {
   checkRateLimit,
   getClientIp,
@@ -658,7 +665,8 @@ function finalizeSuggestions(
 async function callDirectGeminiApi(
   profile: ChildProfile,
   catalogRows: CuratedCatalogRow[],
-  excludeTitles: string[]
+  excludeTitles: string[],
+  options?: { skipImageEnrichment?: boolean; maxOutputTokens?: number }
 ): Promise<{
   suggestions: GiftSuggestion[];
   reasoningSummary: string;
@@ -702,15 +710,21 @@ async function callDirectGeminiApi(
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.65,
+            ...(options?.maxOutputTokens
+              ? { maxOutputTokens: options.maxOutputTokens }
+              : {}),
             responseMimeType: "application/json",
             responseSchema: {
               type: "OBJECT",
@@ -771,7 +785,9 @@ async function callDirectGeminiApi(
 
     const rawNormalized = normalizeSuggestions(parsed.suggestions, profile);
     if (rawNormalized.length === 0) return null;
-    const suggestions = await enrichSuggestionImages(rawNormalized);
+    const suggestions = options?.skipImageEnrichment
+      ? rawNormalized
+      : await enrichSuggestionImages(rawNormalized);
 
     return {
       suggestions,
@@ -790,6 +806,10 @@ const CURATION_WINDOW_MS = 5 * 60_000;
 const FREE_AI_GENERATIONS_LIMIT = 1;
 const PREMIUM_DAILY_AI_LIMIT = 20;
 const PREMIUM_DAILY_WINDOW_MS = 24 * 60 * 60_000;
+const WIZARD_COOKIE_NAME = "jl_wiz_id";
+const WIZARD_PER_ACTOR_DAILY_LIMIT = 2;
+const WIZARD_GLOBAL_DAILY_LIMIT = 150;
+const WIZARD_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const ALLOWED_GENDERS = new Set<ChildGender>(["Fille", "Garçon", "Neutre"]);
 const ALLOWED_OCCASIONS = new Set<ListOccasion>([
   "Anniversaire",
@@ -799,6 +819,129 @@ const ALLOWED_OCCASIONS = new Set<ListOccasion>([
   "Autre",
 ]);
 
+function getWizardQuotaSecret(): string | null {
+  const secret = (
+    process.env.WIZARD_QUOTA_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.N8N_WEBHOOK_SECRET ||
+    ""
+  ).trim();
+  if (!secret || secret.includes("votre-cle")) {
+    return null;
+  }
+  return secret;
+}
+
+function signWizardToken(tokenId: string, secret: string): string {
+  return createHmac("sha256", secret).update(tokenId).digest("base64url");
+}
+
+function parseCookieValue(
+  cookieHeader: string | null,
+  name: string
+): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(";");
+  for (const part of parts) {
+    const eqIndex = part.indexOf("=");
+    if (eqIndex <= 0) continue;
+    const key = part.slice(0, eqIndex).trim();
+    if (key === name) {
+      return part.slice(eqIndex + 1).trim();
+    }
+  }
+  return null;
+}
+
+function extractOrMintWizardCookie(
+  request: Request,
+  secret: string
+): { tokenId: string; setCookieHeader: string | null } {
+  const rawCookie = parseCookieValue(
+    request.headers.get("cookie"),
+    WIZARD_COOKIE_NAME
+  );
+  if (rawCookie) {
+    const match = /^([a-f0-9]{32})\.([A-Za-z0-9_-]{20,128})$/.exec(rawCookie);
+    if (match) {
+      const [, tokenId, sig] = match;
+      const expectedSig = signWizardToken(tokenId, secret);
+      const sigBuf = Buffer.from(sig);
+      const expectedBuf = Buffer.from(expectedSig);
+      if (
+        sigBuf.length === expectedBuf.length &&
+        timingSafeEqual(sigBuf, expectedBuf)
+      ) {
+        return { tokenId, setCookieHeader: null };
+      }
+    }
+  }
+
+  const tokenId = randomBytes(16).toString("hex");
+  const sig = signWizardToken(tokenId, secret);
+  const secureAttr = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return {
+    tokenId,
+    setCookieHeader: `${WIZARD_COOKIE_NAME}=${tokenId}.${sig}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${WIZARD_COOKIE_MAX_AGE_SECONDS}${secureAttr}`,
+  };
+}
+
+function hashWizardScope(
+  scope: "ip" | "cookie",
+  rawValue: string,
+  secret: string
+): string {
+  const digest = createHash("sha256")
+    .update(`${secret}:${scope}:${rawValue}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `${scope}:${digest}`;
+}
+
+async function resolveOptionalParentUserId(
+  request: Request
+): Promise<string | null> {
+  const authHeader = request.headers.get("authorization") ?? "";
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+  if (!token) return null;
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (
+    !supabaseUrl ||
+    !supabaseAnonKey ||
+    supabaseUrl.includes("votre-projet") ||
+    supabaseAnonKey.includes("votre-cle")
+  ) {
+    return null;
+  }
+
+  try {
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await userClient.auth.getUser();
+    if (error || !data.user?.id) return null;
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
+
+function withWizardResponseHeaders(
+  response: Response,
+  setCookieHeader: string | null
+): Response {
+  response.headers.set("Cache-Control", "no-store");
+  if (setCookieHeader) {
+    response.headers.append("Set-Cookie", setCookieHeader);
+  }
+  return response;
+}
+
 /**
  * Route API interne Next.js pour la curation IA hybride V2 :
  * - Priorise `curated_catalog` (coût 0 €) en mode gratuit ou "Try-before-signup"
@@ -807,8 +950,9 @@ const ALLOWED_OCCASIONS = new Set<ListOccasion>([
  */
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
     const rate = checkRateLimit(
-      `curation:${getClientIp(request)}`,
+      `curation:${clientIp}`,
       CURATION_RATE_LIMIT,
       CURATION_WINDOW_MS
     );
@@ -1035,31 +1179,121 @@ export async function POST(request: Request) {
 
     const canInvokePaidAi = Boolean(trackedListId);
 
-    // Visiteur non rattaché à une liste authentifiée ("Try-before-signup") :
-    // strictement cantonné au catalogue curaté + idées locales (0 € d'API externe).
+    // Visiteur pré-inscription (/dashboard/nouvelle-liste, sans listId) :
+    // 1) Fast-path catalogue 0 € si >= 3 résultats sans précision libre ni régénération
+    // 2) Sinon Gemini Flash léger (0 € d'API annexes) sous quota persistant (2/jour/visiteur, 150/jour global)
+    // 3) Repli silencieux sur curated_catalog / suggestions locales en cas de quota atteint ou indisponibilité.
     if (!canInvokePaidAi) {
-      if (catalogRows.length > 0) {
-        const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
+      const secret = getWizardQuotaSecret();
+      const wizardCookie = secret
+        ? extractOrMintWizardCookie(request, secret)
+        : null;
+      const ranked =
+        catalogRows.length > 0
+          ? rankSupabaseCatalog(catalogRows, profile, excludeSet)
+          : null;
+
+      const hasCustomDescription = profile.description.trim().length >= 3;
+      const shouldTryWizardAi =
+        hasCustomDescription ||
+        excludeTitles.length > 0 ||
+        !ranked ||
+        ranked.qualifiedCount < 3;
+
+      const geminiKey = process.env.GEMINI_API_KEY?.trim();
+      const hasGeminiKey = Boolean(geminiKey && !geminiKey.includes("votre-cle"));
+
+      if (shouldTryWizardAi && secret && wizardCookie && hasGeminiKey) {
+        const supabaseAdmin = getSupabaseAdminClient();
+        if (supabaseAdmin) {
+          const actorKeys: string[] = [
+            hashWizardScope("cookie", wizardCookie.tokenId, secret),
+          ];
+          if (clientIp && clientIp !== "unknown") {
+            actorKeys.push(hashWizardScope("ip", clientIp, secret));
+          }
+          const optionalUserId = await resolveOptionalParentUserId(request);
+          if (optionalUserId) {
+            actorKeys.push(`user:${optionalUserId}`);
+          }
+
+          const todayUtc = new Date().toISOString().slice(0, 10);
+          const { data: quotaData, error: quotaErr } = await supabaseAdmin.rpc(
+            "consume_wizard_ai_quota",
+            {
+              p_day: todayUtc,
+              p_actor_keys: actorKeys,
+              p_per_actor_limit: WIZARD_PER_ACTOR_DAILY_LIMIT,
+              p_global_limit: WIZARD_GLOBAL_DAILY_LIMIT,
+            }
+          );
+
+          const quotaAllowed =
+            !quotaErr &&
+            typeof quotaData === "object" &&
+            quotaData !== null &&
+            (quotaData as { allowed?: unknown }).allowed === true;
+
+          if (quotaAllowed) {
+            const geminiResult = await callDirectGeminiApi(
+              profile,
+              catalogRows,
+              excludeTitles,
+              {
+                skipImageEnrichment: true,
+                maxOutputTokens: 1600,
+              }
+            );
+            if (geminiResult) {
+              const suggestions = finalizeSuggestions(
+                geminiResult.suggestions,
+                profile,
+                catalogRows,
+                excludeSet
+              );
+              return withWizardResponseHeaders(
+                jsonUtf8({
+                  ok: true,
+                  source: "gemini-wizard-lite",
+                  engineLabel: "Idées sur mesure",
+                  reasoningSummary: geminiResult.reasoningSummary,
+                  model: geminiResult.model,
+                  webhookId: `wh_wiz_${Math.random().toString(36).slice(2, 10)}`,
+                  latencyMs: Date.now() - startedAt,
+                  profile,
+                  suggestions,
+                }),
+                wizardCookie.setCookieHeader
+              );
+            }
+          }
+        }
+      }
+
+      if (ranked && catalogRows.length > 0) {
         const suggestions = finalizeSuggestions(
           ranked.suggestions,
           profile,
           catalogRows,
           excludeSet
         );
-        return jsonUtf8({
-          ok: true,
-          source: "supabase-curated-catalog-free",
-          engineLabel: "Idées sur mesure",
-          reasoningSummary: buildReasoningSummary(
+        return withWizardResponseHeaders(
+          jsonUtf8({
+            ok: true,
+            source: "supabase-curated-catalog-free",
+            engineLabel: "Idées sur mesure",
+            reasoningSummary: buildReasoningSummary(
+              profile,
+              ranked.customInjectedCount,
+              excludeTitles.length
+            ),
+            webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+            latencyMs: Date.now() - startedAt,
             profile,
-            ranked.customInjectedCount,
-            excludeTitles.length
-          ),
-          webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
-          latencyMs: Date.now() - startedAt,
-          profile,
-          suggestions,
-        });
+            suggestions,
+          }),
+          wizardCookie?.setCookieHeader ?? null
+        );
       }
 
       const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
@@ -1069,20 +1303,23 @@ export async function POST(request: Request) {
         catalogRows,
         excludeSet
       );
-      return jsonUtf8({
-        ok: true,
-        source: "local-curated-catalog-free",
-        engineLabel: "Idées sur mesure",
-        reasoningSummary: buildReasoningSummary(
+      return withWizardResponseHeaders(
+        jsonUtf8({
+          ok: true,
+          source: "local-curated-catalog-free",
+          engineLabel: "Idées sur mesure",
+          reasoningSummary: buildReasoningSummary(
+            profile,
+            customIdeas.length,
+            excludeTitles.length
+          ),
+          webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
           profile,
-          customIdeas.length,
-          excludeTitles.length
-        ),
-        webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
-        latencyMs: Date.now() - startedAt,
-        profile,
-        suggestions: localSuggestions,
-      });
+          suggestions: localSuggestions,
+        }),
+        wizardCookie?.setCookieHeader ?? null
+      );
     }
 
     // PROTECTION DE MARGE (Plan Gratuit sur liste créée) :

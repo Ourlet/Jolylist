@@ -76,7 +76,7 @@ export async function POST(request: Request) {
     }
     const tier = rawTier;
 
-    if (body.waivedWithdrawalRight === false) {
+    if (body.waivedWithdrawalRight !== true) {
       return jsonUtf8(
         {
           ok: false,
