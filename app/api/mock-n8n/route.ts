@@ -807,8 +807,8 @@ const FREE_AI_GENERATIONS_LIMIT = 1;
 const PREMIUM_DAILY_AI_LIMIT = 20;
 const PREMIUM_DAILY_WINDOW_MS = 24 * 60 * 60_000;
 const WIZARD_COOKIE_NAME = "jl_wiz_id";
-const WIZARD_PER_ACTOR_DAILY_LIMIT = 2;
-const WIZARD_GLOBAL_DAILY_LIMIT = 150;
+const WIZARD_PER_ACTOR_DAILY_LIMIT = 3;
+const WIZARD_GLOBAL_DAILY_LIMIT = 300;
 const WIZARD_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const ALLOWED_GENDERS = new Set<ChildGender>(["Fille", "Garçon", "Neutre"]);
 const ALLOWED_OCCASIONS = new Set<ListOccasion>([
@@ -1181,7 +1181,7 @@ export async function POST(request: Request) {
 
     // Visiteur pré-inscription (/dashboard/nouvelle-liste, sans listId) :
     // 1) Fast-path catalogue 0 € si >= 3 résultats sans précision libre ni régénération
-    // 2) Sinon Gemini Flash léger (0 € d'API annexes) sous quota persistant (2/jour/visiteur, 150/jour global)
+    // 2) Sinon Gemini Flash léger (0 € d'API annexes) sous quota persistant (3/jour/visiteur, 300/jour global)
     // 3) Repli silencieux sur curated_catalog / suggestions locales en cas de quota atteint ou indisponibilité.
     if (!canInvokePaidAi) {
       const secret = getWizardQuotaSecret();

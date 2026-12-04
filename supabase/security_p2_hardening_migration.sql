@@ -144,7 +144,7 @@ begin
 end
 $$;
 
--- 6. [WIZ] Quota IA persistant pour le wizard pré-inscription (max 2/jour/visiteur, 150/jour global)
+-- 6. [WIZ] Quota IA persistant pour le wizard pré-inscription (max 3/jour/visiteur, 300/jour global)
 create table if not exists public.ai_wizard_quotas (
   day_utc date not null,
   scope_key text not null,
@@ -161,8 +161,8 @@ grant select, insert, update, delete on table public.ai_wizard_quotas to service
 create or replace function public.consume_wizard_ai_quota(
   p_day date,
   p_actor_keys text[],
-  p_per_actor_limit integer default 2,
-  p_global_limit integer default 150
+  p_per_actor_limit integer default 3,
+  p_global_limit integer default 300
 )
 returns jsonb
 language plpgsql
@@ -200,7 +200,7 @@ begin
     and scope_key = 'global'
   for update;
 
-  if v_global_used >= greatest(coalesce(p_global_limit, 150), 0) then
+  if v_global_used >= greatest(coalesce(p_global_limit, 300), 0) then
     return jsonb_build_object(
       'allowed', false,
       'reason', 'global_limit',
@@ -224,7 +224,7 @@ begin
       v_actor_max := v_current;
     end if;
 
-    if v_current >= greatest(coalesce(p_per_actor_limit, 2), 0) then
+    if v_current >= greatest(coalesce(p_per_actor_limit, 3), 0) then
       return jsonb_build_object(
         'allowed', false,
         'reason', 'actor_limit',
