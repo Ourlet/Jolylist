@@ -18,6 +18,12 @@ alter table public.lists
   add column if not exists ai_description text
     check (ai_description is null or char_length(ai_description) <= 400);
 
+alter table public.lists
+  drop constraint if exists lists_child_passions_max_len_check;
+alter table public.lists
+  add constraint lists_child_passions_max_len_check
+  check (coalesce(array_length(child_passions, 1), 0) <= 8) not valid;
+
 grant update (
   child_name,
   child_age,

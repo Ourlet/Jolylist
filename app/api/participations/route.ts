@@ -331,12 +331,8 @@ export async function GET(request: Request) {
       url.searchParams.get("participation") ??
       ""
     ).trim();
-    const cancelToken = (
-      request.headers.get("x-cancel-token") ??
-      url.searchParams.get("cancelToken") ??
-      url.searchParams.get("token") ??
-      ""
-    ).trim();
+    const requestedListSlug = (url.searchParams.get("listSlug") ?? "").trim();
+    const cancelToken = (request.headers.get("x-cancel-token") ?? "").trim();
 
     if (!isUuid(participationId) || cancelToken.length < 16) {
       return jsonNoStore(
@@ -368,6 +364,21 @@ export async function GET(request: Request) {
         { ok: false, error: "Participation introuvable." },
         404
       );
+    }
+
+    const { data: listRow, error: listErr } = await supabaseAdmin
+      .from("lists")
+      .select(LIST_PAYMENT_SELECT)
+      .eq("id", partRow.list_id)
+      .maybeSingle();
+
+    if (
+      listErr ||
+      !listRow ||
+      listRow.status !== "active" ||
+      (requestedListSlug && String(listRow.slug ?? "").trim() !== requestedListSlug)
+    ) {
+      return jsonNoStore({ ok: false, error: "Liste introuvable." }, 404);
     }
 
     if (partRow.status === "cancelled") {
@@ -428,16 +439,6 @@ export async function GET(request: Request) {
     const totalAllocatedCents =
       summedCents > 0 ? summedCents : Number(partRow.amount_cents ?? 0);
     const totalAmountEuros = Math.round(totalAllocatedCents) / 100;
-
-    const { data: listRow, error: listErr } = await supabaseAdmin
-      .from("lists")
-      .select(LIST_PAYMENT_SELECT)
-      .eq("id", partRow.list_id)
-      .maybeSingle();
-
-    if (listErr || !listRow || listRow.status !== "active") {
-      return jsonNoStore({ ok: false, error: "Liste introuvable." }, 404);
-    }
 
     const participationType: ParticipationType =
       partRow.participation_type === "partial_pledge"

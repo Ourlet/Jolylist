@@ -631,7 +631,7 @@ export async function notifyGuestParticipationRecap(params: {
   const baseUrl = getAppBaseUrl();
   const manageUrl = `${baseUrl}/liste/${encodeURIComponent(
     params.listSlug
-  )}?participation=${encodeURIComponent(
+  )}#participation=${encodeURIComponent(
     params.participationId
   )}&cancelToken=${encodeURIComponent(params.cancelToken)}`;
 

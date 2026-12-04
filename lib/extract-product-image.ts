@@ -95,12 +95,14 @@ export async function extractProductImageFromUrl(
   rawUrl: string
 ): Promise<string | null> {
   const parsed = parseSafePublicUrl(rawUrl);
-  if (!parsed || isBareHomepageUrl(parsed)) {
+  if (!parsed || parsed.protocol !== "https:" || isBareHomepageUrl(parsed)) {
     return null;
   }
 
   try {
-    const fetched = await safeFetchPublicHtml(parsed.toString(), 2500, 180_000);
+    const fetched = await safeFetchPublicHtml(parsed.toString(), 2500, 180_000, 3, {
+      requireHttpsOnly: true,
+    });
     if (fetched.ok && fetched.html) {
       const origin = fetched.finalUrl
         ? new URL(fetched.finalUrl).origin

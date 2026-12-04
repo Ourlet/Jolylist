@@ -180,10 +180,18 @@ function extractOfferPriceFromNode(offerNode: unknown): number | undefined {
   const direct = parsePriceNumber(obj.price ?? obj.lowPrice);
   if (direct !== undefined) return direct;
 
-  if (obj.priceSpecification && typeof obj.priceSpecification === "object") {
-    const spec = obj.priceSpecification as Record<string, unknown>;
-    if (!isAcceptableCurrency(spec.priceCurrency)) return undefined;
-    return parsePriceNumber(spec.price ?? spec.minPrice);
+  const specs = Array.isArray(obj.priceSpecification)
+    ? obj.priceSpecification
+    : obj.priceSpecification && typeof obj.priceSpecification === "object"
+      ? [obj.priceSpecification]
+      : [];
+
+  for (const rawSpec of specs) {
+    if (!rawSpec || typeof rawSpec !== "object") continue;
+    const spec = rawSpec as Record<string, unknown>;
+    if (!isAcceptableCurrency(spec.priceCurrency)) continue;
+    const specPrice = parsePriceNumber(spec.price ?? spec.minPrice);
+    if (specPrice !== undefined) return specPrice;
   }
   return undefined;
 }
@@ -192,20 +200,38 @@ function extractProductFromJsonLd(html: string): {
   title?: string;
   price?: number;
 } {
-  const matches = html.matchAll(
-    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
-  );
+  const lowerHtml = html.toLowerCase();
+  let searchPos = 0;
 
-  for (const m of matches) {
+  while (searchPos < lowerHtml.length) {
+    const startIdx = lowerHtml.indexOf("<script", searchPos);
+    if (startIdx < 0) break;
+    const openEnd = lowerHtml.indexOf(">", startIdx);
+    if (openEnd < 0) break;
+    const closeIdx = lowerHtml.indexOf("</script>", openEnd + 1);
+    if (closeIdx < 0) break;
+
+    searchPos = closeIdx + 9;
+    const openTag = lowerHtml.slice(startIdx, openEnd + 1);
+    if (!openTag.includes("application/ld+json")) continue;
+
+    const jsonText = html.slice(openEnd + 1, closeIdx);
+    if (jsonText.length > 200_000) continue;
+
     try {
-      const raw = JSON.parse(m[1]) as unknown;
-      const queue: unknown[] = Array.isArray(raw) ? [...raw] : [raw];
-      while (queue.length > 0) {
-        const node = queue.shift();
+      const raw = JSON.parse(jsonText) as unknown;
+      const queue: unknown[] = Array.isArray(raw) ? raw.slice(0, 500) : [raw];
+      let head = 0;
+      while (head < queue.length && head < 500) {
+        const node = queue[head];
+        head += 1;
         if (!node || typeof node !== "object") continue;
         const obj = node as Record<string, unknown>;
-        if (Array.isArray(obj["@graph"])) {
-          queue.push(...(obj["@graph"] as unknown[]));
+        if (Array.isArray(obj["@graph"]) && queue.length < 500) {
+          const remaining = 500 - queue.length;
+          for (const g of (obj["@graph"] as unknown[]).slice(0, remaining)) {
+            queue.push(g);
+          }
         }
         const typeVal = obj["@type"];
         const isProduct =
@@ -226,7 +252,7 @@ function extractProductFromJsonLd(html: string): {
 
         const inStockPrices: number[] = [];
         const allPrices: number[] = [];
-        for (const o of rawOffers) {
+        for (const o of rawOffers.slice(0, 50)) {
           const p = extractOfferPriceFromNode(o);
           if (p === undefined) continue;
           allPrices.push(p);
@@ -255,43 +281,72 @@ function extractProductFromJsonLd(html: string): {
   return {};
 }
 
-function extractMetaTagPrice(html: string): number | undefined {
-  const currencyMatch = html.match(
-    /<meta[^>]+(?:property|name)=["'](?:product:price:currency|og:price:currency)["'][^>]+content=["']([^"']+)["']/i
+function readMetaAttribute(tag: string, attrName: string): string | null {
+  const re = new RegExp(
+    `(?:^|\\s)${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,
+    "i"
   );
-  if (currencyMatch && !isAcceptableCurrency(currencyMatch[1])) {
-    return undefined;
-  }
+  const m = tag.match(re);
+  return (m?.[1] ?? m?.[2] ?? "").trim() || null;
+}
 
-  const patterns = [
-    /<meta[^>]+(?:property|name)=["']product:price:amount["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']product:price:amount["']/i,
-    /<meta[^>]+(?:property|name)=["']og:price:amount["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:price:amount["']/i,
-    /<meta[^>]+itemprop=["']price["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']price["']/i,
-  ];
-  for (const pat of patterns) {
-    const match = html.match(pat);
-    if (match?.[1]) {
-      const parsed = parsePriceNumber(match[1]);
-      if (parsed !== undefined) return parsed;
+function extractMetaTagPrice(html: string): number | undefined {
+  const metaMatches = html.matchAll(/<meta\b[^>]{1,600}>/gi);
+  let priceAmount: number | undefined;
+  let itempropPrice: number | undefined;
+
+  for (const m of metaMatches) {
+    const tag = m[0];
+    const key = (
+      readMetaAttribute(tag, "property") ??
+      readMetaAttribute(tag, "name") ??
+      ""
+    ).toLowerCase();
+    const itemprop = (readMetaAttribute(tag, "itemprop") ?? "").toLowerCase();
+    const content = readMetaAttribute(tag, "content");
+    if (!content) continue;
+
+    if (
+      key === "product:price:currency" ||
+      key === "og:price:currency" ||
+      itemprop === "pricecurrency"
+    ) {
+      if (!isAcceptableCurrency(content)) {
+        return undefined;
+      }
+      continue;
+    }
+
+    if (
+      priceAmount === undefined &&
+      (key === "product:price:amount" || key === "og:price:amount")
+    ) {
+      const parsed = parsePriceNumber(content);
+      if (parsed !== undefined) priceAmount = parsed;
+      continue;
+    }
+
+    if (itempropPrice === undefined && itemprop === "price") {
+      const parsed = parsePriceNumber(content);
+      if (parsed !== undefined) itempropPrice = parsed;
     }
   }
-  return undefined;
+
+  return priceAmount ?? itempropPrice;
 }
 
 function extractHtmlTitle(html: string): string | null {
-  const ogMatch =
-    html.match(
-      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
-    ) ??
-    html.match(
-      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i
-    );
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const raw = ogMatch?.[1] ?? titleMatch?.[1] ?? "";
-  const clean = sanitizePromptText(raw.replace(/<[^>]+>/g, " "), 200);
+  let ogTitle = "";
+  for (const m of html.matchAll(/<meta\b[^>]{1,600}>/gi)) {
+    const prop = (readMetaAttribute(m[0], "property") ?? "").toLowerCase();
+    if (prop === "og:title") {
+      ogTitle = readMetaAttribute(m[0], "content") ?? "";
+      if (ogTitle) break;
+    }
+  }
+  const titleMatch = html.match(/<title\b[^>]{0,200}>([\s\S]{0,400}?)<\/title>/i);
+  const raw = ogTitle || titleMatch?.[1] || "";
+  const clean = sanitizePromptText(raw.replace(/<[^>]{0,200}>/g, " "), 200);
   return clean || null;
 }
 
@@ -316,7 +371,7 @@ function isPageCoherentWithGift(
 
   const giftTokens = extractSignificantTokens(giftNorm);
   const pageTokens = extractSignificantTokens(pageNorm);
-  if (giftTokens.length >= 2 && pageTokens.length >= 1) {
+  if (giftTokens.length >= 1 && pageTokens.length >= 1) {
     let shared = 0;
     for (const gt of giftTokens) {
       if (
@@ -360,7 +415,9 @@ async function verifyOfferOnTargetPage(
   }
 
   try {
-    const fetched = await safeFetchPublicHtml(offer.url, 6500, 450_000);
+    const fetched = await safeFetchPublicHtml(offer.url, 4500, 450_000, 3, {
+      requireHttpsOnly: true,
+    });
     if (fetched.ok && fetched.html) {
       const ld = extractProductFromJsonLd(fetched.html);
       const pageTitle = ld.title || extractHtmlTitle(fetched.html);
@@ -387,7 +444,7 @@ async function verifyOfferOnTargetPage(
           structuredPrice > 0 &&
           structuredPrice < 50_000
         ) {
-          if (targetPriceEuros > 5 && structuredPrice < targetPriceEuros * 0.25) {
+          if (targetPriceEuros > 1 && structuredPrice < targetPriceEuros * 0.25) {
             return null;
           }
           const verifiedAt = new Date().toISOString();
@@ -518,9 +575,20 @@ export async function compareGiftPricesWithCache(
       ? cachedRow.compared_offers_json
       : cachedRow?.offers_json;
 
-  const { offers: cachedOffers, hasLegacyUnverifiedSchema } =
+  const { offers: rawNormalizedCached, hasLegacyUnverifiedSchema } =
     normalizeCachedOffers(rawCachedOffers);
-  if (cachedRow && cachedOffers.length > 0 && !hasLegacyUnverifiedSchema) {
+  const cachedOffers = rawNormalizedCached.filter(
+    (o) => priceEuros <= 1 || o.priceEuros >= priceEuros * 0.25
+  );
+  const hasVerifiedCachedOffer = cachedOffers.some(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
+  if (
+    cachedRow &&
+    cachedOffers.length > 0 &&
+    !hasLegacyUnverifiedSchema &&
+    hasVerifiedCachedOffer
+  ) {
     const verifiedInStock = cachedOffers.filter(
       (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
     );
@@ -614,7 +682,7 @@ export async function compareGiftPricesWithCache(
           priceEuros,
           externalUrl: input.externalUrl ?? null,
         }),
-        signal: AbortSignal.timeout(50000),
+        signal: AbortSignal.timeout(25000),
       });
 
       if (upstream.ok) {
@@ -707,13 +775,16 @@ export async function compareGiftPricesWithCache(
 
   const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
 
-  // Ne mettre en cache mutualisé QUE les offres issues de l'agent n8n et vérifiées,
+  // Ne mettre en cache mutualisé QUE les offres issues de l'agent n8n et vérifiées sur page cible,
   // jamais les données fournies par l'appelant (`defaultUrl` / `targetPriceEuros`).
   const cacheableOffers: ComparedOffer[] = (() => {
     if (source !== "n8n-purchase-agent" || !n8nData) return [];
 
     return finalOffers.filter(
-      (o) => Boolean(o.url) && (!safeCallerUrl || o.url !== safeCallerUrl)
+      (o) =>
+        o.priceVerified === true &&
+        Boolean(o.url) &&
+        (!safeCallerUrl || o.url !== safeCallerUrl)
     );
   })();
 
@@ -806,19 +877,22 @@ export async function compareAvailableListGifts(
     .select("id, title, merchant, price_cents, external_url")
     .eq("list_id", listId)
     .in("status", ["available", "funding"])
-    .order("position", { ascending: true });
+    .order("position", { ascending: true })
+    .limit(10);
 
   const rows = gifts ?? [];
   if (rows.length === 0) {
     return { count: 0 };
   }
 
+  const deadline = Date.now() + 40_000;
   const concurrency = Math.min(3, rows.length);
   let cursor = 0;
   let fulfilledCount = 0;
 
   async function worker() {
     while (cursor < rows.length) {
+      if (Date.now() >= deadline) break;
       const row = rows[cursor];
       cursor += 1;
       if (!row) continue;

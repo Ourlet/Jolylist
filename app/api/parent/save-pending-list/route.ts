@@ -14,6 +14,7 @@ import {
   checkRateLimit,
   getClientIp,
   isUuid,
+  normalizeIpForRateLimit,
   sanitizePromptText,
 } from "@/lib/security";
 import { getSupabaseAdminClient } from "@/lib/stripe";
@@ -97,8 +98,9 @@ interface SavePendingListBody {
 export async function POST(request: Request) {
   try {
     const clientIp = getClientIp(request);
+    const rateIp = normalizeIpForRateLimit(clientIp);
     const ipRate = checkRateLimit(
-      `save-pending-list-ip:${clientIp}`,
+      `save-pending-list-ip:${rateIp}`,
       IP_RATE_LIMIT,
       RATE_WINDOW_MS
     );
@@ -289,38 +291,145 @@ export async function POST(request: Request) {
       await supabaseAdmin.auth.admin.getUserById(userId);
     const authUser = userLookup?.user ?? null;
 
-    if (userErr || !authUser) {
-      return jsonNoStore({ ok: false, error: "Compte introuvable." }, 403);
-    }
-
-    const authEmail = (authUser.email ?? "").trim().toLowerCase();
-    if (!authEmail || authEmail !== normalizedEmail) {
-      return jsonNoStore(
-        { ok: false, error: "Adresse e-mail non concordante." },
-        403
-      );
-    }
-
-    if (authUser.email_confirmed_at) {
-      return jsonNoStore(
-        { ok: false, error: "Ce compte est déjà confirmé." },
-        403
-      );
-    }
-
-    const createdAtMs = Date.parse(authUser.created_at ?? "");
+    const authEmail = (authUser?.email ?? "").trim().toLowerCase();
+    const createdAtMs = Date.parse(authUser?.created_at ?? "");
     const ageMs = Date.now() - createdAtMs;
-    if (!Number.isFinite(createdAtMs) || ageMs < -60_000 || ageMs > MAX_ACCOUNT_AGE_MS) {
+
+    if (
+      userErr ||
+      !authUser ||
+      !authEmail ||
+      authEmail !== normalizedEmail ||
+      Boolean(authUser.email_confirmed_at) ||
+      !Number.isFinite(createdAtMs) ||
+      ageMs < -60_000 ||
+      ageMs > MAX_ACCOUNT_AGE_MS
+    ) {
       return jsonNoStore(
-        {
-          ok: false,
-          error: "Délai d'enregistrement initial expiré pour ce compte.",
-        },
+        { ok: false, error: "Enregistrement impossible pour ce compte." },
         403
       );
     }
 
-    // 2. Empêcher les doublons ou créations multiples avant confirmation e-mail
+    let normalizedSlug = (
+      slugifyFrench(typeof rawList.slug === "string" ? rawList.slug : "") ||
+      `${slugifyFrench(childName) || "liste"}-${childAge}ans-${randomBytes(2).toString("hex")}`
+    ).slice(0, 80);
+
+    const rawAddr = rawList.shippingAddress ?? {};
+    const shippingAddress = {
+      fullName:
+        sanitizePromptText(rawAddr.fullName, 120) || `Famille de ${childName}`,
+      street: sanitizePromptText(rawAddr.street, 180),
+      postalCode: sanitizePromptText(rawAddr.postalCode, 20),
+      city: sanitizePromptText(rawAddr.city, 100),
+      country: sanitizePromptText(rawAddr.country, 80) || "France",
+      ...(rawAddr.phone
+        ? { phone: sanitizePromptText(rawAddr.phone, 30) }
+        : {}),
+    };
+
+    const cleanIban =
+      typeof rawList.paymentIban === "string" && isValidIban(rawList.paymentIban)
+        ? normalizeIban(rawList.paymentIban)
+        : null;
+    const cleanBic =
+      typeof rawList.paymentBic === "string" && isValidBic(rawList.paymentBic)
+        ? normalizeBic(rawList.paymentBic)
+        : null;
+    const cleanPotUrl = toSafeHttpsUrl(rawList.externalPotUrl);
+
+    const paymentBeneficiary =
+      sanitizePromptText(rawList.paymentBeneficiary, 120) || null;
+    const paymentTwintPhone =
+      sanitizePromptText(rawList.paymentTwintPhone, 30) || null;
+    const paymentWeroContact =
+      sanitizePromptText(rawList.paymentWeroContact, 120) || null;
+    const externalPotLabel =
+      sanitizePromptText(rawList.externalPotLabel, 80) || null;
+
+    // 2. Enregistrement transactionnel atomique (profil + liste + cadeaux sous verrou)
+    const { data: atomicRes, error: atomicErr } = await supabaseAdmin.rpc(
+      "save_pending_list_atomic",
+      {
+        p_user_id: userId,
+        p_email: normalizedEmail,
+        p_profile: {
+          full_name: shippingAddress.fullName,
+          shipping_street: shippingAddress.street || null,
+          shipping_postal_code: shippingAddress.postalCode || null,
+          shipping_city: shippingAddress.city || null,
+          shipping_country: shippingAddress.country,
+        },
+        p_list: {
+          slug: normalizedSlug,
+          title,
+          occasion,
+          event_date: eventDate,
+          shipping_address_json: shippingAddress,
+          partial_funding_enabled: Boolean(rawList.partialFundingEnabled),
+          payment_beneficiary: paymentBeneficiary,
+          payment_iban: cleanIban,
+          payment_bic: cleanBic,
+          payment_twint_phone: paymentTwintPhone,
+          payment_wero_contact: paymentWeroContact,
+          external_pot_url: cleanPotUrl,
+          external_pot_label: externalPotLabel,
+          share_shipping_on_reserve: Boolean(rawList.shareShippingOnReserve),
+          child_name: childName,
+          child_age: childAge,
+          child_gender: childGender,
+          child_passions: childPassions,
+          ai_description: aiDescription,
+        },
+        p_gifts: sanitizedGifts,
+      }
+    );
+
+    const isMissingAtomicRpc =
+      Boolean(atomicErr) &&
+      (atomicErr!.code === "42883" ||
+        /could not find|does not exist/i.test(atomicErr!.message));
+
+    if (!atomicErr && atomicRes && typeof atomicRes === "object") {
+      const resObj = atomicRes as {
+        ok?: unknown;
+        already_exists?: unknown;
+        reason?: unknown;
+        slug?: unknown;
+        list_id?: unknown;
+      };
+      if (resObj.ok === true) {
+        return jsonNoStore(
+          {
+            ok: true,
+            ...(resObj.already_exists ? { alreadyExists: true } : {}),
+            slug: String(resObj.slug),
+            listId: String(resObj.list_id),
+          },
+          200
+        );
+      }
+      if (resObj.reason === "conflict") {
+        return jsonNoStore(
+          { ok: false, error: "Une liste existe déjà pour ce compte." },
+          409
+        );
+      }
+      return jsonNoStore(
+        { ok: false, error: "Impossible d'enregistrer la liste pour le moment." },
+        500
+      );
+    }
+
+    if (!isMissingAtomicRpc) {
+      return jsonNoStore(
+        { ok: false, error: "Impossible d'enregistrer la liste pour le moment." },
+        500
+      );
+    }
+
+    // Filet de rétrocompatibilité avant exécution du SQL P3
     const { data: existingLists, error: existingErr } = await supabaseAdmin
       .from("lists")
       .select("id, slug, title")
@@ -332,10 +441,6 @@ export async function POST(request: Request) {
         500
       );
     }
-
-    let normalizedSlug =
-      slugifyFrench(typeof rawList.slug === "string" ? rawList.slug : "") ||
-      `${slugifyFrench(childName) || "liste"}-${childAge}ans-${randomBytes(2).toString("hex")}`;
 
     if (Array.isArray(existingLists) && existingLists.length > 0) {
       const normalizedTitleLower = title.toLowerCase();
@@ -366,20 +471,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Créer ou mettre à jour le profil parent requis par la FK `lists.parent_id`
-    const rawAddr = rawList.shippingAddress ?? {};
-    const shippingAddress = {
-      fullName:
-        sanitizePromptText(rawAddr.fullName, 120) || `Famille de ${childName}`,
-      street: sanitizePromptText(rawAddr.street, 180),
-      postalCode: sanitizePromptText(rawAddr.postalCode, 20),
-      city: sanitizePromptText(rawAddr.city, 100),
-      country: sanitizePromptText(rawAddr.country, 80) || "France",
-      ...(rawAddr.phone
-        ? { phone: sanitizePromptText(rawAddr.phone, 30) }
-        : {}),
-    };
-
     const { error: profileErr } = await supabaseAdmin.from("profiles").upsert({
       id: userId,
       email: normalizedEmail,
@@ -397,7 +488,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Éviter toute collision de slug avec une liste existante d'un autre parent
     const { data: slugCollision } = await supabaseAdmin
       .from("lists")
       .select("id")
@@ -405,18 +495,8 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (slugCollision) {
-      normalizedSlug = `${normalizedSlug}-${randomBytes(2).toString("hex")}`;
+      normalizedSlug = `${normalizedSlug.slice(0, 75)}-${randomBytes(2).toString("hex")}`;
     }
-
-    const cleanIban =
-      typeof rawList.paymentIban === "string" && isValidIban(rawList.paymentIban)
-        ? normalizeIban(rawList.paymentIban)
-        : null;
-    const cleanBic =
-      typeof rawList.paymentBic === "string" && isValidBic(rawList.paymentBic)
-        ? normalizeBic(rawList.paymentBic)
-        : null;
-    const cleanPotUrl = toSafeHttpsUrl(rawList.externalPotUrl);
 
     const baseInsert = {
       slug: normalizedSlug,
@@ -442,17 +522,13 @@ export async function POST(request: Request) {
       rsvp_enabled: false,
       invitation_text: null,
       partial_funding_enabled: Boolean(rawList.partialFundingEnabled),
-      payment_beneficiary:
-        sanitizePromptText(rawList.paymentBeneficiary, 120) || null,
+      payment_beneficiary: paymentBeneficiary,
       payment_iban: cleanIban,
       payment_bic: cleanBic,
-      payment_twint_phone:
-        sanitizePromptText(rawList.paymentTwintPhone, 30) || null,
-      payment_wero_contact:
-        sanitizePromptText(rawList.paymentWeroContact, 120) || null,
+      payment_twint_phone: paymentTwintPhone,
+      payment_wero_contact: paymentWeroContact,
       external_pot_url: cleanPotUrl,
-      external_pot_label:
-        sanitizePromptText(rawList.externalPotLabel, 80) || null,
+      external_pot_label: externalPotLabel,
       share_shipping_on_reserve: Boolean(rawList.shareShippingOnReserve),
     };
 
@@ -516,10 +592,11 @@ export async function POST(request: Request) {
       .insert(giftRows);
 
     if (giftsErr) {
+      await supabaseAdmin.from("lists").delete().eq("id", insertedList.id);
       return jsonNoStore(
         {
           ok: false,
-          error: "La liste a été créée mais les cadeaux n'ont pas pu être enregistrés.",
+          error: "Les cadeaux n'ont pas pu être enregistrés.",
         },
         500
       );

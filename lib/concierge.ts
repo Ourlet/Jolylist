@@ -156,7 +156,7 @@ export function buildStructuredProposal(
   };
 
   if (Array.isArray(input.comparedOffers)) {
-    for (const raw of input.comparedOffers) {
+    for (const raw of input.comparedOffers.slice(0, 8)) {
       if (!raw || typeof raw !== "object") continue;
       const candidate = raw as {
         merchant?: unknown;
@@ -213,9 +213,9 @@ export function buildStructuredProposal(
     priceVerified: false,
   });
 
-  const offers = Array.from(byKey.values()).sort(
-    (a, b) => a.priceEuros - b.priceEuros
-  );
+  const offers = Array.from(byKey.values())
+    .sort((a, b) => a.priceEuros - b.priceEuros)
+    .slice(0, 10);
 
   const verifiedInStock = offers.filter(
     (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0

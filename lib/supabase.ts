@@ -97,6 +97,64 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedClient;
 }
 
+interface ParentProfileMutableFields {
+  full_name: string;
+  phone?: string;
+  shipping_street: string;
+  shipping_postal_code: string;
+  shipping_city: string;
+  shipping_country: string;
+}
+
+/**
+ * Met à jour `public.profiles` sans jamais inclure `email` dans `UPDATE`
+ * (colonne verrouillée par privilèges PostgREST), en créant la ligne si absente.
+ */
+async function upsertParentProfileWithoutEmailUpdate(
+  client: SupabaseClient,
+  userId: string,
+  email: string,
+  fields: ParentProfileMutableFields
+): Promise<{ error: { message: string } | null }> {
+  const patch = {
+    ...fields,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: updated, error: updateErr } = await client
+    .from("profiles")
+    .update(patch)
+    .eq("id", userId)
+    .select("id")
+    .maybeSingle();
+
+  if (updateErr) {
+    return { error: updateErr };
+  }
+  if (updated?.id) {
+    return { error: null };
+  }
+
+  const { error: insertErr } = await client.from("profiles").insert({
+    id: userId,
+    email,
+    ...patch,
+  });
+
+  if (insertErr) {
+    if (insertErr.code === "23505") {
+      const { error: retryErr } = await client
+        .from("profiles")
+        .update(patch)
+        .eq("id", userId);
+      return { error: retryErr };
+    }
+    return { error: insertErr };
+  }
+
+  return { error: null };
+}
+
 /**
  * Sauvegarde une liste publiée (Supabase si configuré, sinon fallback localStorage).
  */
@@ -111,19 +169,23 @@ export async function savePublishedList(
     const { data: sessionData } = await client.auth.getSession();
     if (sessionData.session?.user) {
       const user = sessionData.session.user;
-      await client.from("profiles").upsert({
-        id: user.id,
-        email: user.email || payload.parentEmail || "",
-        full_name: payload.shippingAddress.fullName,
-        shipping_street: payload.shippingAddress.street,
-        shipping_postal_code: payload.shippingAddress.postalCode,
-        shipping_city: payload.shippingAddress.city,
-        shipping_country: payload.shippingAddress.country,
-      });
+      await upsertParentProfileWithoutEmailUpdate(
+        client,
+        user.id,
+        user.email || payload.parentEmail || "",
+        {
+          full_name: payload.shippingAddress.fullName,
+          shipping_street: payload.shippingAddress.street,
+          shipping_postal_code: payload.shippingAddress.postalCode,
+          shipping_city: payload.shippingAddress.city,
+          shipping_country: payload.shippingAddress.country,
+        }
+      );
 
-      const normalizedSlug =
+      const normalizedSlug = (
         slugifyFrench(payload.slug) ||
-        `${slugifyFrench(payload.childName) || "liste"}-${payload.childAge}ans`;
+        `${slugifyFrench(payload.childName) || "liste"}-${payload.childAge}ans`
+      ).slice(0, 80);
 
       const cleanIban =
         payload.paymentIban && isValidIban(payload.paymentIban)
@@ -133,10 +195,7 @@ export async function savePublishedList(
         payload.paymentBic && isValidBic(payload.paymentBic)
           ? normalizeBic(payload.paymentBic)
           : null;
-      const cleanPotUrl =
-        payload.externalPotUrl && payload.externalPotUrl.trim().startsWith("https://")
-          ? payload.externalPotUrl.trim()
-          : null;
+      const cleanPotUrl = toSafeHttpsUrl(payload.externalPotUrl);
 
       const baseInsert = {
         slug: normalizedSlug,
@@ -163,7 +222,7 @@ export async function savePublishedList(
 
       const fullInsert = {
         ...extendedInsert,
-        child_name: payload.childName?.trim() || null,
+        child_name: payload.childName?.trim().slice(0, 80) || null,
         child_age: Number.isFinite(payload.childAge)
           ? Math.max(0, Math.min(18, Math.round(payload.childAge)))
           : null,
@@ -171,7 +230,7 @@ export async function savePublishedList(
         child_passions: Array.isArray(payload.passions)
           ? payload.passions.filter(Boolean).slice(0, 8)
           : [],
-        ai_description: payload.aiDescription?.trim() || null,
+        ai_description: payload.aiDescription?.trim().slice(0, 400) || null,
       };
 
       let { data: insertedList, error: insertListErr } = await client
@@ -208,44 +267,50 @@ export async function savePublishedList(
         insertListErr = fallback.error;
       }
 
-      if (insertListErr) {
-        console.error("savePublishedList insert error:", insertListErr.message);
-      }
-
-      if (insertedList) {
-        const giftRows = payload.gifts.map((gift, index) => ({
-          list_id: insertedList.id,
-          position: index,
-          source:
-            gift.id.startsWith("url-") ||
-            gift.category === "Lien choisi par le parent"
-              ? "parent_url"
-              : "ai_curated",
-          title: gift.title,
-          category: gift.category,
-          price_cents: Math.round(gift.price * 100),
-          merchant: gift.merchant,
-          external_url: toSafeHttpsUrl(gift.externalUrl),
-          image_url:
-            toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
-          why_ideal: gift.whyIdeal,
-          status: "available",
-        }));
-
-        const { error: giftsError } = await client
-          .from("gifts")
-          .insert(giftRows);
-        if (giftsError) {
-          console.error("savePublishedList gifts insert error:", giftsError.message);
-          return {
-            mode: "supabase",
-            slug: insertedList.slug,
-            listId: insertedList.id,
-            error: `La liste a été créée, mais certains cadeaux n'ont pas pu être enregistrés (${giftsError.message}).`,
-          };
+      if (insertListErr || !insertedList) {
+        if (insertListErr) {
+          console.error("savePublishedList insert error:", insertListErr.message);
         }
-        return { mode: "supabase", slug: insertedList.slug, listId: insertedList.id };
+        return {
+          mode: "supabase",
+          slug: normalizedSlug,
+          error:
+            "Impossible d'enregistrer ta liste pour le moment. Réessaie dans un instant.",
+        };
       }
+
+      const giftRows = payload.gifts.map((gift, index) => ({
+        list_id: insertedList.id,
+        position: index,
+        source:
+          gift.id.startsWith("url-") ||
+          gift.category === "Lien choisi par le parent"
+            ? "parent_url"
+            : "ai_curated",
+        title: gift.title,
+        category: gift.category,
+        price_cents: Math.round(gift.price * 100),
+        merchant: gift.merchant,
+        external_url: toSafeHttpsUrl(gift.externalUrl),
+        image_url:
+          toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
+        why_ideal: gift.whyIdeal,
+        status: "available",
+      }));
+
+      const { error: giftsError } = await client
+        .from("gifts")
+        .insert(giftRows);
+      if (giftsError) {
+        console.error("savePublishedList gifts insert error:", giftsError.message);
+        return {
+          mode: "supabase",
+          slug: insertedList.slug,
+          listId: insertedList.id,
+          error: `La liste a été créée, mais certains cadeaux n'ont pas pu être enregistrés (${giftsError.message}).`,
+        };
+      }
+      return { mode: "supabase", slug: insertedList.slug, listId: insertedList.id };
     }
   }
 
@@ -516,17 +581,19 @@ export async function updateParentProfileDetails(
     return { ok: false, error: "Connecte-toi pour enregistrer ton profil." };
   }
 
-  const { error } = await client.from("profiles").upsert({
-    id: userRes.user.id,
-    email: userRes.user.email ?? "",
-    full_name: details.fullName.trim(),
-    phone: details.phone.trim(),
-    shipping_street: details.street.trim(),
-    shipping_postal_code: details.postalCode.trim(),
-    shipping_city: details.city.trim(),
-    shipping_country: details.country.trim() || "France",
-    updated_at: new Date().toISOString(),
-  });
+  const { error } = await upsertParentProfileWithoutEmailUpdate(
+    client,
+    userRes.user.id,
+    userRes.user.email ?? "",
+    {
+      full_name: details.fullName.trim(),
+      phone: details.phone.trim(),
+      shipping_street: details.street.trim(),
+      shipping_postal_code: details.postalCode.trim(),
+      shipping_city: details.city.trim(),
+      shipping_country: details.country.trim() || "France",
+    }
+  );
 
   if (error) return { ok: false, error: error.message };
   return { ok: true };
@@ -1571,13 +1638,14 @@ export async function updateParentListSettings(
   }
   if (settings.externalPotUrl !== undefined) {
     const clean = settings.externalPotUrl?.trim() || null;
-    if (clean && !clean.startsWith("https://")) {
+    const safeUrl = clean ? toSafeHttpsUrl(clean) : null;
+    if (clean && !safeUrl) {
       return {
         ok: false,
-        error: "Le lien cagnotte externe doit commencer par https://",
+        error: "Le lien cagnotte externe doit être une URL https:// valide.",
       };
     }
-    patch.external_pot_url = clean;
+    patch.external_pot_url = safeUrl;
   }
   if (settings.externalPotLabel !== undefined) {
     patch.external_pot_label =

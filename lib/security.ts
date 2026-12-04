@@ -1,3 +1,7 @@
+import { isIP } from "node:net";
+import type { LookupAddress } from "node:dns";
+import type { IncomingMessage } from "node:http";
+
 const RATE_LIMIT_MAP_CAP = 2000;
 
 interface RateLimitBucket {
@@ -26,6 +30,7 @@ const FETCH_HEADERS: Record<string, string> = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "fr-FR,fr;q=0.9",
+  "Accept-Encoding": "identity",
 };
 
 /**
@@ -180,7 +185,7 @@ function isPrivateIpv4Tuple(nums: number[]): boolean {
   if (nums.length !== 4 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
     return true;
   }
-  const [a, b] = nums;
+  const [a, b, c] = nums;
   return (
     a === 0 ||
     a === 10 ||
@@ -188,16 +193,100 @@ function isPrivateIpv4Tuple(nums: number[]): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
 
+function expandIpv6ToWords(rawIp: string): number[] | null {
+  let ip = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  if (ip.startsWith("[") && ip.endsWith("]")) {
+    ip = ip.slice(1, -1);
+  }
+  if (!ip || !ip.includes(":")) return null;
+
+  const lastColon = ip.lastIndexOf(":");
+  const tail = ip.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    const octets = tail.split(".");
+    if (octets.length !== 4 || !octets.every((o) => /^\d{1,3}$/.test(o))) {
+      return null;
+    }
+    const nums = octets.map((o) => Number(o));
+    if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hi = ((nums[0] << 8) | nums[1]).toString(16);
+    const lo = ((nums[2] << 8) | nums[3]).toString(16);
+    ip = `${ip.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+
+  let parts: string[];
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(":") : [];
+    const right = halves[1] ? halves[1].split(":") : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    parts = [...left, ...Array<string>(missing).fill("0"), ...right];
+  } else {
+    parts = ip.split(":");
+    if (parts.length !== 8) return null;
+  }
+
+  if (parts.length !== 8 || parts.some((p) => !/^[0-9a-f]{1,4}$/.test(p))) {
+    return null;
+  }
+
+  return parts.map((p) => Number.parseInt(p, 16));
+}
+
+/**
+ * Normalise une adresse IP client pour le rate-limit et le hashing (IPv6 regroupée en /64).
+ */
+export function normalizeIpForRateLimit(rawIp: string): string {
+  const cleaned = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  if (!cleaned) return "local";
+
+  const words = expandIpv6ToWords(cleaned);
+  if (words) {
+    const isIpv4Mapped =
+      words[0] === 0 &&
+      words[1] === 0 &&
+      words[2] === 0 &&
+      words[3] === 0 &&
+      words[4] === 0 &&
+      words[5] === 0xffff;
+    if (isIpv4Mapped) {
+      const a = (words[6] >> 8) & 0xff;
+      const b = words[6] & 0xff;
+      const c = (words[7] >> 8) & 0xff;
+      const d = words[7] & 0xff;
+      return `${a}.${b}.${c}.${d}`;
+    }
+    return `${words[0].toString(16)}:${words[1].toString(16)}:${words[2].toString(16)}:${words[3].toString(16)}::/64`;
+  }
+
+  return cleaned;
+}
+
 function isPrivateOrReservedIp(rawIp: string): boolean {
-  const ip = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  let ip = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  if (ip.startsWith("[") && ip.endsWith("]")) {
+    ip = ip.slice(1, -1);
+  }
   if (!ip) return true;
 
-  if (!ip.includes(":")) {
+  const ipVersion = isIP(ip);
+  if (ipVersion === 0) return true;
+
+  if (ipVersion === 4) {
     const parts = ip.split(".");
     if (parts.length !== 4 || !parts.every((p) => /^\d+$/.test(p))) {
       return true;
@@ -205,78 +294,275 @@ function isPrivateOrReservedIp(rawIp: string): boolean {
     return isPrivateIpv4Tuple(parts.map((p) => Number(p)));
   }
 
-  if (ip === "::" || ip === "::1") return true;
+  const words = expandIpv6ToWords(ip);
+  if (!words) return true;
 
-  const mappedIpv4Match = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mappedIpv4Match) {
-    return isPrivateIpv4Tuple(mappedIpv4Match[1].split(".").map((p) => Number(p)));
+  const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+
+  // Unspecified :: et loopback ::1
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+    if (w6 === 0 && (w7 === 0 || w7 === 1)) return true;
+    // IPv4-compatible IPv6 obsolète (::/96)
+    return true;
   }
 
-  const mappedHexMatch = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-  if (mappedHexMatch) {
-    const hi = Number.parseInt(mappedHexMatch[1], 16);
-    const lo = Number.parseInt(mappedHexMatch[2], 16);
-    return isPrivateIpv4Tuple([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+  // IPv4-mapped ::ffff:0:0/96
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff) {
+    return isPrivateIpv4Tuple([
+      (w6 >> 8) & 0xff,
+      w6 & 0xff,
+      (w7 >> 8) & 0xff,
+      w7 & 0xff,
+    ]);
   }
 
-  // Bloquer ULA (fc00::/7), link-local (fe80::/10) et multicast (ff00::/8)
-  const firstSegment = ip.split(":")[0] ?? "";
-  if (firstSegment) {
-    const val = Number.parseInt(firstSegment, 16);
-    if (!Number.isFinite(val)) return true;
-    if ((val & 0xfe00) === 0xfc00) return true;
-    if ((val & 0xffc0) === 0xfe80) return true;
-    if ((val & 0xff00) === 0xff00) return true;
+  // IPv4-translated ::ffff:0:0:0/96
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0) {
+    return true;
   }
+
+  // NAT64 64:ff9b::/96 et 64:ff9b:1::/48
+  if (w0 === 0x0064 && w1 === 0xff9b) {
+    if (w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+      return isPrivateIpv4Tuple([
+        (w6 >> 8) & 0xff,
+        w6 & 0xff,
+        (w7 >> 8) & 0xff,
+        w7 & 0xff,
+      ]);
+    }
+    if (w2 === 0x0001) return true;
+  }
+
+  // 6to4 2002::/16 (vérifie l'IPv4 embarquée)
+  if (w0 === 0x2002) {
+    return isPrivateIpv4Tuple([
+      (w1 >> 8) & 0xff,
+      w1 & 0xff,
+      (w2 >> 8) & 0xff,
+      w2 & 0xff,
+    ]);
+  }
+
+  // Discard 100::/64
+  if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) return true;
+
+  // Teredo 2001:0000::/32 et Documentation 2001:0db8::/32
+  if (w0 === 0x2001 && (w1 === 0 || w1 === 0x0db8)) return true;
+
+  // ULA (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8)
+  if ((w0 & 0xfe00) === 0xfc00) return true;
+  if ((w0 & 0xffc0) === 0xfe80) return true;
+  if ((w0 & 0xffc0) === 0xfec0) return true;
+  if ((w0 & 0xff00) === 0xff00) return true;
 
   return false;
 }
 
-async function resolveAndVerifyPublicHost(hostname: string): Promise<boolean> {
-  if (isPrivateOrBlockedHostname(hostname)) return false;
+async function resolvePublicAddresses(hostname: string): Promise<LookupAddress[] | null> {
+  if (isPrivateOrBlockedHostname(hostname)) return null;
   try {
     const { lookup } = await import("node:dns/promises");
     const records = await lookup(hostname, { all: true });
-    if (!Array.isArray(records) || records.length === 0) return false;
-    return records.every((rec) => !isPrivateOrReservedIp(rec.address));
+    if (!Array.isArray(records) || records.length === 0) return null;
+    if (!records.every((rec) => !isPrivateOrReservedIp(rec.address))) {
+      return null;
+    }
+    return records;
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function readResponseTextCapped(
-  res: Response,
+async function decodeIncomingHtmlCapped(
+  res: IncomingMessage,
   maxBytes: number
 ): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Buffer[] = [];
   let totalBytes = 0;
 
-  try {
-    while (totalBytes < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    res.on("data", (chunk: Buffer) => {
+      if (settled) return;
       const remaining = maxBytes - totalBytes;
-      if (value.byteLength > remaining) {
-        chunks.push(value.subarray(0, remaining));
-        totalBytes += remaining;
-        break;
+      if (remaining <= 0) {
+        res.destroy();
+        finish();
+        return;
       }
-      chunks.push(value);
-      totalBytes += value.byteLength;
+      if (chunk.byteLength > remaining) {
+        chunks.push(chunk.subarray(0, remaining));
+        totalBytes += remaining;
+        res.destroy();
+        finish();
+        return;
+      }
+      chunks.push(chunk);
+      totalBytes += chunk.byteLength;
+    });
+
+    res.on("end", finish);
+    res.on("close", finish);
+    res.on("error", (err) => {
+      if (settled) return;
+      if (totalBytes > 0) {
+        finish();
+        return;
+      }
+      settled = true;
+      reject(err);
+    });
+  });
+
+  const combined = Buffer.concat(chunks, totalBytes);
+  const encoding = String(res.headers["content-encoding"] ?? "")
+    .trim()
+    .toLowerCase();
+
+  try {
+    if (encoding === "gzip" || encoding === "x-gzip") {
+      const { gunzipSync } = await import("node:zlib");
+      return gunzipSync(combined, { maxOutputLength: maxBytes * 4 })
+        .subarray(0, maxBytes * 2)
+        .toString("utf8");
     }
-  } finally {
-    await reader.cancel().catch(() => {});
+    if (encoding === "deflate") {
+      const { inflateSync } = await import("node:zlib");
+      return inflateSync(combined, { maxOutputLength: maxBytes * 4 })
+        .subarray(0, maxBytes * 2)
+        .toString("utf8");
+    }
+    if (encoding === "br") {
+      const { brotliDecompressSync } = await import("node:zlib");
+      return brotliDecompressSync(combined, { maxOutputLength: maxBytes * 4 })
+        .subarray(0, maxBytes * 2)
+        .toString("utf8");
+    }
+  } catch {
+    return "";
   }
 
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder("utf-8").decode(combined);
+  return combined.toString("utf8");
+}
+
+async function requestWithPinnedDns(
+  targetUrl: URL,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<{
+  status: number;
+  locationHeader: string | null;
+  contentType: string;
+  html: string;
+}> {
+  const isHttps = targetUrl.protocol === "https:";
+  const mod = isHttps ? await import("node:https") : await import("node:http");
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const req = mod.request(
+      targetUrl,
+      {
+        method: "GET",
+        headers: FETCH_HEADERS,
+        timeout: timeoutMs,
+        lookup: (hostname, options, callback) => {
+          void resolvePublicAddresses(hostname).then((records) => {
+            if (!records || records.length === 0) {
+              const err = Object.assign(
+                new Error("Blocked or unresolvable private host"),
+                { code: "ERR_SSRF_BLOCKED" }
+              );
+              if (options && typeof options === "object" && options.all) {
+                (callback as unknown as (e: Error, a: LookupAddress[]) => void)(
+                  err,
+                  []
+                );
+              } else {
+                callback(err, "", 4);
+              }
+              return;
+            }
+            if (options && typeof options === "object" && options.all) {
+              (callback as unknown as (e: null, a: LookupAddress[]) => void)(
+                null,
+                records
+              );
+              return;
+            }
+            callback(null, records[0].address, records[0].family);
+          });
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 500;
+        const rawLoc = res.headers.location;
+        const locationHeader = Array.isArray(rawLoc)
+          ? rawLoc[0] ?? null
+          : rawLoc ?? null;
+        const contentType = String(res.headers["content-type"] ?? "").toLowerCase();
+
+        if (status >= 300 && status < 400) {
+          res.resume();
+          if (!settled) {
+            settled = true;
+            resolve({ status, locationHeader, contentType, html: "" });
+          }
+          return;
+        }
+
+        const isReadableHtml =
+          !contentType ||
+          contentType.includes("text/html") ||
+          contentType.includes("application/xhtml") ||
+          contentType.includes("text/plain");
+
+        if (status < 200 || status >= 300 || !isReadableHtml) {
+          res.resume();
+          if (!settled) {
+            settled = true;
+            resolve({ status, locationHeader, contentType, html: "" });
+          }
+          return;
+        }
+
+        void decodeIncomingHtmlCapped(res, maxBytes)
+          .then((html) => {
+            if (!settled) {
+              settled = true;
+              resolve({ status, locationHeader, contentType, html });
+            }
+          })
+          .catch((err) => {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+          });
+      }
+    );
+
+    const timer = setTimeout(() => {
+      req.destroy(new Error("Request timeout"));
+    }, Math.max(250, timeoutMs));
+
+    req.on("close", () => clearTimeout(timer));
+    req.on("error", (err) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    req.end();
+  });
 }
 
 /**
@@ -296,38 +582,48 @@ export function isSafeHttpsProductUrl(rawUrl: unknown): string | undefined {
 }
 
 /**
- * Récupère du HTML public en validant manuellement chaque redirection 3xx contre le SSRF.
+ * Récupère du HTML public avec validation DNS épinglée à la connexion TCP,
+ * timeout global partagé et contrôle anti-downgrade sur chaque redirection.
  */
 export async function safeFetchPublicHtml(
   rawUrl: string,
   timeoutMs: number,
   maxBytes = 220_000,
-  maxRedirects = 3
+  maxRedirects = 3,
+  options?: { requireHttpsOnly?: boolean }
 ): Promise<{ ok: boolean; status: number; html?: string; finalUrl?: string }> {
   let current = parseSafePublicUrl(rawUrl);
   if (!current) {
     return { ok: false, status: 400 };
   }
 
+  const requireHttpsOnly = Boolean(options?.requireHttpsOnly);
+  if (requireHttpsOnly && current.protocol !== "https:") {
+    return { ok: false, status: 400 };
+  }
+  const initialWasHttps = current.protocol === "https:";
+  const deadline = Date.now() + Math.max(500, timeoutMs);
+
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    if (!(await resolveAndVerifyPublicHost(current.hostname))) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 100) {
+      return { ok: false, status: 408 };
+    }
+
+    let res: Awaited<ReturnType<typeof requestWithPinnedDns>>;
+    try {
+      res = await requestWithPinnedDns(current, remainingMs, maxBytes);
+    } catch {
       return { ok: false, status: 400 };
     }
 
-    const res = await fetch(current.toString(), {
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: FETCH_HEADERS,
-    });
-
     if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location || hop === maxRedirects) {
+      if (!res.locationHeader || hop === maxRedirects) {
         return { ok: false, status: res.status };
       }
       let nextUrl: URL;
       try {
-        nextUrl = new URL(location, current.origin);
+        nextUrl = new URL(res.locationHeader, current.origin);
       } catch {
         return { ok: false, status: 400 };
       }
@@ -335,29 +631,30 @@ export async function safeFetchPublicHtml(
       if (!verified) {
         return { ok: false, status: 400 };
       }
+      if ((requireHttpsOnly || initialWasHttps) && verified.protocol !== "https:") {
+        return { ok: false, status: 400 };
+      }
       current = verified;
       continue;
     }
 
-    if (!res.ok) {
+    if (res.status < 200 || res.status >= 300) {
       return { ok: false, status: res.status, finalUrl: current.toString() };
     }
 
-    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
     if (
-      contentType &&
-      !contentType.includes("text/html") &&
-      !contentType.includes("application/xhtml") &&
-      !contentType.includes("text/plain")
+      res.contentType &&
+      !res.contentType.includes("text/html") &&
+      !res.contentType.includes("application/xhtml") &&
+      !res.contentType.includes("text/plain")
     ) {
       return { ok: false, status: 415, finalUrl: current.toString() };
     }
 
-    const html = await readResponseTextCapped(res, maxBytes);
     return {
       ok: true,
       status: res.status,
-      html,
+      html: res.html,
       finalUrl: current.toString(),
     };
   }

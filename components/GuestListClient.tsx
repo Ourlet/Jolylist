@@ -396,17 +396,26 @@ export function GuestListClient({
     }
 
     const params = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const hashParams = new URLSearchParams(hashRaw);
+
     const giftParam = params.get("gift");
     const matchedGift = giftParam
       ? initialList.gifts.find((g) => g.id === giftParam) ?? null
       : null;
 
     const participationParam = (
+      hashParams.get("participation") ??
+      hashParams.get("participationId") ??
       params.get("participation") ??
       params.get("participationId") ??
       ""
     ).trim();
     const tokenParam = (
+      hashParams.get("cancelToken") ??
+      hashParams.get("token") ??
       params.get("cancelToken") ??
       params.get("token") ??
       ""
@@ -424,10 +433,15 @@ export function GuestListClient({
         params.delete(sensitiveKey);
         urlDirty = true;
       }
+      if (hashParams.has(sensitiveKey)) {
+        hashParams.delete(sensitiveKey);
+        urlDirty = true;
+      }
     }
     if (urlDirty) {
       const nextQuery = params.toString();
-      const scrubbedUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
+      const nextHash = hashParams.toString();
+      const scrubbedUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${nextHash ? `#${nextHash}` : ""}`;
       window.history.replaceState({}, "", scrubbedUrl);
     }
 
@@ -443,7 +457,7 @@ export function GuestListClient({
       void (async () => {
         try {
           const res = await fetch(
-            `/api/participations?participationId=${encodeURIComponent(participationParam)}`,
+            `/api/participations?participationId=${encodeURIComponent(participationParam)}&listSlug=${encodeURIComponent(initialList.slug)}`,
             {
               cache: "no-store",
               headers: { "x-cancel-token": tokenParam },
@@ -793,7 +807,7 @@ export function GuestListClient({
     async function syncParticipationInstructions() {
       try {
         const res = await fetch(
-          `/api/participations?participationId=${encodeURIComponent(participationId)}`,
+          `/api/participations?participationId=${encodeURIComponent(participationId)}&listSlug=${encodeURIComponent(initialList.slug)}`,
           {
             cache: "no-store",
             headers: { "x-cancel-token": cancelToken },
@@ -862,6 +876,7 @@ export function GuestListClient({
     };
   }, [
     isSupabaseList,
+    initialList.slug,
     drawerGiftId,
     activeDrawerParticipationId,
     activeDrawerCancelToken,

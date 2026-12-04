@@ -168,9 +168,13 @@ export default function DashboardPage() {
             }
 
             const draftEmailLower = (draft.parentEmail ?? "").trim().toLowerCase();
-            if (!draftEmailLower || draftEmailLower === normalizedAccountEmail) {
+            if (
+              normalizedAccountEmail &&
+              draftEmailLower &&
+              draftEmailLower === normalizedAccountEmail
+            ) {
               const syncResult = await savePublishedList(draft);
-              if (syncResult.mode === "supabase") {
+              if (syncResult.mode === "supabase" && !syncResult.error) {
                 removeLocalPublishedList(draft.slug);
                 didSync = true;
               }
@@ -197,23 +201,43 @@ export default function DashboardPage() {
   }, [router, supabaseConfigured]);
 
   const handlePublishLocalDraft = async (draft: PublishedListPayload) => {
+    const accountEmail = (parentProfile?.email ?? "").trim().toLowerCase();
+    const draftEmail = (draft.parentEmail ?? "").trim().toLowerCase();
+    if (
+      supabaseConfigured &&
+      (!accountEmail || !draftEmail || draftEmail !== accountEmail)
+    ) {
+      setNotice("Ce brouillon appartient à un autre compte.");
+      return;
+    }
+
     setSyncingDraftSlug(draft.slug);
     try {
       const result = await savePublishedList(draft);
-      if (result.mode === "supabase") {
+      if (result.mode === "supabase" && !result.error) {
         removeLocalPublishedList(draft.slug);
         const lists = await fetchParentSupabaseLists();
         setSupabaseLists(lists);
         setNotice(`Liste « ${draft.title} » publiée sur ton compte ✓`);
       } else {
         setNotice(
-          "Impossible d'enregistrer ce brouillon pour le moment. Réessaie dans un instant."
+          result.error ||
+            "Impossible d'enregistrer ce brouillon pour le moment. Réessaie dans un instant."
         );
       }
     } finally {
       setSyncingDraftSlug(null);
     }
   };
+
+  const visibleLocalLists = useMemo(() => {
+    if (!supabaseConfigured) return localLists;
+    const accountEmail = (parentProfile?.email ?? "").trim().toLowerCase();
+    if (!accountEmail) return [];
+    return localLists.filter(
+      (draft) => (draft.parentEmail ?? "").trim().toLowerCase() === accountEmail
+    );
+  }, [localLists, parentProfile?.email, supabaseConfigured]);
 
   const displayName =
     parentProfile?.fullName || parentProfile?.email || leoList.parentName;
@@ -474,9 +498,9 @@ export default function DashboardPage() {
         )}
 
         {/* Brouillons locaux en attente de synchronisation */}
-        {!hasRealLists && localLists.length > 0 && (
+        {!hasRealLists && visibleLocalLists.length > 0 && (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {localLists.map((created) => {
+            {visibleLocalLists.map((created) => {
               const totalTarget = created.gifts.reduce(
                 (s, g) => s + g.price,
                 0
@@ -521,7 +545,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {!hasRealLists && localLists.length === 0 && !shouldDisplayDemo && (
+        {!hasRealLists && visibleLocalLists.length === 0 && !shouldDisplayDemo && (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-cream-dark bg-white px-6 py-12 text-center shadow-2xs">
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-forest-soft text-forest">
               <GiftIcon className="h-6 w-6" />
