@@ -53,6 +53,17 @@ interface GiftDetailDrawerProps {
   onDeleteGift: (gift: SupabaseGiftItem) => Promise<void>;
 }
 
+function formatIsoDateFr(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
 function formatIsoShortFr(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const parsed = new Date(iso);
@@ -139,15 +150,16 @@ export function GiftDetailDrawer({
   const offers = gift.comparedOffers ?? [];
   const visibleOffers = hasRadar ? offers : offers.slice(0, 1);
 
-  const bestPrice =
-    typeof gift.bestPriceEuros === "number" && gift.bestPriceEuros > 0
-      ? gift.bestPriceEuros
-      : offers[0]?.priceEuros ?? null;
+  const verifiedInStockOffers = offers.filter(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
+  const bestPrice = verifiedInStockOffers[0]?.priceEuros ?? null;
   const savingsEuros =
     bestPrice !== null && bestPrice < gift.price - 0.01
       ? Math.round((gift.price - bestPrice) * 100) / 100
       : 0;
   const checkedLabel = formatIsoShortFr(gift.offersUpdatedAt);
+  const checkedDateLabel = formatIsoDateFr(gift.offersUpdatedAt);
 
   const fundingPct =
     gift.price > 0
@@ -430,57 +442,76 @@ export function GiftDetailDrawer({
 
               {visibleOffers.length > 0 ? (
                 <div className="mt-3 space-y-2">
-                  {visibleOffers.map((offer, idx) => (
-                    <div
-                      key={`${offer.merchant}-${idx}`}
-                      className={cn(
-                        "flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2.5",
-                        idx === 0
-                          ? "border-forest/45 ring-1 ring-forest/15"
-                          : "border-cream-dark"
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <span className="font-bold text-ink">
-                          {offer.merchant}
-                        </span>
-                        {idx === 0 && visibleOffers.length > 1 && (
-                          <span className="ml-2 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
-                            Meilleur prix
-                          </span>
+                  {visibleOffers.map((offer, idx) => {
+                    const isOfferVerified = offer.priceVerified === true;
+                    const isCheapestVerified =
+                      isOfferVerified &&
+                      offer.inStock !== false &&
+                      verifiedInStockOffers.length > 1 &&
+                      bestPrice !== null &&
+                      Math.abs(offer.priceEuros - bestPrice) < 0.01;
+                    return (
+                      <div
+                        key={`${offer.merchant}-${idx}`}
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2.5",
+                          isCheapestVerified
+                            ? "border-forest/45 ring-1 ring-forest/15"
+                            : "border-cream-dark"
                         )}
-                        {offer.inStock === false && (
-                          <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                            Stock incertain
+                      >
+                        <div className="min-w-0">
+                          <span className="font-bold text-ink">
+                            {offer.merchant}
                           </span>
-                        )}
-                      </div>
+                          {isCheapestVerified && (
+                            <span className="ml-2 rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink">
+                              Meilleur prix
+                            </span>
+                          )}
+                          {offer.inStock === false && (
+                            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                              Stock incertain
+                            </span>
+                          )}
+                        </div>
 
-                      <div className="flex items-center gap-3">
-                        <span className="font-bold tabular-nums text-forest">
-                          {formatEuro(offer.priceEuros)}
-                        </span>
-                        <a
-                          href={buildParentOutUrl(idx)}
-                          target="_blank"
-                          rel="sponsored noopener noreferrer"
-                          onClick={() =>
-                            trackEvent("merchant_click", {
-                              merchant: offer.merchant,
-                              is_best_price:
-                                idx === 0 && visibleOffers.length > 1,
-                              context: "parent",
-                              is_demo: isDemo,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-95"
-                        >
-                          Commander
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                        <div className="flex items-center gap-3">
+                          {isOfferVerified ? (
+                            <span className="font-bold tabular-nums text-forest">
+                              {formatEuro(offer.priceEuros)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-medium text-muted">
+                              Voir le prix sur la boutique
+                            </span>
+                          )}
+                          <a
+                            href={buildParentOutUrl(idx)}
+                            target="_blank"
+                            rel="sponsored noopener noreferrer"
+                            onClick={() =>
+                              trackEvent("merchant_click", {
+                                merchant: offer.merchant,
+                                is_best_price: isCheapestVerified,
+                                context: "parent",
+                                is_demo: isDemo,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-terracotta px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-95"
+                          >
+                            Commander
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  <p className="text-[11px] text-muted">
+                    {checkedDateLabel
+                      ? `Prix constaté le ${checkedDateLabel} — vérifie le prix final sur la boutique.`
+                      : "Vérifie le prix final sur la boutique."}
+                  </p>
                   {!hasRadar && offers.length > 1 && (
                     <p className="text-[11px] text-muted">
                       +{offers.length - 1} autre(s) offre(s) comparée(s)

@@ -6,6 +6,8 @@ export interface ComparedOffer {
   url: string | null;
   inStock: boolean;
   isRecommended?: boolean;
+  priceVerified?: boolean;
+  verifiedAt?: string | null;
 }
 
 export interface PurchaseProposal {
@@ -70,6 +72,7 @@ function extractOffersFromDetailText(
       priceEuros: Math.round(parsedPrice * 100) / 100,
       url: null,
       inStock: !outOfStock,
+      priceVerified: false,
     });
   }
 
@@ -147,6 +150,8 @@ export function buildStructuredProposal(
       url: offer.url ?? existing.url,
       inStock: offer.inStock ?? existing.inStock,
       isRecommended: Boolean(existing.isRecommended || offer.isRecommended),
+      priceVerified: Boolean(existing.priceVerified || offer.priceVerified),
+      verifiedAt: offer.verifiedAt ?? existing.verifiedAt ?? null,
     });
   };
 
@@ -159,6 +164,8 @@ export function buildStructuredProposal(
         price?: unknown;
         url?: unknown;
         inStock?: unknown;
+        priceVerified?: unknown;
+        verifiedAt?: unknown;
       };
       const name = sanitizePromptText(candidate.merchant, 60);
       const price = Number(candidate.priceEuros ?? candidate.price);
@@ -175,6 +182,9 @@ export function buildStructuredProposal(
         priceEuros: Math.round(price * 100) / 100,
         url: offerUrl,
         inStock: candidate.inStock !== false,
+        priceVerified: candidate.priceVerified === true,
+        verifiedAt:
+          typeof candidate.verifiedAt === "string" ? candidate.verifiedAt : null,
       });
     }
   }
@@ -191,6 +201,7 @@ export function buildStructuredProposal(
     priceEuros: safeTargetPrice,
     url: safeDefaultUrl,
     inStock: true,
+    priceVerified: false,
   });
 
   registerOffer({
@@ -199,15 +210,20 @@ export function buildStructuredProposal(
     url: recommendedUrl,
     inStock: stockConfirmed,
     isRecommended: true,
+    priceVerified: false,
   });
 
   const offers = Array.from(byKey.values()).sort(
     (a, b) => a.priceEuros - b.priceEuros
   );
 
+  const verifiedInStock = offers.filter(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
   const savingsEuros =
-    recommendedPriceEuros <= safeTargetPrice
-      ? Math.round((safeTargetPrice - recommendedPriceEuros) * 100) / 100
+    verifiedInStock[0] &&
+    verifiedInStock[0].priceEuros < safeTargetPrice - 0.01
+      ? Math.round((safeTargetPrice - verifiedInStock[0].priceEuros) * 100) / 100
       : 0;
 
   return {

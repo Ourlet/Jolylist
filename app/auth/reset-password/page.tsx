@@ -5,8 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { JolylistLogo } from "@/components/JolylistLogo";
-import { translateAuthError } from "@/lib/auth-helpers";
+import { PasswordCriteriaChecklist } from "@/components/PasswordCriteriaChecklist";
+import {
+  evaluatePasswordStrength,
+  translateAuthError,
+} from "@/lib/auth-helpers";
 import { getSupabaseClient, updateParentPassword } from "@/lib/supabase";
+import { cn } from "@/lib/utils";
 
 type RecoveryState = "checking" | "ready" | "invalid" | "done";
 
@@ -15,6 +20,8 @@ export default function ResetPasswordPage() {
   const [status, setStatus] = useState<RecoveryState>("checking");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -115,13 +122,15 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (password.length < 10) {
+    if (!evaluatePasswordStrength(password).isValid) {
+      setPasswordTouched(true);
       setErrorMsg(
         "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
       );
       return;
     }
     if (password !== confirmPassword) {
+      setConfirmTouched(true);
       setErrorMsg("Les deux mots de passe ne correspondent pas.");
       return;
     }
@@ -216,9 +225,15 @@ export default function ResetPasswordPage() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onBlur={() => setPasswordTouched(true)}
               aria-label="Nouveau mot de passe"
               placeholder="Nouveau mot de passe (min. 10 caractères)"
-              className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
+              className={cn(
+                "w-full rounded-xl border bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest",
+                passwordTouched && !evaluatePasswordStrength(password).isValid
+                  ? "border-terracotta"
+                  : "border-cream-dark"
+              )}
             />
             <input
               type="password"
@@ -226,9 +241,23 @@ export default function ResetPasswordPage() {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
+              onBlur={() => setConfirmTouched(true)}
               aria-label="Confirmer le nouveau mot de passe"
               placeholder="Confirmer le nouveau mot de passe"
-              className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
+              className={cn(
+                "w-full rounded-xl border bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest",
+                confirmTouched &&
+                  (!confirmPassword || confirmPassword !== password)
+                  ? "border-terracotta"
+                  : "border-cream-dark"
+              )}
+            />
+
+            <PasswordCriteriaChecklist
+              password={password}
+              touched={passwordTouched}
+              confirmPassword={confirmPassword}
+              confirmTouched={confirmTouched}
             />
 
             {errorMsg && (

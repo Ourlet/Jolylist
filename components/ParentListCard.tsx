@@ -25,6 +25,7 @@ import {
   Tag,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { EventPackStudio } from "@/components/EventPackStudio";
 import { GiftAgentStepper } from "@/components/GiftAgentStepper";
@@ -36,6 +37,7 @@ import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
   type AgentLog,
+  type ChildGender,
   type GiftSuggestion,
   type ListOccasion,
 } from "@/lib/mock-data";
@@ -90,6 +92,9 @@ const QUICK_IMAGE_PRESETS = [
 function inferChildDetails(list: SupabaseParentList): {
   name: string;
   age: number;
+  gender: ChildGender;
+  passions: string[];
+  description: string;
   occasion: ListOccasion;
 } {
   const ageMatch = list.title.match(/\((\d+)\s*ans?\)/i);
@@ -104,8 +109,16 @@ function inferChildDetails(list: SupabaseParentList): {
     occasion = "Autre";
   }
   return {
-    name: nameMatch?.[1]?.trim() || "Léo",
-    age: ageMatch ? Math.max(1, Math.min(16, Number(ageMatch[1]) || 7)) : 7,
+    name: list.childName?.trim() || nameMatch?.[1]?.trim() || "mon enfant",
+    age:
+      typeof list.childAge === "number" && Number.isFinite(list.childAge)
+        ? list.childAge
+        : ageMatch
+          ? Math.max(0, Math.min(18, Number(ageMatch[1]) || 7))
+          : 7,
+    gender: list.childGender ?? "Neutre",
+    passions: Array.isArray(list.childPassions) ? list.childPassions : [],
+    description: list.aiDescription?.trim() || "",
     occasion,
   };
 }
@@ -229,11 +242,10 @@ export function ParentListCard({
 
   const [aiChildName, setAiChildName] = useState(inferred.name);
   const [aiAge, setAiAge] = useState(inferred.age);
-  const [aiPassions, setAiPassions] = useState<string[]>([
-    "Espace",
-    "Dinosaures",
-  ]);
-  const [aiDescription, setAiDescription] = useState("");
+  const [aiGender] = useState<ChildGender>(inferred.gender);
+  const [aiPassions, setAiPassions] = useState<string[]>(inferred.passions);
+  const [aiDescription, setAiDescription] = useState(inferred.description);
+  const seenAiTitlesRef = useRef<Set<string>>(new Set());
   const [isLoadingAi, setIsLoadingAi] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<GiftSuggestion[]>([]);
   const [aiEngineLabel, setAiEngineLabel] = useState<string | null>(null);
@@ -360,21 +372,17 @@ export function ParentListCard({
     });
   }
 
-  async function fetchAiSuggestions(
-    customPassions?: string[],
-    excludePreviousSuggestions = false
-  ) {
+  async function fetchAiSuggestions(customPassions?: string[]) {
     setAiError(null);
     setIsLoadingAi(true);
     try {
       const excludeTitles = Array.from(
         new Set([
           ...list.gifts.map((g) => g.title),
-          ...(excludePreviousSuggestions
-            ? aiSuggestions.map((s) => s.title)
-            : []),
+          ...Array.from(seenAiTitlesRef.current),
+          ...aiSuggestions.map((s) => s.title),
         ])
-      );
+      ).slice(0, 60);
 
       let accessToken: string | undefined;
       if (!isDemo) {
@@ -395,7 +403,7 @@ export function ParentListCard({
           ...(isDemo ? {} : { listId: list.id }),
           childName: aiChildName.trim() || inferred.name,
           age: aiAge,
-          gender: "Neutre",
+          gender: aiGender,
           occasion: inferred.occasion,
           passions: customPassions ?? aiPassions,
           description: aiDescription.trim(),
@@ -430,6 +438,9 @@ export function ParentListCard({
         );
         return;
       }
+      for (const s of data.suggestions) {
+        if (s.title) seenAiTitlesRef.current.add(s.title);
+      }
       setAiSuggestions(data.suggestions);
       setAiEngineLabel(data.engineLabel ?? null);
       setAiReasoningSummary(data.reasoningSummary ?? null);
@@ -454,9 +465,6 @@ export function ParentListCard({
     }
     setAddTab(tab);
     setShowAddGift(true);
-    if (tab === "ai" && aiSuggestions.length === 0 && !isLoadingAi) {
-      void fetchAiSuggestions();
-    }
   }
 
   function toggleAiPassion(label: string) {
@@ -466,10 +474,11 @@ export function ParentListCard({
   }
 
   const handleCopyShareUrl = async () => {
+    const encodedSlug = encodeURIComponent(list.slug);
     const url =
       typeof window !== "undefined"
-        ? `${window.location.origin}/liste/${list.slug}`
-        : `https://jolylist.com/liste/${list.slug}`;
+        ? `${window.location.origin}/liste/${encodedSlug}`
+        : `https://jolylist.com/liste/${encodedSlug}`;
     try {
       await navigator.clipboard.writeText(url);
       trackEvent("list_shared", { channel: "copy_link" });
@@ -1316,14 +1325,16 @@ export function ParentListCard({
       </div>
 
       {activeTab === "party" ? (
-        <EventPackStudio
-          list={list}
-          isDemo={isDemo}
-          onDemoChange={onDemoChange}
-          onRefresh={onRefresh}
-          onNotice={onNotice}
-          onOpenUpgradePass={openUpgradeModal}
-        />
+        <div className="min-w-0 max-w-full overflow-hidden">
+          <EventPackStudio
+            list={list}
+            isDemo={isDemo}
+            onDemoChange={onDemoChange}
+            onRefresh={onRefresh}
+            onNotice={onNotice}
+            onOpenUpgradePass={openUpgradeModal}
+          />
+        </div>
       ) : (
         <>
           {/* Paramètres gratuits : Adresse après réservation + Paiement direct (Scénarios 1 & 2) */}
@@ -1622,8 +1633,8 @@ export function ParentListCard({
         <div className="rounded-xl border border-cream-dark bg-cream/55 p-4">
           {addTab === "ai" ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:flex sm:items-start sm:justify-between">
+                <div className="min-w-0 sm:flex-1">
                   <h4 className="font-serif text-base font-bold text-ink">
                     Idées sur mesure
                   </h4>
@@ -1636,15 +1647,25 @@ export function ParentListCard({
                 <button
                   type="button"
                   disabled={isLoadingAi}
-                  onClick={() => void fetchAiSuggestions(undefined, true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                  onClick={() => void fetchAiSuggestions()}
+                  className="col-span-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 sm:order-2 sm:w-auto"
                 >
                   {isLoadingAi ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  Nouvelles idées
+                  {aiSuggestions.length > 0
+                    ? "Nouvelles idées"
+                    : "Trouver des idées"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddGift(false)}
+                  aria-label="Fermer les idées cadeaux"
+                  className="col-start-2 row-start-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-white text-ink shadow-2xs transition hover:border-forest hover:bg-cream sm:order-3"
+                >
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 

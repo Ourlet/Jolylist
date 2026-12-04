@@ -10,6 +10,7 @@ import {
 import {
   EDITORIAL_IMAGES,
   type AgentLog,
+  type ChildGender,
   type GiftList,
   type GiftSuggestion,
   type ListOccasion,
@@ -44,6 +45,9 @@ export interface PublishedListPayload {
   title: string;
   childName: string;
   childAge: number;
+  childGender?: ChildGender;
+  passions?: string[];
+  aiDescription?: string;
   occasion: ListOccasion;
   eventDate: string;
   parentEmail: string;
@@ -157,11 +161,38 @@ export async function savePublishedList(
         share_shipping_on_reserve: Boolean(payload.shareShippingOnReserve),
       };
 
+      const fullInsert = {
+        ...extendedInsert,
+        child_name: payload.childName?.trim() || null,
+        child_age: Number.isFinite(payload.childAge)
+          ? Math.max(0, Math.min(18, Math.round(payload.childAge)))
+          : null,
+        child_gender: payload.childGender ?? "Neutre",
+        child_passions: Array.isArray(payload.passions)
+          ? payload.passions.filter(Boolean).slice(0, 8)
+          : [],
+        ai_description: payload.aiDescription?.trim() || null,
+      };
+
       let { data: insertedList, error: insertListErr } = await client
         .from("lists")
-        .insert(extendedInsert)
+        .insert(fullInsert)
         .select("id, slug")
         .single();
+
+      if (
+        insertListErr &&
+        (insertListErr.code === "42703" ||
+          /does not exist|column/i.test(insertListErr.message))
+      ) {
+        const lot1Retry = await client
+          .from("lists")
+          .insert(extendedInsert)
+          .select("id, slug")
+          .single();
+        insertedList = lot1Retry.data;
+        insertListErr = lot1Retry.error;
+      }
 
       if (
         insertListErr &&
@@ -408,6 +439,11 @@ export interface SupabaseParentList {
   id: string;
   slug: string;
   title: string;
+  childName: string | null;
+  childAge: number | null;
+  childGender: ChildGender | null;
+  childPassions: string[];
+  aiDescription: string | null;
   occasion: string;
   eventDate: string | null;
   status: string;
@@ -563,6 +599,13 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       rsvp_enabled,
       invitation_text,`;
 
+  const childProfileSelect = `
+      child_name,
+      child_age,
+      child_gender,
+      child_passions,
+      ai_description,`;
+
   const giftBaseCols = `
         id,
         position,
@@ -648,10 +691,29 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
     .select(
       `${baseSelect}
       ${lot1ListSelect}
+      ${childProfileSelect}
       ${relationsFullSelect}`
     )
     .eq("parent_id", userRes.user.id)
     .order("created_at", { ascending: false });
+
+  if (
+    error &&
+    (error.code === "42703" ||
+      /does not exist|column/i.test(error.message))
+  ) {
+    const lot1Retry = await client
+      .from("lists")
+      .select(
+        `${baseSelect}
+        ${lot1ListSelect}
+        ${relationsFullSelect}`
+      )
+      .eq("parent_id", userRes.user.id)
+      .order("created_at", { ascending: false });
+    data = lot1Retry.data as typeof data;
+    error = lot1Retry.error;
+  }
 
   if (
     error &&
@@ -808,16 +870,13 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
       .map((g) => {
         const comparedOffers = parseComparedOffersJson(g.compared_offers_json);
-        const rawBestCents = Number(g.best_price_cents ?? 0);
-        const inStockOffers = comparedOffers.filter((o) => o.inStock !== false);
+        const verifiedInStockOffers = comparedOffers.filter(
+          (o) => o.priceVerified === true && o.inStock !== false
+        );
         const bestPriceEuros =
-          Number.isFinite(rawBestCents) && rawBestCents > 0
-            ? Math.round(rawBestCents) / 100
-            : inStockOffers.length > 0
-              ? inStockOffers[0].priceEuros
-              : comparedOffers.length > 0
-                ? comparedOffers[0].priceEuros
-                : null;
+          verifiedInStockOffers.length > 0
+            ? verifiedInStockOffers[0].priceEuros
+            : null;
         const normalizedStatus: SupabaseGiftItem["status"] =
           g.status === "funding" ||
             g.status === "reserved" ||
@@ -895,10 +954,47 @@ export async function fetchParentSupabaseLists(): Promise<SupabaseParentList[]> 
       Number(rowAny.ai_generations_used ?? 0)
     );
 
+    const rawChildGender =
+      typeof rowAny.child_gender === "string"
+        ? rowAny.child_gender.trim()
+        : "";
+    const childGender: ChildGender | null =
+      rawChildGender === "Fille" ||
+      rawChildGender === "Garçon" ||
+      rawChildGender === "Neutre"
+        ? rawChildGender
+        : null;
+    const rawChildAge = Number(rowAny.child_age);
+    const childAge =
+      rowAny.child_age !== null &&
+      rowAny.child_age !== undefined &&
+      Number.isFinite(rawChildAge) &&
+      rawChildAge >= 0 &&
+      rawChildAge <= 18
+        ? Math.round(rawChildAge)
+        : null;
+    const childPassions = Array.isArray(rowAny.child_passions)
+      ? rowAny.child_passions
+          .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+          .slice(0, 8)
+      : [];
+
     return {
       id: row.id as string,
       slug: row.slug as string,
       title: row.title as string,
+      childName:
+        typeof rowAny.child_name === "string" && rowAny.child_name.trim()
+          ? rowAny.child_name.trim()
+          : null,
+      childAge,
+      childGender,
+      childPassions,
+      aiDescription:
+        typeof rowAny.ai_description === "string" &&
+        rowAny.ai_description.trim()
+          ? rowAny.ai_description.trim()
+          : null,
       occasion: row.occasion as string,
       eventDate: (row.event_date as string | null) ?? null,
       status: row.status as string,
@@ -953,6 +1049,8 @@ function parseComparedOffersJson(raw: unknown): ComparedOffer[] {
       url?: unknown;
       inStock?: unknown;
       isRecommended?: unknown;
+      priceVerified?: unknown;
+      verifiedAt?: unknown;
     };
     const merchant =
       typeof obj.merchant === "string" ? obj.merchant.trim() : "";
@@ -964,9 +1062,16 @@ function parseComparedOffersJson(raw: unknown): ComparedOffer[] {
       url: typeof obj.url === "string" && obj.url.trim() ? obj.url.trim() : null,
       inStock: obj.inStock !== false,
       ...(obj.isRecommended ? { isRecommended: true } : {}),
+      priceVerified: obj.priceVerified === true,
+      verifiedAt: typeof obj.verifiedAt === "string" ? obj.verifiedAt : null,
     });
   }
-  return parsed.sort((a, b) => a.priceEuros - b.priceEuros);
+  return parsed.sort((a, b) => {
+    const aVerified = a.priceVerified === true && a.inStock !== false ? 0 : 1;
+    const bVerified = b.priceVerified === true && b.inStock !== false ? 0 : 1;
+    if (aVerified !== bVerified) return aVerified - bVerified;
+    return a.priceEuros - b.priceEuros;
+  });
 }
 
 /**
@@ -1094,16 +1199,13 @@ export async function fetchPublicGiftListBySlug(
             : "funding"
           : "available";
     const comparedOffers = parseComparedOffersJson(g.compared_offers_json);
-    const rawBestCents = Number(g.best_price_cents ?? 0);
-    const inStockOffers = comparedOffers.filter((o) => o.inStock !== false);
+    const verifiedInStockOffers = comparedOffers.filter(
+      (o) => o.priceVerified === true && o.inStock !== false
+    );
     const bestPriceEuros =
-      Number.isFinite(rawBestCents) && rawBestCents > 0
-        ? Math.round(rawBestCents) / 100
-        : inStockOffers.length > 0
-          ? inStockOffers[0].priceEuros
-          : comparedOffers.length > 0
-            ? comparedOffers[0].priceEuros
-            : null;
+      verifiedInStockOffers.length > 0
+        ? verifiedInStockOffers[0].priceEuros
+        : null;
     const fundedAmount =
       status === "reserved" || status === "purchased" || status === "funded"
         ? price

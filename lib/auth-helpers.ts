@@ -53,6 +53,33 @@ export function sanitizeNextPath(
   return candidate;
 }
 
+export interface PasswordStrengthResult {
+  minLength: boolean;
+  hasUppercase: boolean;
+  hasLowercase: boolean;
+  hasDigit: boolean;
+  isValid: boolean;
+}
+
+/**
+ * Évalue les 4 critères de robustesse du mot de passe parent (10 car., A-Z, a-z, 0-9).
+ */
+export function evaluatePasswordStrength(
+  password: string
+): PasswordStrengthResult {
+  const minLength = password.length >= 10;
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasLowercase = /[a-z]/.test(password);
+  const hasDigit = /\d/.test(password);
+  return {
+    minLength,
+    hasUppercase,
+    hasLowercase,
+    hasDigit,
+    isValid: minLength && hasUppercase && hasLowercase && hasDigit,
+  };
+}
+
 /**
  * Traduit les messages d'erreur courants renvoyés par Supabase Auth en français clair.
  */

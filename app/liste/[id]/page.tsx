@@ -115,6 +115,7 @@ async function GuestListLoader({ params }: Pick<PageProps<"/liste/[id]">, "param
       <GuestListClient
         initialList={redactGuestList(getDemoListById(id))}
         isSupabaseList={false}
+        isOwnerPreview={false}
       />
     );
   }
@@ -127,6 +128,7 @@ async function GuestListLoader({ params }: Pick<PageProps<"/liste/[id]">, "param
       <GuestListClient
         initialList={redactGuestList(realList)}
         isSupabaseList={true}
+        isOwnerPreview={false}
       />
     );
   }

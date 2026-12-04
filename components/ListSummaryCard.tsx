@@ -59,10 +59,11 @@ export function ListSummaryCard({
   const tierMeta = TIER_BADGES[list.premiumTier] ?? TIER_BADGES.free;
 
   const handleShare = async () => {
+    const encodedSlug = encodeURIComponent(list.slug);
     const shareUrl =
       typeof window !== "undefined"
-        ? `${window.location.origin}/liste/${list.slug}`
-        : `https://jolylist.com/liste/${list.slug}`;
+        ? `${window.location.origin}/liste/${encodedSlug}`
+        : `https://jolylist.com/liste/${encodedSlug}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       trackEvent("list_shared", { channel: "copy_link" });

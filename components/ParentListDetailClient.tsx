@@ -43,6 +43,7 @@ import {
   EDITORIAL_IMAGES,
   PASSION_TAGS,
   type AgentLog,
+  type ChildGender,
   type GiftSuggestion,
   type ListOccasion,
 } from "@/lib/mock-data";
@@ -114,6 +115,9 @@ const TIER_BADGES: Record<
 function inferChildDetails(list: SupabaseParentList): {
   name: string;
   age: number;
+  gender: ChildGender;
+  passions: string[];
+  description: string;
   occasion: ListOccasion;
 } {
   const ageMatch = list.title.match(/\((\d+)\s*ans?\)/i);
@@ -128,8 +132,16 @@ function inferChildDetails(list: SupabaseParentList): {
     occasion = "Autre";
   }
   return {
-    name: nameMatch?.[1]?.trim() || "Léo",
-    age: ageMatch ? Math.max(1, Math.min(16, Number(ageMatch[1]) || 7)) : 7,
+    name: list.childName?.trim() || nameMatch?.[1]?.trim() || "mon enfant",
+    age:
+      typeof list.childAge === "number" && Number.isFinite(list.childAge)
+        ? list.childAge
+        : ageMatch
+          ? Math.max(0, Math.min(18, Number(ageMatch[1]) || 7))
+          : 7,
+    gender: list.childGender ?? "Neutre",
+    passions: Array.isArray(list.childPassions) ? list.childPassions : [],
+    description: list.aiDescription?.trim() || "",
     occasion,
   };
 }
@@ -201,13 +213,15 @@ export function ParentListDetailClient({
   // Panneau ajout cadeau (IA ou URL)
   const [showAddGift, setShowAddGift] = useState(false);
   const [addTab, setAddTab] = useState<AddGiftTab>("ai");
-  const [aiChildName, setAiChildName] = useState("Léo");
+  const [aiChildName, setAiChildName] = useState(() =>
+    isDemo ? buildDemoParentList().childName || "Léo" : ""
+  );
   const [aiAge, setAiAge] = useState(7);
-  const [aiPassions, setAiPassions] = useState<string[]>([
-    "Espace",
-    "Dinosaures",
-  ]);
+  const [aiGender, setAiGender] = useState<ChildGender>("Neutre");
+  const [aiPassions, setAiPassions] = useState<string[]>([]);
   const [aiDescription, setAiDescription] = useState("");
+  const profileInitializedForListRef = useRef<string | null>(null);
+  const seenAiTitlesRef = useRef<Set<string>>(new Set());
   const [isLoadingAi, setIsLoadingAi] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<GiftSuggestion[]>([]);
   const [aiEngineLabel, setAiEngineLabel] = useState<string | null>(null);
@@ -289,10 +303,15 @@ export function ParentListDetailClient({
     const matched =
       lists.find((l) => l.id === listId || l.slug === listId) ?? null;
     setList(matched);
-    if (matched) {
+    if (matched && profileInitializedForListRef.current !== matched.id) {
+      profileInitializedForListRef.current = matched.id;
+      seenAiTitlesRef.current.clear();
       const inf = inferChildDetails(matched);
       setAiChildName(inf.name);
       setAiAge(inf.age);
+      setAiGender(inf.gender);
+      setAiPassions(inf.passions);
+      setAiDescription(inf.description);
     }
   }, [isDemo, listId]);
 
@@ -342,8 +361,15 @@ export function ParentListDetailClient({
       const demo = buildDemoParentList();
       const inf = inferChildDetails(demo);
       const frameId = window.requestAnimationFrame(() => {
-        setAiChildName(inf.name);
-        setAiAge(inf.age);
+        if (profileInitializedForListRef.current !== demo.id) {
+          profileInitializedForListRef.current = demo.id;
+          seenAiTitlesRef.current.clear();
+          setAiChildName(inf.name);
+          setAiAge(inf.age);
+          setAiGender(inf.gender);
+          setAiPassions(inf.passions);
+          setAiDescription(inf.description);
+        }
         if (giftParam) {
           setActiveDrawerGiftId(giftParam);
         }
@@ -393,10 +419,16 @@ export function ParentListDetailClient({
       const matched =
         lists.find((l) => l.id === listId || l.slug === listId) ?? null;
       setList(matched);
-      if (matched) {
+      setList(matched);
+      if (matched && profileInitializedForListRef.current !== matched.id) {
+        profileInitializedForListRef.current = matched.id;
+        seenAiTitlesRef.current.clear();
         const inf = inferChildDetails(matched);
         setAiChildName(inf.name);
         setAiAge(inf.age);
+        setAiGender(inf.gender);
+        setAiPassions(inf.passions);
+        setAiDescription(inf.description);
       }
 
       if (giftParam) {
@@ -564,10 +596,11 @@ export function ParentListDetailClient({
   );
 
   const handleCopyShareUrl = async () => {
+    const encodedSlug = encodeURIComponent(list.slug);
     const url =
       typeof window !== "undefined"
-        ? `${window.location.origin}/liste/${list.slug}`
-        : `https://jolylist.com/liste/${list.slug}`;
+        ? `${window.location.origin}/liste/${encodedSlug}`
+        : `https://jolylist.com/liste/${encodedSlug}`;
     try {
       await navigator.clipboard.writeText(url);
       trackEvent("list_shared", { channel: "copy_link" });
@@ -601,18 +634,17 @@ export function ParentListDetailClient({
     router.replace("/dashboard");
   };
 
-  const fetchAiSuggestions = async (excludePreviousSuggestions = false) => {
+  const fetchAiSuggestions = async () => {
     setAiError(null);
     setIsLoadingAi(true);
     try {
       const excludeTitles = Array.from(
         new Set([
           ...list.gifts.map((g) => g.title),
-          ...(excludePreviousSuggestions
-            ? aiSuggestions.map((s) => s.title)
-            : []),
+          ...Array.from(seenAiTitlesRef.current),
+          ...aiSuggestions.map((s) => s.title),
         ])
-      );
+      ).slice(0, 60);
 
       let accessToken: string | undefined;
       if (!isDemo) {
@@ -633,7 +665,7 @@ export function ParentListDetailClient({
           ...(isDemo ? {} : { listId: list.id }),
           childName: aiChildName.trim() || inferred.name,
           age: aiAge,
-          gender: "Neutre",
+          gender: aiGender,
           occasion: inferred.occasion,
           passions: aiPassions,
           description: aiDescription.trim(),
@@ -670,6 +702,9 @@ export function ParentListDetailClient({
         return;
       }
 
+      for (const s of data.suggestions) {
+        if (s.title) seenAiTitlesRef.current.add(s.title);
+      }
       setAiSuggestions(
         [...data.suggestions].sort(
           (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
@@ -698,9 +733,6 @@ export function ParentListDetailClient({
     }
     setAddTab(tab);
     setShowAddGift(true);
-    if (tab === "ai" && aiSuggestions.length === 0 && !isLoadingAi) {
-      void fetchAiSuggestions(false);
-    }
   };
 
   const handleExtractUrl = async () => {
@@ -1536,8 +1568,8 @@ export function ParentListDetailClient({
             <div className="rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs">
               {addTab === "ai" ? (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:flex sm:items-start sm:justify-between">
+                    <div className="min-w-0 sm:flex-1">
                       <h2 className="font-serif text-base font-bold text-ink">
                         Idées sur mesure
                       </h2>
@@ -1547,30 +1579,29 @@ export function ParentListDetailClient({
                           : `Formule gratuite : ${Math.min(1, list.aiGenerationsUsed)} / 1 sélection d'idées utilisée sur cette liste.`}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isLoadingAi}
-                        onClick={() => void fetchAiSuggestions(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                      >
-                        {isLoadingAi ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        Nouvelles idées
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowAddGift(false)}
-                        aria-label="Fermer les idées cadeaux"
-                        className="inline-flex items-center gap-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1.5 text-xs font-semibold text-muted hover:text-ink"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Fermer
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingAi}
+                      onClick={() => void fetchAiSuggestions()}
+                      className="col-span-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 sm:order-2 sm:w-auto"
+                    >
+                      {isLoadingAi ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      {aiSuggestions.length > 0
+                        ? "Nouvelles idées"
+                        : "Trouver des idées"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddGift(false)}
+                      aria-label="Fermer les idées cadeaux"
+                      className="col-start-2 row-start-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-white text-ink shadow-2xs transition hover:border-forest hover:bg-cream sm:order-3"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -2417,9 +2448,9 @@ export function ParentListDetailClient({
 
       {/* ONGLET 3 : PARTICIPATIONS, RSVP & FÊTE */}
       {activeTab === "activity" && (
-        <section className="space-y-6">
+        <section className="min-w-0 max-w-full space-y-6">
           {/* Participations directes & actions rapides */}
-          <div className="rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs text-xs">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-cream-dark bg-white p-5 text-xs shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-dark pb-3">
               <div>
                 <h2 className="font-serif text-lg font-bold text-ink">

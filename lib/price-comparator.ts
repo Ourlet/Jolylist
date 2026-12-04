@@ -5,7 +5,11 @@ import {
   type ComparedOffer,
   type PurchaseProposal,
 } from "@/lib/concierge";
-import { isSafeHttpsProductUrl, sanitizePromptText } from "@/lib/security";
+import {
+  isSafeHttpsProductUrl,
+  safeFetchPublicHtml,
+  sanitizePromptText,
+} from "@/lib/security";
 
 export const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -66,9 +70,370 @@ export function normalizePriceCacheKey(title: string): {
   };
 }
 
-function normalizeCachedOffers(rawOffers: unknown): ComparedOffer[] {
-  if (!Array.isArray(rawOffers)) return [];
+const TITLE_STOP_WORDS = new Set([
+  "pour",
+  "avec",
+  "sans",
+  "dans",
+  "chez",
+  "des",
+  "les",
+  "une",
+  "mon",
+  "mes",
+  "jeu",
+  "jeux",
+  "jouet",
+  "jouets",
+  "coffret",
+  "kit",
+  "set",
+  "pack",
+  "cadeau",
+  "cadeaux",
+]);
+
+const ACCESSORY_KEYWORDS = [
+  "recharge",
+  "recharges",
+  "accessoire",
+  "accessoires",
+  "boite vide",
+  "housse",
+  "housses",
+  "etui",
+  "etuis",
+  "pile",
+  "piles",
+  "piece detachee",
+  "pieces detachees",
+  "autocollant",
+  "autocollants",
+  "sticker",
+  "stickers",
+  "porte-cles",
+  "porte cles",
+  "miniature",
+  "notice",
+  "cable",
+  "cables",
+  "coque",
+];
+
+const BOT_WALL_PATTERNS = [
+  /just a moment/i,
+  /attention required/i,
+  /access denied/i,
+  /captcha/i,
+  /robot check/i,
+  /403 forbidden/i,
+  /enable javascript and cookies/i,
+];
+
+function normalizeCompareText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function extractSignificantTokens(normalized: string): string[] {
+  return Array.from(
+    new Set(
+      normalized
+        .split(" ")
+        .filter((tok) => tok.length >= 3 && !TITLE_STOP_WORDS.has(tok))
+    )
+  );
+}
+
+function parsePriceNumber(raw: unknown): number | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 && raw < 50_000
+      ? Math.round(raw * 100) / 100
+      : undefined;
+  }
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw
+    .replace(/[\s\u00A0]/g, "")
+    .replace(/€/g, "")
+    .replace(",", ".");
+  const match = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
+  if (!match) return undefined;
+  const num = Number.parseFloat(match[1]);
+  if (!Number.isFinite(num) || num <= 0 || num >= 50_000) return undefined;
+  return Math.round(num * 100) / 100;
+}
+
+function isAcceptableCurrency(rawCurrency: unknown): boolean {
+  if (typeof rawCurrency !== "string" || !rawCurrency.trim()) return true;
+  return rawCurrency.trim().toUpperCase() === "EUR";
+}
+
+function extractOfferPriceFromNode(offerNode: unknown): number | undefined {
+  if (!offerNode || typeof offerNode !== "object") return undefined;
+  const obj = offerNode as Record<string, unknown>;
+  if (!isAcceptableCurrency(obj.priceCurrency)) return undefined;
+
+  const direct = parsePriceNumber(obj.price ?? obj.lowPrice);
+  if (direct !== undefined) return direct;
+
+  if (obj.priceSpecification && typeof obj.priceSpecification === "object") {
+    const spec = obj.priceSpecification as Record<string, unknown>;
+    if (!isAcceptableCurrency(spec.priceCurrency)) return undefined;
+    return parsePriceNumber(spec.price ?? spec.minPrice);
+  }
+  return undefined;
+}
+
+function extractProductFromJsonLd(html: string): {
+  title?: string;
+  price?: number;
+} {
+  const matches = html.matchAll(
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
+  );
+
+  for (const m of matches) {
+    try {
+      const raw = JSON.parse(m[1]) as unknown;
+      const queue: unknown[] = Array.isArray(raw) ? [...raw] : [raw];
+      while (queue.length > 0) {
+        const node = queue.shift();
+        if (!node || typeof node !== "object") continue;
+        const obj = node as Record<string, unknown>;
+        if (Array.isArray(obj["@graph"])) {
+          queue.push(...(obj["@graph"] as unknown[]));
+        }
+        const typeVal = obj["@type"];
+        const isProduct =
+          typeVal === "Product" ||
+          (Array.isArray(typeVal) && typeVal.includes("Product"));
+        if (!isProduct) continue;
+
+        const title =
+          typeof obj.name === "string" && obj.name.trim()
+            ? obj.name.trim()
+            : undefined;
+
+        const rawOffers = Array.isArray(obj.offers)
+          ? obj.offers
+          : obj.offers
+            ? [obj.offers]
+            : [];
+
+        const inStockPrices: number[] = [];
+        const allPrices: number[] = [];
+        for (const o of rawOffers) {
+          const p = extractOfferPriceFromNode(o);
+          if (p === undefined) continue;
+          allPrices.push(p);
+          const avail =
+            o && typeof o === "object"
+              ? String((o as Record<string, unknown>).availability ?? "")
+              : "";
+          if (!avail || /instock/i.test(avail)) {
+            inStockPrices.push(p);
+          }
+        }
+
+        const chosenPrice =
+          inStockPrices.length > 0
+            ? Math.min(...inStockPrices)
+            : allPrices.length > 0
+              ? Math.min(...allPrices)
+              : undefined;
+
+        return { title, price: chosenPrice };
+      }
+    } catch {
+      // Ignorer un bloc JSON-LD malformé
+    }
+  }
+  return {};
+}
+
+function extractMetaTagPrice(html: string): number | undefined {
+  const currencyMatch = html.match(
+    /<meta[^>]+(?:property|name)=["'](?:product:price:currency|og:price:currency)["'][^>]+content=["']([^"']+)["']/i
+  );
+  if (currencyMatch && !isAcceptableCurrency(currencyMatch[1])) {
+    return undefined;
+  }
+
+  const patterns = [
+    /<meta[^>]+(?:property|name)=["']product:price:amount["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']product:price:amount["']/i,
+    /<meta[^>]+(?:property|name)=["']og:price:amount["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:price:amount["']/i,
+    /<meta[^>]+itemprop=["']price["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']price["']/i,
+  ];
+  for (const pat of patterns) {
+    const match = html.match(pat);
+    if (match?.[1]) {
+      const parsed = parsePriceNumber(match[1]);
+      if (parsed !== undefined) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function extractHtmlTitle(html: string): string | null {
+  const ogMatch =
+    html.match(
+      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
+    ) ??
+    html.match(
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i
+    );
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const raw = ogMatch?.[1] ?? titleMatch?.[1] ?? "";
+  const clean = sanitizePromptText(raw.replace(/<[^>]+>/g, " "), 200);
+  return clean || null;
+}
+
+function isPageCoherentWithGift(
+  giftTitle: string,
+  pageTitle: string | null,
+  pagePrice: number | undefined,
+  targetPriceEuros: number
+): boolean {
+  if (!pageTitle) return true;
+  const giftNorm = normalizeCompareText(giftTitle);
+  const pageNorm = normalizeCompareText(pageTitle);
+  if (!pageNorm) return true;
+
+  const effectivePrice = pagePrice ?? targetPriceEuros;
+  const hasForeignAccessoryKeyword = ACCESSORY_KEYWORDS.some(
+    (kw) => pageNorm.includes(kw) && !giftNorm.includes(kw)
+  );
+  if (hasForeignAccessoryKeyword && effectivePrice < targetPriceEuros * 0.65) {
+    return false;
+  }
+
+  const giftTokens = extractSignificantTokens(giftNorm);
+  const pageTokens = extractSignificantTokens(pageNorm);
+  if (giftTokens.length >= 2 && pageTokens.length >= 1) {
+    let shared = 0;
+    for (const gt of giftTokens) {
+      if (
+        pageTokens.some(
+          (pt) =>
+            pt === gt ||
+            (gt.length >= 5 && pt.includes(gt)) ||
+            (pt.length >= 5 && gt.includes(pt))
+        )
+      ) {
+        shared += 1;
+      }
+    }
+    if (shared === 0) return false;
+    if (giftTokens.length >= 3 && shared / giftTokens.length < 0.35) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Vérifie directement la page marchande cible (JSON-LD `Product` / balises meta `price:amount`)
+ * et rejette les pages d'accessoires ou les prix anormalement bas non prouvés.
+ */
+async function verifyOfferOnTargetPage(
+  offer: ComparedOffer,
+  giftTitle: string,
+  targetPriceEuros: number
+): Promise<ComparedOffer | null> {
+  if (!offer.url) {
+    if (offer.priceEuros < targetPriceEuros * 0.45) {
+      return null;
+    }
+    return {
+      ...offer,
+      priceVerified: false,
+      verifiedAt: null,
+    };
+  }
+
+  try {
+    const fetched = await safeFetchPublicHtml(offer.url, 6500, 450_000);
+    if (fetched.ok && fetched.html) {
+      const ld = extractProductFromJsonLd(fetched.html);
+      const pageTitle = ld.title || extractHtmlTitle(fetched.html);
+      const isBotWall =
+        Boolean(pageTitle) &&
+        BOT_WALL_PATTERNS.some((pat) => pat.test(pageTitle!));
+
+      if (!isBotWall) {
+        const structuredPrice = ld.price ?? extractMetaTagPrice(fetched.html);
+        if (
+          !isPageCoherentWithGift(
+            giftTitle,
+            pageTitle,
+            structuredPrice ?? offer.priceEuros,
+            targetPriceEuros
+          )
+        ) {
+          return null;
+        }
+
+        if (
+          structuredPrice !== undefined &&
+          Number.isFinite(structuredPrice) &&
+          structuredPrice > 0 &&
+          structuredPrice < 50_000
+        ) {
+          if (targetPriceEuros > 5 && structuredPrice < targetPriceEuros * 0.25) {
+            return null;
+          }
+          const verifiedAt = new Date().toISOString();
+          return {
+            ...offer,
+            priceEuros: structuredPrice,
+            priceVerified: true,
+            verifiedAt,
+          };
+        }
+      }
+    }
+  } catch {
+    // Basculer en mode lien non vérifié ci-dessous
+  }
+
+  if (offer.priceEuros < targetPriceEuros * 0.45) {
+    return null;
+  }
+
+  return {
+    ...offer,
+    priceVerified: false,
+    verifiedAt: null,
+  };
+}
+
+function sortOffersByVerification(offers: ComparedOffer[]): ComparedOffer[] {
+  return [...offers].sort((a, b) => {
+    const aVerified = a.priceVerified === true && a.inStock !== false ? 0 : 1;
+    const bVerified = b.priceVerified === true && b.inStock !== false ? 0 : 1;
+    if (aVerified !== bVerified) return aVerified - bVerified;
+    return a.priceEuros - b.priceEuros;
+  });
+}
+
+function normalizeCachedOffers(rawOffers: unknown): {
+  offers: ComparedOffer[];
+  hasLegacyUnverifiedSchema: boolean;
+} {
+  if (!Array.isArray(rawOffers)) {
+    return { offers: [], hasLegacyUnverifiedSchema: false };
+  }
   const clean: ComparedOffer[] = [];
+  let hasLegacyUnverifiedSchema = false;
+
   for (const item of rawOffers) {
     if (!item || typeof item !== "object") continue;
     const raw = item as {
@@ -77,7 +442,12 @@ function normalizeCachedOffers(rawOffers: unknown): ComparedOffer[] {
       url?: unknown;
       inStock?: unknown;
       isRecommended?: unknown;
+      priceVerified?: unknown;
+      verifiedAt?: unknown;
     };
+    if (typeof raw.priceVerified !== "boolean") {
+      hasLegacyUnverifiedSchema = true;
+    }
     const merchant = sanitizePromptText(raw.merchant, 60);
     const priceEuros = Number(raw.priceEuros);
     if (!merchant || !Number.isFinite(priceEuros) || priceEuros <= 0) continue;
@@ -86,10 +456,17 @@ function normalizeCachedOffers(rawOffers: unknown): ComparedOffer[] {
       priceEuros: Math.round(priceEuros * 100) / 100,
       url: isSafeHttpsProductUrl(raw.url) ?? null,
       inStock: raw.inStock !== false,
-      ...(raw.isRecommended ? { isRecommended: true } : {}),
+      ...(raw.isRecommended && raw.priceVerified === true
+        ? { isRecommended: true }
+        : {}),
+      priceVerified: raw.priceVerified === true,
+      verifiedAt: typeof raw.verifiedAt === "string" ? raw.verifiedAt : null,
     });
   }
-  return clean.sort((a, b) => a.priceEuros - b.priceEuros);
+  return {
+    offers: sortOffersByVerification(clean),
+    hasLegacyUnverifiedSchema,
+  };
 }
 
 /**
@@ -141,36 +518,39 @@ export async function compareGiftPricesWithCache(
       ? cachedRow.compared_offers_json
       : cachedRow?.offers_json;
 
-  const cachedOffers = normalizeCachedOffers(rawCachedOffers);
-  if (cachedRow && cachedOffers.length > 0) {
-    const inStockOffers = cachedOffers.filter((o) => o.inStock !== false);
+  const { offers: cachedOffers, hasLegacyUnverifiedSchema } =
+    normalizeCachedOffers(rawCachedOffers);
+  if (cachedRow && cachedOffers.length > 0 && !hasLegacyUnverifiedSchema) {
+    const verifiedInStock = cachedOffers.filter(
+      (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+    );
     const bestOffer =
-      cachedOffers.find((o) => o.isRecommended) ??
-      inStockOffers[0] ??
+      verifiedInStock.find((o) => o.isRecommended) ??
+      verifiedInStock[0] ??
       cachedOffers[0];
-    const lowestEuros =
-      inStockOffers[0]?.priceEuros ?? cachedOffers[0]?.priceEuros ?? priceEuros;
-    const computedBestCents = Math.max(100, Math.round(lowestEuros * 100));
-    const bestPriceCents =
-      typeof cachedRow.best_price_cents === "number" && cachedRow.best_price_cents > 0
-        ? Math.min(cachedRow.best_price_cents, computedBestCents)
-        : computedBestCents;
+    const bestPriceCents = verifiedInStock[0]
+      ? Math.max(100, Math.round(verifiedInStock[0].priceEuros * 100))
+      : 0;
     const savingsEuros =
-      bestPriceCents < safePriceCents
+      bestPriceCents > 0 && bestPriceCents < safePriceCents
         ? Math.round(safePriceCents - bestPriceCents) / 100
         : 0;
     const nowIso = new Date().toISOString();
 
-    const agentLogDetail = `Offres récentes vérifiées (${cachedOffers.length} boutique(s) comparée(s)).`;
+    const agentLogDetail =
+      verifiedInStock.length > 0
+        ? `Offres récentes vérifiées (${verifiedInStock.length}/${cachedOffers.length} boutique(s) confirmée(s)).`
+        : `Liens boutiques prêts (${cachedOffers.length} boutique(s) comparée(s)).`;
     const proposal: PurchaseProposal = {
       checkedAt: nowIso,
       source: "price-cache-24h",
       recommendedMerchant: bestOffer?.merchant ?? input.merchant,
-      recommendedPriceEuros: bestOffer?.priceEuros ?? lowestEuros,
+      recommendedPriceEuros: bestOffer?.priceEuros ?? priceEuros,
       recommendedUrl: bestOffer?.url ?? input.externalUrl ?? null,
       savingsEuros,
       stockConfirmed: bestOffer ? bestOffer.inStock !== false : true,
-      badge: "Prix vérifiés",
+      badge:
+        verifiedInStock.length > 0 ? "Prix vérifiés" : "Boutiques comparées",
       agentLogDetail,
       offers: cachedOffers,
     };
@@ -180,7 +560,7 @@ export async function compareGiftPricesWithCache(
         .from("gifts")
         .update({
           compared_offers_json: cachedOffers,
-          best_price_cents: bestPriceCents,
+          best_price_cents: bestPriceCents > 0 ? bestPriceCents : null,
           offers_updated_at: nowIso,
           updated_at: nowIso,
         })
@@ -192,7 +572,8 @@ export async function compareGiftPricesWithCache(
         status: "done",
         title: `Comparatif instantané : ${input.giftTitle}`,
         detail: agentLogDetail,
-        badge: "Prix récents",
+        badge:
+          verifiedInStock.length > 0 ? "Prix vérifiés" : "Liens marchands",
       }),
     ]);
 
@@ -245,7 +626,7 @@ export async function compareGiftPricesWithCache(
     }
   }
 
-  const proposal = buildStructuredProposal({
+  const rawProposal = buildStructuredProposal({
     giftTitle: input.giftTitle,
     targetPriceEuros: priceEuros,
     defaultMerchant: input.merchant,
@@ -260,99 +641,91 @@ export async function compareGiftPricesWithCache(
     comparedOffers: n8nData?.comparedOffers,
   });
 
-  const inStockOffers = proposal.offers.filter(
-    (o) => o.inStock !== false && o.priceEuros > 0
+  // Vérification réelle sur les pages cibles (JSON-LD Product / meta price + anti-accessoire)
+  const verifiedResults = await Promise.all(
+    rawProposal.offers.map((offer) =>
+      verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
+    )
   );
-  const lowestPriceEuros =
-    inStockOffers[0]?.priceEuros ?? proposal.offers[0]?.priceEuros ?? priceEuros;
-  const bestPriceCents = Math.max(100, Math.round(lowestPriceEuros * 100));
+  const filteredOffers = sortOffersByVerification(
+    verifiedResults
+      .filter((o): o is ComparedOffer => Boolean(o))
+      .map((o) => ({ ...o, isRecommended: false }))
+  );
+
+  // Toujours conserver au moins l'offre parent d'origine en secours si toutes ont été filtrées
+  const finalOffers: ComparedOffer[] =
+    filteredOffers.length > 0
+      ? filteredOffers
+      : [
+          {
+            merchant: input.merchant,
+            priceEuros,
+            url: isSafeHttpsProductUrl(input.externalUrl) ?? null,
+            inStock: true,
+            priceVerified: false,
+            verifiedAt: null,
+          },
+        ];
+
+  const firstVerifiedIdx = finalOffers.findIndex(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
+  if (firstVerifiedIdx >= 0) {
+    finalOffers[firstVerifiedIdx] = {
+      ...finalOffers[firstVerifiedIdx],
+      isRecommended: true,
+    };
+  }
+
+  const verifiedInStock = finalOffers.filter(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
+  const bestOffer =
+    verifiedInStock[0] ?? finalOffers[0];
+  const bestPriceCents = verifiedInStock[0]
+    ? Math.max(100, Math.round(verifiedInStock[0].priceEuros * 100))
+    : 0;
   const savingsEuros =
-    bestPriceCents < safePriceCents
+    bestPriceCents > 0 && bestPriceCents < safePriceCents
       ? Math.round(safePriceCents - bestPriceCents) / 100
       : 0;
   const nowIso = new Date().toISOString();
 
+  const proposal: PurchaseProposal = {
+    ...rawProposal,
+    checkedAt: nowIso,
+    recommendedMerchant: bestOffer?.merchant ?? input.merchant,
+    recommendedPriceEuros: bestOffer?.priceEuros ?? priceEuros,
+    recommendedUrl: bestOffer?.url ?? input.externalUrl ?? null,
+    savingsEuros,
+    stockConfirmed: bestOffer ? bestOffer.inStock !== false : true,
+    badge:
+      verifiedInStock.length > 0 ? "Prix vérifiés" : "Boutiques comparées",
+    offers: finalOffers,
+  };
+
   const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
 
-  // Ne mettre en cache mutualisé QUE les offres vérifiées retournées par l'agent n8n,
+  // Ne mettre en cache mutualisé QUE les offres issues de l'agent n8n et vérifiées,
   // jamais les données fournies par l'appelant (`defaultUrl` / `targetPriceEuros`).
   const cacheableOffers: ComparedOffer[] = (() => {
     if (source !== "n8n-purchase-agent" || !n8nData) return [];
 
-    const byMerchant = new Map<string, ComparedOffer>();
-    const addVerified = (
-      rawMerchant: unknown,
-      rawPrice: unknown,
-      rawUrl: unknown,
-      inStock = true,
-      isRecommended = false
-    ) => {
-      const cleanMerchant = sanitizePromptText(rawMerchant, 60);
-      const numericPrice = Number(rawPrice);
-      const cleanUrl = isSafeHttpsProductUrl(rawUrl) ?? null;
-      if (
-        !cleanMerchant ||
-        !Number.isFinite(numericPrice) ||
-        numericPrice <= 0 ||
-        !cleanUrl ||
-        (safeCallerUrl && cleanUrl === safeCallerUrl)
-      ) {
-        return;
-      }
-      const key = cleanMerchant.toLowerCase();
-      if (!byMerchant.has(key)) {
-        byMerchant.set(key, {
-          merchant: cleanMerchant,
-          priceEuros: Math.round(numericPrice * 100) / 100,
-          url: cleanUrl,
-          inStock,
-          ...(isRecommended ? { isRecommended: true } : {}),
-        });
-      }
-    };
-
-    if (Array.isArray(n8nData.comparedOffers)) {
-      for (const raw of n8nData.comparedOffers) {
-        if (!raw || typeof raw !== "object") continue;
-        const candidate = raw as {
-          merchant?: unknown;
-          priceEuros?: unknown;
-          price?: unknown;
-          url?: unknown;
-          inStock?: unknown;
-        };
-        addVerified(
-          candidate.merchant,
-          candidate.priceEuros ?? candidate.price,
-          candidate.url,
-          candidate.inStock !== false,
-          false
-        );
-      }
-    }
-
-    addVerified(
-      n8nData.verifiedMerchant,
-      n8nData.verifiedPriceEuros,
-      n8nData.verifiedUrl,
-      n8nData.stockConfirmed !== false,
-      true
-    );
-
-    return Array.from(byMerchant.values()).sort(
-      (a, b) => a.priceEuros - b.priceEuros
+    return finalOffers.filter(
+      (o) => Boolean(o.url) && (!safeCallerUrl || o.url !== safeCallerUrl)
     );
   })();
 
   const upsertPriceCache = async () => {
     if (cacheableOffers.length === 0) return;
 
-    const cacheInStock = cacheableOffers.filter(
-      (o) => o.inStock !== false && o.priceEuros > 0
+    const cacheVerified = cacheableOffers.filter(
+      (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
     );
-    const cacheLowest =
-      cacheInStock[0]?.priceEuros ?? cacheableOffers[0]?.priceEuros ?? priceEuros;
-    const cacheBestPriceCents = Math.max(100, Math.round(cacheLowest * 100));
+    const cacheBestPriceCents = cacheVerified[0]
+      ? Math.max(100, Math.round(cacheVerified[0].priceEuros * 100))
+      : null;
 
     const { error: dualErr } = await supabaseAdmin
       .from("product_price_cache")
@@ -390,7 +763,7 @@ export async function compareGiftPricesWithCache(
       .from("gifts")
       .update({
         compared_offers_json: proposal.offers,
-        best_price_cents: bestPriceCents,
+        best_price_cents: bestPriceCents > 0 ? bestPriceCents : null,
         offers_updated_at: nowIso,
         updated_at: nowIso,
       })
@@ -402,7 +775,8 @@ export async function compareGiftPricesWithCache(
       status: "done",
       title: `Comparatif multi-marchands : ${input.giftTitle}`,
       detail: proposal.agentLogDetail,
-      badge: "Prix comparés",
+      badge:
+        verifiedInStock.length > 0 ? "Prix vérifiés" : "Boutiques comparées",
     }),
   ]);
 

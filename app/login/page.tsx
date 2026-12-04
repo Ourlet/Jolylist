@@ -5,7 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { JolylistLogo } from "@/components/JolylistLogo";
-import { sanitizeNextPath, translateAuthError } from "@/lib/auth-helpers";
+import { PasswordCriteriaChecklist } from "@/components/PasswordCriteriaChecklist";
+import {
+  evaluatePasswordStrength,
+  sanitizeNextPath,
+  translateAuthError,
+} from "@/lib/auth-helpers";
 import {
   getSupabaseClient,
   isSupabaseConfigured,
@@ -22,6 +27,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "error" | "success";
@@ -126,22 +133,27 @@ export default function LoginPage() {
       return;
     }
 
-    const minLength = mode === "signup" ? 10 : 6;
-    if (password.length < minLength) {
+    if (mode === "signup") {
+      if (!evaluatePasswordStrength(password).isValid) {
+        setPasswordTouched(true);
+        setFeedback({
+          type: "error",
+          text: "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre).",
+        });
+        return;
+      }
+      if (password !== confirmPassword) {
+        setConfirmTouched(true);
+        setFeedback({
+          type: "error",
+          text: "Les deux mots de passe ne correspondent pas.",
+        });
+        return;
+      }
+    } else if (password.length < 6) {
       setFeedback({
         type: "error",
-        text:
-          mode === "signup"
-            ? "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
-            : `Le mot de passe doit contenir au moins ${minLength} caractères.`,
-      });
-      return;
-    }
-
-    if (mode === "signup" && password !== confirmPassword) {
-      setFeedback({
-        type: "error",
-        text: "Les deux mots de passe ne correspondent pas.",
+        text: "Le mot de passe doit contenir au moins 6 caractères.",
       });
       return;
     }
@@ -232,6 +244,8 @@ export default function LoginPage() {
                 onClick={() => {
                   setMode("signin");
                   setFeedback(null);
+                  setPasswordTouched(false);
+                  setConfirmTouched(false);
                 }}
                 className={cn(
                   "rounded-sm py-2 text-xs font-semibold transition-colors",
@@ -247,6 +261,8 @@ export default function LoginPage() {
                 onClick={() => {
                   setMode("signup");
                   setFeedback(null);
+                  setPasswordTouched(false);
+                  setConfirmTouched(false);
                 }}
                 className={cn(
                   "rounded-sm py-2 text-xs font-semibold transition-colors",
@@ -298,13 +314,25 @@ export default function LoginPage() {
                 }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onBlur={() => {
+                  if (mode === "signup") {
+                    setPasswordTouched(true);
+                  }
+                }}
                 aria-label="Mot de passe"
                 placeholder={
                   mode === "signup"
                     ? "Mot de passe (min. 10 caractères)"
                     : "Mot de passe"
                 }
-                className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
+                className={cn(
+                  "w-full rounded-xl border bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest",
+                  mode === "signup" &&
+                    passwordTouched &&
+                    !evaluatePasswordStrength(password).isValid
+                    ? "border-terracotta"
+                    : "border-cream-dark"
+                )}
               />
 
               {mode === "signup" && (
@@ -315,14 +343,23 @@ export default function LoginPage() {
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
+                    onBlur={() => setConfirmTouched(true)}
                     aria-label="Confirmer le mot de passe"
                     placeholder="Confirmer le mot de passe"
-                    className="w-full rounded-xl border border-cream-dark bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest"
+                    className={cn(
+                      "w-full rounded-xl border bg-white px-4 py-3 text-sm text-ink outline-none focus:border-forest",
+                      confirmTouched &&
+                        (!confirmPassword || confirmPassword !== password)
+                        ? "border-terracotta"
+                        : "border-cream-dark"
+                    )}
                   />
-                  <p className="text-[11px] leading-snug text-muted">
-                    Min. 10 caractères, avec au moins une majuscule, une minuscule
-                    et un chiffre.
-                  </p>
+                  <PasswordCriteriaChecklist
+                    password={password}
+                    touched={passwordTouched}
+                    confirmPassword={confirmPassword}
+                    confirmTouched={confirmTouched}
+                  />
                 </>
               )}
 

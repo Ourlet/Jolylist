@@ -43,6 +43,7 @@ import { cn, formatEuro, toSafeHttpsUrl } from "@/lib/utils";
 interface GuestListClientProps {
   initialList: GiftList;
   isSupabaseList?: boolean;
+  isOwnerPreview?: boolean;
 }
 
 type GuestGiftStatus =
@@ -146,7 +147,12 @@ function resolveInitialFundedCents(gift: GiftSuggestion): number {
 
 function buildDisplayOffers(gift: GiftSuggestion): ComparedOffer[] {
   if (Array.isArray(gift.comparedOffers) && gift.comparedOffers.length > 0) {
-    return [...gift.comparedOffers].sort((a, b) => a.priceEuros - b.priceEuros);
+    return [...gift.comparedOffers].sort((a, b) => {
+      const aVerified = a.priceVerified === true && a.inStock !== false ? 0 : 1;
+      const bVerified = b.priceVerified === true && b.inStock !== false ? 0 : 1;
+      if (aVerified !== bVerified) return aVerified - bVerified;
+      return a.priceEuros - b.priceEuros;
+    });
   }
   return [
     {
@@ -154,20 +160,35 @@ function buildDisplayOffers(gift: GiftSuggestion): ComparedOffer[] {
       priceEuros: gift.price,
       url: gift.externalUrl ?? null,
       inStock: true,
-      isRecommended: true,
+      isRecommended: false,
+      priceVerified: false,
     },
   ];
 }
 
 function getBestOfferPrice(
-  gift: GiftSuggestion,
+  _gift: GiftSuggestion,
   offers: ComparedOffer[]
 ): number | null {
-  if (typeof gift.bestPriceEuros === "number" && gift.bestPriceEuros > 0) {
-    return gift.bestPriceEuros;
-  }
-  const inStock = offers.filter((o) => o.inStock !== false);
-  return inStock[0]?.priceEuros ?? offers[0]?.priceEuros ?? null;
+  const verifiedInStock = offers.filter(
+    (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
+  );
+  if (verifiedInStock.length === 0) return null;
+  return verifiedInStock.reduce(
+    (min, o) => (o.priceEuros < min ? o.priceEuros : min),
+    verifiedInStock[0].priceEuros
+  );
+}
+
+function formatOfferDateFr(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 }
 
 const QUICK_PLEDGE_AMOUNTS = [20, 30, 40, 50] as const;
@@ -175,6 +196,7 @@ const QUICK_PLEDGE_AMOUNTS = [20, 30, 40, 50] as const;
 export function GuestListClient({
   initialList,
   isSupabaseList = false,
+  isOwnerPreview: initialIsOwnerPreview = false,
 }: GuestListClientProps) {
   const router = useRouter();
   const [drawerGiftId, setDrawerGiftId] = useState<string | null>(null);
@@ -223,8 +245,11 @@ export function GuestListClient({
     childrenCount: number;
   } | null>(null);
 
-  // Aperçu parent
-  const [isOwnerPreview, setIsOwnerPreview] = useState<boolean>(false);
+  // Aperçu parent (strictement vérifié par session Supabase propriétaire)
+  const [isOwnerPreview, setIsOwnerPreview] = useState<boolean>(
+    Boolean(initialIsOwnerPreview) && isSupabaseList
+  );
+  const [manageNotice, setManageNotice] = useState<string | null>(null);
 
   // Filtres allégés (< 8 cadeaux => uniquement "Masquer les cadeaux déjà réservés" si >= 1 pris)
   const [hideTaken, setHideTaken] = useState<boolean>(false);
@@ -241,24 +266,53 @@ export function GuestListClient({
 
     let active = true;
     async function checkListOwnership() {
-      const { data: userRes } = await client!.auth.getUser();
-      if (!active || !userRes.user) {
+      try {
+        const { data: sessionRes, error: sessionErr } =
+          await client!.auth.getSession();
+        if (
+          !active ||
+          sessionErr ||
+          !sessionRes.session?.access_token ||
+          !sessionRes.session.user?.id
+        ) {
+          if (active) setIsOwnerPreview(false);
+          return;
+        }
+
+        const { data: userRes, error: userErr } = await client!.auth.getUser();
+        if (!active || userErr || !userRes.user?.id) {
+          if (active) setIsOwnerPreview(false);
+          return;
+        }
+
+        const { data: owned, error: ownedErr } = await client!
+          .from("lists")
+          .select("id, parent_id")
+          .eq("id", initialList.id)
+          .eq("parent_id", userRes.user.id)
+          .maybeSingle();
+
+        if (active) {
+          setIsOwnerPreview(
+            !ownedErr &&
+              Boolean(
+                owned &&
+                  owned.id === initialList.id &&
+                  owned.parent_id === userRes.user.id
+              )
+          );
+        }
+      } catch {
         if (active) setIsOwnerPreview(false);
-        return;
-      }
-      const { data: owned } = await client!
-        .from("lists")
-        .select("id")
-        .eq("id", initialList.id)
-        .eq("parent_id", userRes.user.id)
-        .maybeSingle();
-      if (active) {
-        setIsOwnerPreview(Boolean(owned));
       }
     }
     void checkListOwnership();
 
-    const { data: sub } = client.auth.onAuthStateChange(() => {
+    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        if (active) setIsOwnerPreview(false);
+        return;
+      }
       void checkListOwnership();
     });
 
@@ -268,10 +322,11 @@ export function GuestListClient({
     };
   }, [initialList.id, isSupabaseList]);
 
-  // Charger les participations/réservations enregistrées localement + deep-link ?gift=
+  // Charger les participations/réservations enregistrées localement + deep-links (?gift=, ?participation=&cancelToken=)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    let cancelled = false;
     const loaded: Record<string, LocalParticipationRecord> = {};
     for (const gift of initialList.gifts) {
       try {
@@ -346,22 +401,178 @@ export function GuestListClient({
       ? initialList.gifts.find((g) => g.id === giftParam) ?? null
       : null;
 
-    if (params.has("cancelToken")) {
-      params.delete("cancelToken");
+    const participationParam = (
+      params.get("participation") ??
+      params.get("participationId") ??
+      ""
+    ).trim();
+    const tokenParam = (
+      params.get("cancelToken") ??
+      params.get("token") ??
+      ""
+    ).trim();
+
+    let urlDirty = false;
+    for (const sensitiveKey of [
+      "cancelToken",
+      "token",
+      "participation",
+      "participationId",
+      "preview",
+    ]) {
+      if (params.has(sensitiveKey)) {
+        params.delete(sensitiveKey);
+        urlDirty = true;
+      }
+    }
+    if (urlDirty) {
       const nextQuery = params.toString();
       const scrubbedUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
       window.history.replaceState({}, "", scrubbedUrl);
     }
 
     const frameId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
       setLocalParticipations(loaded);
       if (matchedGift) {
         setDrawerGiftId(matchedGift.id);
       }
     });
 
-    return () => window.cancelAnimationFrame(frameId);
-  }, [initialList.gifts]);
+    if (isSupabaseList && participationParam && tokenParam.length >= 16) {
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/participations?participationId=${encodeURIComponent(participationParam)}`,
+            {
+              cache: "no-store",
+              headers: { "x-cancel-token": tokenParam },
+            }
+          );
+          if (!res.ok || cancelled) {
+            if (!cancelled) {
+              setManageNotice(
+                "Ce lien de gestion n'est plus actif ou la participation a déjà été annulée."
+              );
+            }
+            return;
+          }
+
+          const data = (await res.json()) as {
+            ok?: boolean;
+            cancelled?: boolean;
+            participationId?: string;
+            giftId?: string;
+            listSlug?: string;
+            participationType?: "full_reservation" | "partial_pledge";
+            paymentMethod?: "direct_purchase" | PartialPaymentMethod;
+            guestName?: string;
+            status?: string;
+            amountEuros?: number;
+            paymentReference?: string;
+            allocations?: ParticipationAllocation[];
+            directPaymentInstructions?: DirectPaymentInstructions | null;
+          };
+          if (!data.ok || cancelled) return;
+
+          if (data.cancelled) {
+            if (data.giftId) {
+              try {
+                window.localStorage.removeItem(
+                  getParticipationStorageKey(data.giftId)
+                );
+              } catch {
+                // Ignorer
+              }
+              setLocalParticipations((prev) => {
+                if (!prev[data.giftId!]) return prev;
+                const next = { ...prev };
+                delete next[data.giftId!];
+                return next;
+              });
+            }
+            setManageNotice(
+              "Ta réservation ou participation a déjà été annulée."
+            );
+            return;
+          }
+
+          if (data.listSlug && data.listSlug !== initialList.slug) {
+            return;
+          }
+
+          const targetGift = data.giftId
+            ? initialList.gifts.find((g) => g.id === data.giftId) ?? null
+            : null;
+          if (!targetGift) return;
+
+          const restoredRecord: LocalParticipationRecord = {
+            participationId: data.participationId || participationParam,
+            cancelToken: tokenParam,
+            participationType:
+              data.participationType === "partial_pledge"
+                ? "partial_pledge"
+                : "full_reservation",
+            guestName: data.guestName || "Toi",
+            paymentReference: data.paymentReference || "JL-RESERVE",
+            amountEuros:
+              typeof data.amountEuros === "number" && data.amountEuros > 0
+                ? data.amountEuros
+                : targetGift.price,
+            paymentMethod: data.paymentMethod ?? "direct_purchase",
+            allocations: Array.isArray(data.allocations)
+              ? data.allocations
+              : undefined,
+            directPaymentInstructions: data.directPaymentInstructions ?? null,
+          };
+
+          try {
+            window.localStorage.setItem(
+              getParticipationStorageKey(targetGift.id),
+              JSON.stringify(restoredRecord)
+            );
+          } catch {
+            // Ignorer
+          }
+
+          if (cancelled) return;
+          setLocalParticipations((prev) => ({
+            ...prev,
+            [targetGift.id]: restoredRecord,
+          }));
+          setNewPledgeModeByGift((prev) => ({
+            ...prev,
+            [targetGift.id]: false,
+          }));
+
+          const resolvedGiftStatus = resolveInitialGiftStatus(targetGift);
+          if (data.status === "purchased") {
+            setStatusOverrides((prev) => ({
+              ...prev,
+              [targetGift.id]: "purchased",
+            }));
+          } else if (
+            restoredRecord.participationType === "full_reservation" &&
+            resolvedGiftStatus === "available"
+          ) {
+            setStatusOverrides((prev) => ({
+              ...prev,
+              [targetGift.id]: "reserved",
+            }));
+          }
+
+          setDrawerGiftId(targetGift.id);
+        } catch {
+          // Ignorer en cas de coupure réseau passagère
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [initialList.gifts, initialList.slug, isSupabaseList]);
 
   // Fermer le tiroir avec Escape et bloquer le scroll arrière-plan
   useEffect(() => {
@@ -540,6 +751,20 @@ export function GuestListClient({
   const drawerMyParticipation = drawerGift
     ? localParticipations[drawerGift.id] ?? null
     : null;
+
+  const myParticipationEntries = useMemo(() => {
+    const entries: Array<{
+      gift: (typeof gifts)[number];
+      record: LocalParticipationRecord;
+    }> = [];
+    for (const [giftId, record] of Object.entries(localParticipations)) {
+      const gift = gifts.find((g) => g.id === giftId);
+      if (gift) {
+        entries.push({ gift, record });
+      }
+    }
+    return entries;
+  }, [localParticipations, gifts]);
   const activeDrawerParticipationId =
     drawerMyParticipation?.participationId ?? null;
   const activeDrawerCancelToken = drawerMyParticipation?.cancelToken ?? null;
@@ -1297,6 +1522,62 @@ export function GuestListClient({
           </div>
         )}
 
+        {manageNotice && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-terracotta/30 bg-terracotta-soft px-4 py-2.5 text-xs font-medium text-terracotta-ink">
+            <span>{manageNotice}</span>
+            <button
+              type="button"
+              onClick={() => setManageNotice(null)}
+              aria-label="Fermer ce message"
+              className="shrink-0 font-bold hover:underline"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
+
+        {myParticipationEntries.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/25 bg-forest-soft/70 px-4 py-3 text-xs text-forest-ink">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-forest" />
+              <div>
+                <p className="font-bold">
+                  {myParticipationEntries.length === 1
+                    ? `Ta participation : ${myParticipationEntries[0].gift.title}`
+                    : `Tes ${myParticipationEntries.length} participations actives sur cette liste`}
+                </p>
+                <p className="mt-0.5 text-[11px] text-forest-ink/85">
+                  {myParticipationEntries.length === 1
+                    ? `Référence ${myParticipationEntries[0].record.paymentReference} — tu peux confirmer ton achat ou libérer le cadeau à tout moment.`
+                    : "Retrouve tes références ou modifie tes réservations en un clic."}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {myParticipationEntries.map(({ gift }) => (
+                <button
+                  key={gift.id}
+                  type="button"
+                  onClick={() => {
+                    setNewPledgeModeByGift((prev) => ({
+                      ...prev,
+                      [gift.id]: false,
+                    }));
+                    openGiftDrawer(gift.id);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:opacity-95"
+                >
+                  <span>
+                    {myParticipationEntries.length === 1
+                      ? "Gérer ou annuler ma participation →"
+                      : `Gérer « ${gift.title.length > 26 ? `${gift.title.slice(0, 26)}…` : gift.title} » →`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* EN-TÊTE CHALEUREUX & CENTRÉ AU THÈME DE LA LISTE */}
         <header
           className={cn(
@@ -2048,9 +2329,10 @@ export function GuestListClient({
                     <div className="flex items-start gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2 text-[11px] text-muted">
                       <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-terracotta" />
                       <span>
-                        {drawerOffers.length > 1 && drawerBestPrice !== null ? (
+                        {drawerOffers.filter((o) => o.priceVerified === true).length > 0 &&
+                        drawerBestPrice !== null ? (
                           <>
-                            Meilleur prix repéré :{" "}
+                            Meilleur prix vérifié :{" "}
                             <strong className="text-ink">
                               {formatEuro(drawerBestPrice)} chez{" "}
                               {drawerOffers[0]?.merchant}
@@ -2122,8 +2404,18 @@ export function GuestListClient({
                         <div className="mt-3 space-y-2">
                           {drawerOffers.map((offer, idx) => {
                             const href = buildOfferHref(drawerGift, offer, idx);
+                            const isOfferVerified = offer.priceVerified === true;
+                            const verifiedCount = drawerOffers.filter(
+                              (o) =>
+                                o.priceVerified === true && o.inStock !== false
+                            ).length;
                             const isCheapest =
-                              idx === 0 && drawerOffers.length > 1;
+                              isOfferVerified &&
+                              offer.inStock !== false &&
+                              verifiedCount > 1 &&
+                              drawerBestPrice !== null &&
+                              Math.abs(offer.priceEuros - drawerBestPrice) <
+                                0.01;
                             return (
                               <div
                                 key={`${offer.merchant}-${idx}`}
@@ -2150,9 +2442,15 @@ export function GuestListClient({
                                       </span>
                                     )}
                                   </div>
-                                  <p className="mt-0.5 font-semibold tabular-nums text-forest">
-                                    {formatEuro(offer.priceEuros)}
-                                  </p>
+                                  {isOfferVerified ? (
+                                    <p className="mt-0.5 font-semibold tabular-nums text-forest">
+                                      {formatEuro(offer.priceEuros)}
+                                    </p>
+                                  ) : (
+                                    <p className="mt-0.5 text-[11px] font-medium text-muted">
+                                      Voir le prix sur la boutique
+                                    </p>
+                                  )}
                                 </div>
 
                                 {href ? (
@@ -2170,7 +2468,7 @@ export function GuestListClient({
                                     }
                                     className={cn(
                                       "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
-                                      idx === 0
+                                      idx === 0 && isOfferVerified
                                         ? "bg-forest text-white hover:opacity-95"
                                         : "border border-cream-dark bg-cream/60 text-ink hover:border-forest hover:bg-white"
                                     )}
@@ -2189,10 +2487,11 @@ export function GuestListClient({
                         </div>
 
                         <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                          Offres classées du moins cher au plus cher (port
-                          compris). Certains liens sont affiliés sans aucun
-                          surcoût pour toi : tu commandes directement sur la
-                          boutique.
+                          {formatOfferDateFr(drawerGift.offersUpdatedAt)
+                            ? `Prix constaté le ${formatOfferDateFr(drawerGift.offersUpdatedAt)} — vérifie le prix final sur la boutique. `
+                            : "Vérifie le prix final sur la boutique. "}
+                          Certains liens sont affiliés sans aucun surcoût pour
+                          toi : tu commandes directement sur la boutique.
                         </p>
                       </div>
 

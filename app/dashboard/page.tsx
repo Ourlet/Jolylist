@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +21,9 @@ import {
   fetchParentSupabaseLists,
   getClientPublishedListsSnapshot,
   getServerPublishedListsSnapshot,
+  getSupabaseClient,
   isSupabaseConfigured,
+  loadLocalPublishedLists,
   removeLocalPublishedList,
   savePublishedList,
   subscribePublishedLists,
@@ -47,6 +49,7 @@ export default function DashboardPage() {
     buildDemoParentList()
   );
   const [showDemoLists, setShowDemoLists] = useState(false);
+  const autoSyncedRef = useRef(false);
 
   const localLists = useSyncExternalStore(
     subscribePublishedLists,
@@ -70,8 +73,64 @@ export default function DashboardPage() {
   useEffect(() => {
     let active = true;
     async function loadSupabaseDashboard() {
-      const profile = await fetchCurrentParentProfile();
+      const sbClient = getSupabaseClient();
+      if (supabaseConfigured && sbClient && typeof window !== "undefined") {
+        const currentParams = new URLSearchParams(window.location.search);
+        const authCode = currentParams.get("code")?.trim();
+        if (authCode) {
+          try {
+            await sbClient.auth.exchangeCodeForSession(authCode);
+          } catch {
+            // Laisser la vérification de session ci-dessous prendre le relais
+          }
+          currentParams.delete("code");
+          const cleanQuery = currentParams.toString();
+          window.history.replaceState(
+            {},
+            "",
+            `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`
+          );
+        }
+      }
+
+      let profile = await fetchCurrentParentProfile();
       if (!active) return;
+
+      // Si l'utilisateur arrive d'un lien de confirmation contenant #access_token=,
+      // laisser à Supabase quelques millisecondes pour hydrater la session avant de rediriger.
+      if (
+        supabaseConfigured &&
+        !profile &&
+        sbClient &&
+        typeof window !== "undefined" &&
+        window.location.hash.includes("access_token=")
+      ) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            sub.subscription.unsubscribe();
+            window.clearTimeout(timer);
+            resolve();
+          };
+          const { data: sub } = sbClient.auth.onAuthStateChange(
+            (event, session) => {
+              if (
+                session &&
+                (event === "SIGNED_IN" || event === "INITIAL_SESSION")
+              ) {
+                finish();
+              }
+            }
+          );
+          const timer = window.setTimeout(finish, 1500);
+        });
+        if (!active) return;
+        profile = await fetchCurrentParentProfile();
+        if (!active) return;
+      }
+
       if (supabaseConfigured && !profile) {
         const nextUrl =
           typeof window !== "undefined"
@@ -80,8 +139,53 @@ export default function DashboardPage() {
         router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
         return;
       }
-      const lists = profile ? await fetchParentSupabaseLists() : [];
+
+      let lists = profile ? await fetchParentSupabaseLists() : [];
       if (!active) return;
+
+      // Synchronisation automatique silencieuse d'éventuels brouillons localStorage
+      // (sans jamais dupliquer une liste déjà présente en base).
+      if (profile && !autoSyncedRef.current) {
+        autoSyncedRef.current = true;
+        const drafts = loadLocalPublishedLists();
+        if (drafts.length > 0) {
+          let didSync = false;
+          const normalizedAccountEmail = profile.email.trim().toLowerCase();
+
+          for (const draft of drafts) {
+            const draftSlugLower = draft.slug.trim().toLowerCase();
+            const draftTitleLower = draft.title.trim().toLowerCase();
+            const alreadyInDb = lists.some(
+              (sbList) =>
+                sbList.slug.trim().toLowerCase() === draftSlugLower ||
+                (sbList.title.trim().toLowerCase() === draftTitleLower &&
+                  sbList.occasion === draft.occasion)
+            );
+
+            if (alreadyInDb) {
+              removeLocalPublishedList(draft.slug);
+              continue;
+            }
+
+            const draftEmailLower = (draft.parentEmail ?? "").trim().toLowerCase();
+            if (!draftEmailLower || draftEmailLower === normalizedAccountEmail) {
+              const syncResult = await savePublishedList(draft);
+              if (syncResult.mode === "supabase") {
+                removeLocalPublishedList(draft.slug);
+                didSync = true;
+              }
+            }
+          }
+
+          if (!active) return;
+          if (didSync) {
+            lists = await fetchParentSupabaseLists();
+            if (!active) return;
+            setNotice("Ta liste en attente a été synchronisée sur ton compte ✓");
+          }
+        }
+      }
+
       setParentProfile(profile);
       setSupabaseLists(lists);
       setAuthLoading(false);

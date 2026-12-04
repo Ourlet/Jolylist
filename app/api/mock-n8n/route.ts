@@ -367,7 +367,7 @@ async function enrichSuggestionImages(
 
 function buildCustomIntentSuggestions(
   profile: ChildProfile,
-  excludeSet: Set<string>
+  excludeTitles: string[]
 ): GiftSuggestion[] {
   const descLower = profile.description.trim().toLowerCase();
   if (!descLower) return [];
@@ -377,7 +377,10 @@ function buildCustomIntentSuggestions(
     if (profile.age < rule.minAge || profile.age > rule.maxAge) continue;
     if (rule.keywords.some((kw) => descLower.includes(kw))) {
       const candidate = rule.build(profile);
-      if (!excludeSet.has(candidate.title.trim().toLowerCase())) {
+      if (
+        !excludeTitles.some((ex) => areTitlesTooSimilar(candidate.title, ex)) &&
+        !matched.some((m) => areTitlesTooSimilar(candidate.title, m.title))
+      ) {
         matched.push(candidate);
       }
     }
@@ -437,11 +440,79 @@ const DESCRIPTION_STOP_WORDS = new Set([
   "sont",
 ]);
 
+const DEDUP_STOP_WORDS = new Set([
+  "jeu",
+  "jeux",
+  "coffret",
+  "kit",
+  "set",
+  "pack",
+  "jouet",
+  "jouets",
+  "cadeau",
+  "cadeaux",
+  "pour",
+  "avec",
+  "sans",
+  "enfant",
+  "enfants",
+  "les",
+  "des",
+  "une",
+  "dans",
+  "mon",
+  "mes",
+  "petit",
+  "petite",
+  "grand",
+  "grande",
+  "edition",
+  "deluxe",
+]);
+
 function normalizeSearchText(input: string): string {
   return input
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+}
+
+function normalizeTitleForDedup(title: string): string {
+  return normalizeSearchText(title)
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function extractDedupTokens(normalized: string): string[] {
+  return normalized
+    .split(" ")
+    .filter((w) => w.length >= 3 && !DEDUP_STOP_WORDS.has(w));
+}
+
+function areTitlesTooSimilar(a: string, b: string): boolean {
+  const normA = normalizeTitleForDedup(a);
+  const normB = normalizeTitleForDedup(b);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+  if (
+    Math.min(normA.length, normB.length) >= 8 &&
+    (normA.includes(normB) || normB.includes(normA))
+  ) {
+    return true;
+  }
+  const tokensA = Array.from(new Set(extractDedupTokens(normA)));
+  const tokensB = Array.from(new Set(extractDedupTokens(normB)));
+  if (tokensA.length >= 2 && tokensB.length >= 2) {
+    const bSet = new Set(tokensB);
+    let shared = 0;
+    for (const tok of tokensA) {
+      if (bSet.has(tok)) shared += 1;
+    }
+    if (shared / Math.min(tokensA.length, tokensB.length) >= 0.65) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractDescriptionKeywords(description: string): string[] {
@@ -483,7 +554,7 @@ function buildReasoningSummary(
 function rankSupabaseCatalog(
   rows: CuratedCatalogRow[],
   profile: ChildProfile,
-  excludeSet: Set<string>
+  excludeTitles: string[]
 ): {
   suggestions: GiftSuggestion[];
   customInjectedCount: number;
@@ -500,80 +571,62 @@ function rankSupabaseCatalog(
         ? []
         : isNaissance
           ? ["Musique", "Créativité", "Nature"]
-          : ["Espace", "Dinosaures"];
+          : [];
 
-  const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+  const customIdeas = buildCustomIntentSuggestions(profile, excludeTitles);
 
-  const scored = rows.map((row, idx) => {
-    let score = 0;
+  const eligibleRows = rows
+    .filter(
+      (row) => !excludeTitles.some((ex) => areTitlesTooSimilar(row.title, ex))
+    )
+    .filter(
+      (row) =>
+        profile.age >= row.min_age &&
+        profile.age <= row.max_age &&
+        (!isNaissance || row.min_age <= 2)
+    );
 
-    // Exclure / fortement pénaliser les cadeaux déjà vus ou déjà dans la liste
-    const titleKey = row.title.trim().toLowerCase();
-    const isExcluded = excludeSet.has(titleKey);
-    if (isExcluded) {
-      score -= 500;
-    }
+  const scored = eligibleRows
+    .map((row, idx) => {
+      let score = 35;
 
-    // Correspondance âge stricte
-    const ageMatched =
-      profile.age >= row.min_age &&
-      profile.age <= row.max_age &&
-      (!isNaissance || row.min_age <= 2);
-
-    if (profile.age >= row.min_age && profile.age <= row.max_age) {
-      score += 35;
-    } else {
-      const dist = Math.min(
-        Math.abs(profile.age - row.min_age),
-        Math.abs(profile.age - row.max_age)
-      );
-      score -= dist * 18;
-    }
-
-    // Spécificité Naissance (premier âge)
-    if (isNaissance) {
-      if (row.min_age <= 2) {
+      if (isNaissance && row.min_age <= 2) {
         score += 65;
-      } else {
-        score -= 90;
       }
-    }
 
-    // Passions correspondantes
-    const matches = (row.passions ?? []).filter((p) =>
-      selectedPassions.some((sp) => sp.toLowerCase() === p.toLowerCase())
-    );
-    const passionMatched = selectedPassions.length === 0 || matches.length > 0;
-    score += matches.length * 42;
+      const matches = (row.passions ?? []).filter((p) =>
+        selectedPassions.some((sp) => sp.toLowerCase() === p.toLowerCase())
+      );
+      const passionMatched = selectedPassions.length === 0 || matches.length > 0;
+      score += matches.length * 42;
 
-    // Indices sémantiques sur la description libre
-    const rowSearchable = normalizeSearchText(
-      `${row.title} ${row.category} ${(row.passions ?? []).join(" ")} ${row.why_ideal_template}`
-    );
-    let descMatchedCount = 0;
-    if (descKeywords.length > 0) {
-      for (const word of descKeywords) {
-        if (rowSearchable.includes(word)) {
-          score += 35;
-          descMatchedCount += 1;
+      const rowSearchable = normalizeSearchText(
+        `${row.title} ${row.category} ${(row.passions ?? []).join(" ")} ${row.why_ideal_template}`
+      );
+      let descMatchedCount = 0;
+      if (descKeywords.length > 0) {
+        for (const word of descKeywords) {
+          if (rowSearchable.includes(word)) {
+            score += 35;
+            descMatchedCount += 1;
+          }
+        }
+        if (
+          descNormalized.includes("sans ecran") &&
+          normalizeSearchText(row.why_ideal_template).includes("ecran")
+        ) {
+          score += 18;
         }
       }
-      if (
-        descNormalized.includes("sans ecran") &&
-        normalizeSearchText(row.why_ideal_template).includes("ecran")
-      ) {
-        score += 18;
-      }
-    }
 
-    const isQualified =
-      !isExcluded &&
-      ageMatched &&
-      passionMatched &&
-      (descKeywords.length === 0 || descMatchedCount > 0);
+      const isQualified =
+        passionMatched && (descKeywords.length === 0 || descMatchedCount > 0);
 
-    return { row, score, idx, isQualified };
-  });
+      return { row, score, idx, isQualified, descMatchedCount };
+    })
+    .filter(
+      (entry) => descKeywords.length === 0 || entry.descMatchedCount > 0
+    );
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
 
@@ -621,15 +674,20 @@ function finalizeSuggestions(
   primary: GiftSuggestion[],
   profile: ChildProfile,
   catalogRows: CuratedCatalogRow[],
-  excludeSet: Set<string>
+  excludeTitles: string[]
 ): GiftSuggestion[] {
-  const seenTitles = new Set<string>();
   const combined: GiftSuggestion[] = [];
+  const descKeywords = extractDescriptionKeywords(profile.description);
 
   const pushUnique = (item: GiftSuggestion) => {
-    const key = item.title.trim().toLowerCase();
-    if (!key || seenTitles.has(key)) return;
-    seenTitles.add(key);
+    const rawTitle = item.title.trim();
+    if (!rawTitle) return;
+    if (excludeTitles.some((ex) => areTitlesTooSimilar(rawTitle, ex))) {
+      return;
+    }
+    if (combined.some((existing) => areTitlesTooSimilar(rawTitle, existing.title))) {
+      return;
+    }
     combined.push(item);
   };
 
@@ -640,13 +698,14 @@ function finalizeSuggestions(
   if (combined.length < 5) {
     const fillerCatalog =
       catalogRows.length > 0
-        ? rankSupabaseCatalog(catalogRows, profile, excludeSet).suggestions
+        ? rankSupabaseCatalog(catalogRows, profile, excludeTitles).suggestions
         : [];
-    const fillerMock = generateMockGiftSuggestions(profile);
+    const fillerMock =
+      descKeywords.length === 0 && catalogRows.length === 0
+        ? generateMockGiftSuggestions(profile)
+        : [];
     for (const candidate of [...fillerCatalog, ...fillerMock]) {
       if (combined.length >= 6) break;
-      const key = candidate.title.trim().toLowerCase();
-      if (excludeSet.has(key) || seenTitles.has(key)) continue;
       pushUnique({
         ...candidate,
         aiScore: Math.min(candidate.aiScore, 88),
@@ -694,16 +753,17 @@ async function callDirectGeminiApi(
     `Profil enfant : ${profile.childName || "Léo"}, ${profile.age} ans, genre ${profile.gender}.`,
     `Occasion / Catégorie de liste : ${profile.occasion}.`,
     `Passions choisies : ${profile.passions.join(", ") || "Éveil & Découverte"}.`,
-    `Précisions du parent : ${profile.description || "Aucune précision supplémentaire"}.`,
+    `Mots-clés / Précisions prioritaires du parent : ${profile.description || "Aucune précision supplémentaire"}.`,
     excludeTitles.length > 0
-      ? `Cadeaux à EXCLURE absolument (déjà proposés ou présents dans la liste) : ${excludeTitles.join(" | ")}.`
+      ? `Cadeaux STRICTEMENT INTERDITS (déjà proposés ou présents dans la liste — ne propose NI ces titres exacts, NI aucune variante proche du même produit) : ${excludeTitles.join(" | ")}.`
       : "",
-    `Catalogue vérifié disponible en priorité : ${JSON.stringify(catalogDigest)}`,
-    "Consignes :",
-    "- Propose exactement 6 cadeaux pertinents en français, classés par aiScore décroissant (du plus pertinent au plus complémentaire), sûrs pour l'âge indiqué (pour Naissance / 0-2 ans, uniquement des articles premier âge sans petites pièces ni écran).",
-    "- Pertinence stricte : privilégie les vrais matchs avec l'âge et les passions demandées ; ne comble pas avec un article hors-sujet. Si un article est seulement une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
-    "- Si le parent a écrit une précision spécifique (ex: vélo, guitare, montre, lego, jeu de société), inclus en priorité une idée réaliste correspondante avec `externalUrl` HTTPS chez un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat).",
-    "- Pour imageUrl, privilégie une vraie URL `https://` produit si disponible, ou un visuel du catalogue / `/images/*.svg` en secours.",
+    `Exemples du catalogue partenaire (à n'utiliser que s'ils correspondent exactement au profil et ne sont pas exclus ; propose sinon de vraies idées variées et adaptées) : ${JSON.stringify(catalogDigest)}`,
+    "Consignes strictes :",
+    "- Propose exactement 6 cadeaux concrets, variés et disponibles en France en français, classés par aiScore décroissant, rigoureusement sûrs pour l'âge indiqué (pour Naissance / 0-2 ans, uniquement des articles premier âge sans petites pièces ni écran).",
+    "- Priorité absolue : respecte d'abord les mots-clés saisis par le parent dans « Mots-clés / Précisions prioritaires », puis les passions et l'âge. Ne copie pas bêtement le catalogue si d'autres idées réelles correspondent mieux.",
+    "- Pertinence stricte : ne comble jamais avec un article hors-sujet. Si un article est une piste d'ouverture (aiScore 70-85), formule `whyIdeal` avec humilité sans écrire « cadeau idéal ».",
+    "- Fournis des prix indicatifs réalistes en EUR et un marchand français crédible (Fnac Kids, Nature & Découvertes, Oxybul Éveil, Decathlon, JouéClub, Cultura, Librairie Mollat, King Jouet, LEGO) avec `externalUrl` HTTPS ou omission propre.",
+    "- Pour imageUrl, privilégie un visuel du catalogue correspondant ou `/images/*.svg`.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1149,9 +1209,8 @@ export async function POST(request: Request) {
       ? body.excludeTitles
         .map((t) => sanitizePromptText(t, 120))
         .filter(Boolean)
-        .slice(0, 20)
+        .slice(0, 60)
       : [];
-    const excludeSet = new Set(excludeTitles.map((t) => t.toLowerCase()));
 
     // Charger le catalogue curaté actif depuis Supabase (partagé par les 3 niveaux)
     let catalogRows: CuratedCatalogRow[] = [];
@@ -1180,30 +1239,17 @@ export async function POST(request: Request) {
     const canInvokePaidAi = Boolean(trackedListId);
 
     // Visiteur pré-inscription (/dashboard/nouvelle-liste, sans listId) :
-    // 1) Fast-path catalogue 0 € si >= 3 résultats sans précision libre ni régénération
-    // 2) Sinon Gemini Flash léger (0 € d'API annexes) sous quota persistant (3/jour/visiteur, 300/jour global)
-    // 3) Repli silencieux sur curated_catalog / suggestions locales en cas de quota atteint ou indisponibilité.
+    // 1) Dès la 1re génération : Gemini Flash léger (0 € d'API annexes) sous quota persistant (3/jour/visiteur, 300/jour global)
+    // 2) Repli uniquement en filet de sécurité sur curated_catalog (filtré âge & mots-clés) si IA indisponible ou quota atteint.
     if (!canInvokePaidAi) {
       const secret = getWizardQuotaSecret();
       const wizardCookie = secret
         ? extractOrMintWizardCookie(request, secret)
         : null;
-      const ranked =
-        catalogRows.length > 0
-          ? rankSupabaseCatalog(catalogRows, profile, excludeSet)
-          : null;
-
-      const hasCustomDescription = profile.description.trim().length >= 3;
-      const shouldTryWizardAi =
-        hasCustomDescription ||
-        excludeTitles.length > 0 ||
-        !ranked ||
-        ranked.qualifiedCount < 3;
-
       const geminiKey = process.env.GEMINI_API_KEY?.trim();
       const hasGeminiKey = Boolean(geminiKey && !geminiKey.includes("votre-cle"));
 
-      if (shouldTryWizardAi && secret && wizardCookie && hasGeminiKey) {
+      if (secret && wizardCookie && hasGeminiKey) {
         const supabaseAdmin = getSupabaseAdminClient();
         if (supabaseAdmin) {
           const actorKeys: string[] = [
@@ -1249,33 +1295,40 @@ export async function POST(request: Request) {
                 geminiResult.suggestions,
                 profile,
                 catalogRows,
-                excludeSet
+                excludeTitles
               );
-              return withWizardResponseHeaders(
-                jsonUtf8({
-                  ok: true,
-                  source: "gemini-wizard-lite",
-                  engineLabel: "Idées sur mesure",
-                  reasoningSummary: geminiResult.reasoningSummary,
-                  model: geminiResult.model,
-                  webhookId: `wh_wiz_${Math.random().toString(36).slice(2, 10)}`,
-                  latencyMs: Date.now() - startedAt,
-                  profile,
-                  suggestions,
-                }),
-                wizardCookie.setCookieHeader
-              );
+              if (suggestions.length > 0) {
+                return withWizardResponseHeaders(
+                  jsonUtf8({
+                    ok: true,
+                    source: "gemini-wizard-lite",
+                    engineLabel: "Idées sur mesure",
+                    reasoningSummary: geminiResult.reasoningSummary,
+                    model: geminiResult.model,
+                    webhookId: `wh_wiz_${Math.random().toString(36).slice(2, 10)}`,
+                    latencyMs: Date.now() - startedAt,
+                    profile,
+                    suggestions,
+                  }),
+                  wizardCookie.setCookieHeader
+                );
+              }
             }
           }
         }
       }
 
-      if (ranked && catalogRows.length > 0) {
+      const ranked =
+        catalogRows.length > 0
+          ? rankSupabaseCatalog(catalogRows, profile, excludeTitles)
+          : null;
+
+      if (ranked && ranked.suggestions.length > 0) {
         const suggestions = finalizeSuggestions(
           ranked.suggestions,
           profile,
           catalogRows,
-          excludeSet
+          excludeTitles
         );
         return withWizardResponseHeaders(
           jsonUtf8({
@@ -1296,12 +1349,12 @@ export async function POST(request: Request) {
         );
       }
 
-      const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+      const customIdeas = buildCustomIntentSuggestions(profile, excludeTitles);
       const localSuggestions = finalizeSuggestions(
         [...customIdeas, ...generateMockGiftSuggestions(profile)],
         profile,
         catalogRows,
-        excludeSet
+        excludeTitles
       );
       return withWizardResponseHeaders(
         jsonUtf8({
@@ -1322,37 +1375,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // PROTECTION DE MARGE (Plan Gratuit sur liste créée) :
-    // Prioriser curated_catalog (0 € d'appel API externe) si >= 3 suggestions qualifiées.
-    if (!isPremiumList && catalogRows.length > 0) {
-      const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
-      if (ranked.qualifiedCount >= 3) {
-        const suggestions = finalizeSuggestions(
-          ranked.suggestions,
-          profile,
-          catalogRows,
-          excludeSet
-        );
-        const quota = await commitQuotaUsage();
-        return jsonUtf8({
-          ok: true,
-          source: "supabase-curated-catalog-free",
-          engineLabel: "Idées sur mesure",
-          reasoningSummary: buildReasoningSummary(
-            profile,
-            ranked.customInjectedCount,
-            excludeTitles.length
-          ),
-          webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
-          latencyMs: Date.now() - startedAt,
-          profile,
-          suggestions,
-          ...(quota ? { quota } : {}),
-        });
-      }
-    }
-
-    // NIVEAU 1 : Orchestration via Webhook n8n si configuré
+    // NIVEAU 1 (dès la 1re génération sur liste créée) : Orchestration via Webhook n8n si configuré
     const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
     if (n8nUrl && !n8nUrl.includes("votre-instance-n8n")) {
       try {
@@ -1387,22 +1410,24 @@ export async function POST(request: Request) {
               enriched,
               profile,
               catalogRows,
-              excludeSet
+              excludeTitles
             );
-            const quota = await commitQuotaUsage();
-            return jsonUtf8({
-              ok: true,
-              source: "n8n-webhook",
-              engineLabel: "Idées sur mesure",
-              reasoningSummary:
-                upstreamJson.reasoningSummary ||
-                buildReasoningSummary(profile, 0, excludeTitles.length),
-              webhookId: `wh_n8n_${Math.random().toString(36).slice(2, 10)}`,
-              latencyMs: Date.now() - startedAt,
-              profile,
-              suggestions,
-              ...(quota ? { quota } : {}),
-            });
+            if (suggestions.length > 0) {
+              const quota = await commitQuotaUsage();
+              return jsonUtf8({
+                ok: true,
+                source: "n8n-webhook",
+                engineLabel: "Idées sur mesure",
+                reasoningSummary:
+                  upstreamJson.reasoningSummary ||
+                  buildReasoningSummary(profile, 0, excludeTitles.length),
+                webhookId: `wh_n8n_${Math.random().toString(36).slice(2, 10)}`,
+                latencyMs: Date.now() - startedAt,
+                profile,
+                suggestions,
+                ...(quota ? { quota } : {}),
+              });
+            }
           }
         }
       } catch {
@@ -1421,29 +1446,31 @@ export async function POST(request: Request) {
         geminiResult.suggestions,
         profile,
         catalogRows,
-        excludeSet
+        excludeTitles
       );
-      const quota = await commitQuotaUsage();
-      return jsonUtf8({
-        ok: true,
-        source: "gemini-direct",
-        engineLabel: "Idées sur mesure",
-        reasoningSummary: geminiResult.reasoningSummary,
-        webhookId: `wh_gemini_${Math.random().toString(36).slice(2, 10)}`,
-        latencyMs: Date.now() - startedAt,
-        profile,
-        suggestions,
-        ...(quota ? { quota } : {}),
-      });
+      if (suggestions.length > 0) {
+        const quota = await commitQuotaUsage();
+        return jsonUtf8({
+          ok: true,
+          source: "gemini-direct",
+          engineLabel: "Idées sur mesure",
+          reasoningSummary: geminiResult.reasoningSummary,
+          webhookId: `wh_gemini_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
+          profile,
+          suggestions,
+          ...(quota ? { quota } : {}),
+        });
+      }
     }
 
     const hasSpecificDescription =
       extractDescriptionKeywords(profile.description).length > 0;
 
-    // NIVEAU 3 : Scoring hybride sur le catalogue curaté Supabase + Synthèse contextuelle
+    // NIVEAU 3 (filet de sécurité uniquement si n8n + Gemini échouent) : catalogue curaté filtré âge & mots-clés
     if (catalogRows.length > 0) {
       const { suggestions: rawSuggestions, customInjectedCount, qualifiedCount } =
-        rankSupabaseCatalog(catalogRows, profile, excludeSet);
+        rankSupabaseCatalog(catalogRows, profile, excludeTitles);
       if (hasSpecificDescription && qualifiedCount === 0) {
         return jsonUtf8(
           {
@@ -1459,7 +1486,7 @@ export async function POST(request: Request) {
         enriched,
         profile,
         catalogRows,
-        excludeSet
+        excludeTitles
       );
       const quota = await commitQuotaUsage();
       return jsonUtf8({
@@ -1480,7 +1507,7 @@ export async function POST(request: Request) {
     }
 
     // Ultime secours si aucune base configurée
-    const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+    const customIdeas = buildCustomIntentSuggestions(profile, excludeTitles);
     if (hasSpecificDescription && customIdeas.length === 0) {
       return jsonUtf8(
         {
@@ -1495,7 +1522,7 @@ export async function POST(request: Request) {
       [...customIdeas, ...generateMockGiftSuggestions(profile)],
       profile,
       catalogRows,
-      excludeSet
+      excludeTitles
     );
     const quota = await commitQuotaUsage();
 

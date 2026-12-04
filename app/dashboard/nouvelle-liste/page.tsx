@@ -26,9 +26,13 @@ import {
 } from "lucide-react";
 import { GiftCard } from "@/components/GiftCard";
 import { ListThemeBanner } from "@/components/ListThemeBanner";
+import { PasswordCriteriaChecklist } from "@/components/PasswordCriteriaChecklist";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { trackEvent } from "@/lib/analytics";
-import { translateAuthError } from "@/lib/auth-helpers";
+import {
+  evaluatePasswordStrength,
+  translateAuthError,
+} from "@/lib/auth-helpers";
 import {
   EDITORIAL_COVER_PRESETS,
   LIST_THEMES,
@@ -55,9 +59,11 @@ import {
   fetchCurrentParentProfile,
   getSupabaseClient,
   isSupabaseConfigured,
+  removeLocalPublishedList,
   savePublishedList,
   startPremiumTierCheckout,
   type ParentProfile,
+  type PublishedListPayload,
 } from "@/lib/supabase";
 import { cn, formatEuro, slugifyFrench, toSafeHttpsUrl, toSafeImageSrc } from "@/lib/utils";
 
@@ -113,8 +119,11 @@ export default function NouvelleListePage() {
   const [parentEmail, setParentEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
+  const [authPasswordTouched, setAuthPasswordTouched] = useState(false);
+  const [authConfirmTouched, setAuthConfirmTouched] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [pendingEmailConfirm, setPendingEmailConfirm] = useState(false);
+  const [pendingSavedInSupabase, setPendingSavedInSupabase] = useState(false);
   const [eventDate, setEventDate] = useState("");
   const [street, setStreet] = useState("");
   const [postalCode, setPostalCode] = useState("");
@@ -175,9 +184,13 @@ export default function NouvelleListePage() {
     setStep(1);
     setPublishedSlug(null);
     setPendingEmailConfirm(false);
+    setPendingSavedInSupabase(false);
+    setAuthPasswordTouched(false);
+    setAuthConfirmTouched(false);
     setCopiedShareLink(false);
     setSuggestions([]);
     setSelectedGifts([]);
+    seenSuggestionTitlesRef.current.clear();
     setAiEngineLabel(null);
     setAiReasoningSummary(null);
     setAiError(null);
@@ -198,6 +211,7 @@ export default function NouvelleListePage() {
   }, [scrollToPageTop]);
 
   const hasPublishedRef = useRef(false);
+  const seenSuggestionTitlesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     hasPublishedRef.current = Boolean(publishedSlug);
   }, [publishedSlug]);
@@ -248,14 +262,15 @@ export default function NouvelleListePage() {
     setIsGenerating(true);
     setAiError(null);
     try {
-      const excludeTitles = regenerateWithExclusions
-        ? Array.from(
-          new Set([
-            ...suggestions.map((s) => s.title),
-            ...selectedGifts.map((g) => g.title),
-          ])
-        )
-        : [];
+      const excludeTitles = Array.from(
+        new Set([
+          ...Array.from(seenSuggestionTitlesRef.current),
+          ...selectedGifts.map((g) => g.title),
+          ...(regenerateWithExclusions
+            ? suggestions.map((s) => s.title)
+            : []),
+        ])
+      ).slice(0, 60);
 
       const requestHeaders: Record<string, string> = {
         "Content-Type": "application/json",
@@ -304,6 +319,9 @@ export default function NouvelleListePage() {
         return;
       }
       if (data.ok && Array.isArray(data.suggestions)) {
+        for (const s of data.suggestions) {
+          if (s.title) seenSuggestionTitlesRef.current.add(s.title);
+        }
         const sorted = [...data.suggestions].sort(
           (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
         );
@@ -508,6 +526,7 @@ export default function NouvelleListePage() {
     e.preventDefault();
     setPublishError(null);
     setPendingEmailConfirm(false);
+    setPendingSavedInSupabase(false);
 
     if (selectedGifts.length === 0) {
       setPublishError(
@@ -565,13 +584,15 @@ export default function NouvelleListePage() {
 
       if (!isAuthed && client && isSupabaseConfigured()) {
         if (publishAuthMode === "signup") {
-          if (authPassword.length < 10) {
+          if (!evaluatePasswordStrength(authPassword).isValid) {
+            setAuthPasswordTouched(true);
             setPublishError(
               "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre)."
             );
             return;
           }
           if (authPassword !== authConfirmPassword) {
+            setAuthConfirmTouched(true);
             setPublishError("Les deux mots de passe ne correspondent pas.");
             return;
           }
@@ -595,12 +616,15 @@ export default function NouvelleListePage() {
               profile.occasion === "Autre"
                 ? `Liste de ${safeChild} (${profile.age} ans)`
                 : `${profile.occasion} de ${safeChild} (${profile.age} ans)`;
-            const pendingResult = await savePublishedList({
+            const pendingPayload: PublishedListPayload = {
               id: pendingSlug,
               slug: pendingSlug,
               title: pendingTitle,
               childName: safeChild,
               childAge: profile.age,
+              childGender: profile.gender,
+              passions: profile.passions,
+              aiDescription: profile.description,
               occasion: profile.occasion,
               eventDate,
               parentEmail: parentEmail.trim(),
@@ -622,7 +646,47 @@ export default function NouvelleListePage() {
               shareShippingOnReserve,
               gifts: selectedGifts,
               createdAt: new Date().toISOString(),
-            });
+            };
+
+            let savedOnServerSlug: string | null = null;
+            if (data.user?.id) {
+              try {
+                const pendingRes = await fetch("/api/parent/save-pending-list", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    userId: data.user.id,
+                    email: parentEmail.trim(),
+                    list: pendingPayload,
+                  }),
+                });
+                const pendingJson = (await pendingRes.json()) as {
+                  ok?: boolean;
+                  slug?: string;
+                };
+                if (pendingRes.ok && pendingJson.ok && pendingJson.slug) {
+                  savedOnServerSlug = pendingJson.slug;
+                }
+              } catch {
+                // Repli automatique sur localStorage ci-dessous
+              }
+            }
+
+            if (savedOnServerSlug) {
+              removeLocalPublishedList(pendingSlug);
+              trackEvent("list_published", {
+                occasion: profile.occasion,
+                partial_funding: partialFundingEnabled,
+                tier: selectedTierAtPublish,
+              });
+              setPendingSavedInSupabase(true);
+              setPendingEmailConfirm(true);
+              setPublishedSlug(savedOnServerSlug);
+              scrollToPageTop();
+              return;
+            }
+
+            const pendingResult = await savePublishedList(pendingPayload);
             if (!pendingResult.error) {
               trackEvent("list_published", {
                 occasion: profile.occasion,
@@ -630,6 +694,7 @@ export default function NouvelleListePage() {
                 tier: selectedTierAtPublish,
               });
             }
+            setPendingSavedInSupabase(false);
             setPendingEmailConfirm(true);
             setPublishedSlug(pendingSlug);
             scrollToPageTop();
@@ -673,6 +738,9 @@ export default function NouvelleListePage() {
         title: listTitle,
         childName: safeName,
         childAge: profile.age,
+        childGender: profile.gender,
+        passions: profile.passions,
+        aiDescription: profile.description,
         occasion: profile.occasion,
         eventDate,
         parentEmail: parentEmail.trim(),
@@ -744,8 +812,8 @@ export default function NouvelleListePage() {
 
   const publicListUrl = publishedSlug
     ? typeof window !== "undefined"
-      ? `${window.location.origin}/liste/${publishedSlug}`
-      : `https://jolylist.com/liste/${publishedSlug}`
+      ? `${window.location.origin}/liste/${encodeURIComponent(publishedSlug)}`
+      : `https://jolylist.com/liste/${encodeURIComponent(publishedSlug)}`
     : "";
 
   const handleCopyPublishedUrl = async () => {
@@ -803,13 +871,26 @@ export default function NouvelleListePage() {
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
             <div>
               <p className="font-bold">
-                Compte créé et liste sauvegardée en brouillon !
+                {pendingSavedInSupabase
+                  ? "Compte créé et liste enregistrée !"
+                  : "Compte créé et liste sauvegardée en brouillon !"}
               </p>
               <p className="mt-1">
-                Vérifie ta boîte mail (et tes spams) pour confirmer{" "}
-                <strong>{parentEmail}</strong>, puis connecte-toi : ta liste
-                t&apos;attendra dans « Mes listes », prête à être partagée en 1
-                clic.
+                {pendingSavedInSupabase ? (
+                  <>
+                    Vérifie ta boîte mail (et tes spams) pour confirmer{" "}
+                    <strong>{parentEmail}</strong> : clique sur le lien reçu
+                    pour accéder directement à ta liste dans « Mes listes »,
+                    prête à être partagée en 1 clic.
+                  </>
+                ) : (
+                  <>
+                    Vérifie ta boîte mail (et tes spams) pour confirmer{" "}
+                    <strong>{parentEmail}</strong>, puis connecte-toi : ta
+                    liste t&apos;attendra dans « Mes listes », prête à être
+                    partagée en 1 clic.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -1363,6 +1444,8 @@ export default function NouvelleListePage() {
                       onClick={() => {
                         setPublishAuthMode("signup");
                         setPublishError(null);
+                        setAuthPasswordTouched(false);
+                        setAuthConfirmTouched(false);
                       }}
                       className={cn(
                         "rounded-sm py-2 text-xs font-semibold transition-colors",
@@ -1378,6 +1461,8 @@ export default function NouvelleListePage() {
                       onClick={() => {
                         setPublishAuthMode("signin");
                         setPublishError(null);
+                        setAuthPasswordTouched(false);
+                        setAuthConfirmTouched(false);
                       }}
                       className={cn(
                         "rounded-sm py-2 text-xs font-semibold transition-colors",
@@ -1412,6 +1497,11 @@ export default function NouvelleListePage() {
                       }
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
+                      onBlur={() => {
+                        if (publishAuthMode === "signup") {
+                          setAuthPasswordTouched(true);
+                        }
+                      }}
                       placeholder={
                         publishAuthMode === "signup"
                           ? "Mot de passe (min. 10 car.)"
@@ -1419,7 +1509,12 @@ export default function NouvelleListePage() {
                       }
                       aria-label="Mot de passe"
                       className={cn(
-                        "w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest",
+                        "w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest",
+                        publishAuthMode === "signup" &&
+                          authPasswordTouched &&
+                          !evaluatePasswordStrength(authPassword).isValid
+                          ? "border-terracotta"
+                          : "border-cream-dark",
                         publishAuthMode === "signin" && "sm:col-span-2"
                       )}
                     />
@@ -1433,14 +1528,25 @@ export default function NouvelleListePage() {
                           onChange={(e) =>
                             setAuthConfirmPassword(e.target.value)
                           }
+                          onBlur={() => setAuthConfirmTouched(true)}
                           placeholder="Confirmer le mot de passe"
                           aria-label="Confirmer le mot de passe"
-                          className="w-full rounded-xl border border-cream-dark bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                          className={cn(
+                            "w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-forest",
+                            authConfirmTouched &&
+                              (!authConfirmPassword ||
+                                authConfirmPassword !== authPassword)
+                              ? "border-terracotta"
+                              : "border-cream-dark"
+                          )}
                         />
-                        <p className="text-[11px] leading-snug text-muted sm:col-span-2">
-                          Min. 10 caractères, avec au moins une majuscule, une
-                          minuscule et un chiffre.
-                        </p>
+                        <PasswordCriteriaChecklist
+                          password={authPassword}
+                          touched={authPasswordTouched}
+                          confirmPassword={authConfirmPassword}
+                          confirmTouched={authConfirmTouched}
+                          className="sm:col-span-2"
+                        />
                       </>
                     )}
                   </div>

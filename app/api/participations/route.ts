@@ -327,11 +327,14 @@ export async function GET(request: Request) {
 
     const url = new URL(request.url);
     const participationId = (
-      url.searchParams.get("participationId") ?? ""
+      url.searchParams.get("participationId") ??
+      url.searchParams.get("participation") ??
+      ""
     ).trim();
     const cancelToken = (
       request.headers.get("x-cancel-token") ??
       url.searchParams.get("cancelToken") ??
+      url.searchParams.get("token") ??
       ""
     ).trim();
 
@@ -354,7 +357,7 @@ export async function GET(request: Request) {
     const { data: partRow, error: partErr } = await supabaseAdmin
       .from("gift_participations")
       .select(
-        "id, list_id, gift_id, participation_type, payment_method, amount_cents, payment_reference, status"
+        "id, list_id, gift_id, participation_type, payment_method, amount_cents, payment_reference, status, guest_name"
       )
       .eq("id", participationId)
       .eq("cancel_token_hash", cancelTokenHash)
@@ -368,18 +371,57 @@ export async function GET(request: Request) {
     }
 
     if (partRow.status === "cancelled") {
-      return jsonNoStore({ ok: true, cancelled: true }, 200);
+      return jsonNoStore(
+        { ok: true, cancelled: true, giftId: partRow.gift_id },
+        200
+      );
     }
 
     const { data: siblingRows } = await supabaseAdmin
       .from("gift_participations")
-      .select("amount_cents")
+      .select("id, gift_id, amount_cents, status")
       .eq("list_id", partRow.list_id)
       .eq("payment_reference", partRow.payment_reference)
       .eq("cancel_token_hash", cancelTokenHash)
       .neq("status", "cancelled");
 
-    const summedCents = (siblingRows ?? []).reduce(
+    const siblingList = siblingRows ?? [];
+    const giftIds = Array.from(
+      new Set(
+        [partRow.gift_id, ...siblingList.map((r) => r.gift_id)].filter(
+          (id): id is string => typeof id === "string" && isUuid(id)
+        )
+      )
+    );
+
+    const giftMetaById = new Map<string, { title: string; status: string }>();
+    if (giftIds.length > 0) {
+      const { data: giftRows } = await supabaseAdmin
+        .from("gifts")
+        .select("id, title, status")
+        .in("id", giftIds);
+      for (const g of giftRows ?? []) {
+        giftMetaById.set(String(g.id), {
+          title: String(g.title ?? "Cadeau"),
+          status: String(g.status ?? "available"),
+        });
+      }
+    }
+
+    const allocations = siblingList.map((row) => {
+      const allocatedCents = Number(row.amount_cents ?? 0);
+      const giftMeta = giftMetaById.get(String(row.gift_id));
+      return {
+        participationId: String(row.id),
+        giftId: String(row.gift_id),
+        giftTitle: giftMeta?.title ?? "Cadeau",
+        allocatedCents,
+        allocatedEuros: Math.round(allocatedCents) / 100,
+        giftStatus: giftMeta?.status ?? String(row.status ?? "available"),
+      };
+    });
+
+    const summedCents = siblingList.reduce(
       (sum, row) => sum + Number(row.amount_cents ?? 0),
       0
     );
@@ -428,9 +470,19 @@ export async function GET(request: Request) {
       {
         ok: true,
         cancelled: false,
+        participationId: partRow.id,
+        giftId: partRow.gift_id,
+        listSlug: listRow.slug,
+        participationType,
+        paymentMethod,
+        guestName:
+          typeof partRow.guest_name === "string" && partRow.guest_name.trim()
+            ? partRow.guest_name.trim()
+            : "Toi",
         status: partRow.status,
         amountEuros: totalAmountEuros,
         paymentReference: partRow.payment_reference,
+        allocations,
         directPaymentInstructions,
       },
       200

@@ -16,7 +16,11 @@ import {
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { translateAuthError } from "@/lib/auth-helpers";
+import { PasswordCriteriaChecklist } from "@/components/PasswordCriteriaChecklist";
+import {
+  evaluatePasswordStrength,
+  translateAuthError,
+} from "@/lib/auth-helpers";
 import {
   clearLocalPublishedLists,
   deleteCurrentParentAccount,
@@ -59,6 +63,8 @@ export default function CompteParentPage() {
   // Formulaire Mot de passe
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordNotice, setPasswordNotice] = useState<Notice | null>(null);
 
@@ -162,7 +168,8 @@ export default function CompteParentPage() {
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordNotice(null);
-    if (newPassword.length < 10) {
+    if (!evaluatePasswordStrength(newPassword).isValid) {
+      setPasswordTouched(true);
       setPasswordNotice({
         type: "error",
         text: "Le mot de passe doit contenir au moins 10 caractères (avec majuscule, minuscule et chiffre).",
@@ -170,6 +177,7 @@ export default function CompteParentPage() {
       return;
     }
     if (newPassword !== confirmPassword) {
+      setConfirmTouched(true);
       setPasswordNotice({
         type: "error",
         text: "Les deux mots de passe ne correspondent pas.",
@@ -183,6 +191,8 @@ export default function CompteParentPage() {
     if (res.ok) {
       setNewPassword("");
       setConfirmPassword("");
+      setPasswordTouched(false);
+      setConfirmTouched(false);
       setPasswordNotice({
         type: "success",
         text: "Ton mot de passe a bien été mis à jour ✓",
@@ -502,20 +512,43 @@ export default function CompteParentPage() {
                   <input
                     type="password"
                     required
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
+                    onBlur={() => setPasswordTouched(true)}
                     placeholder="Nouveau mot de passe (min. 10 caractères)"
                     aria-label="Nouveau mot de passe"
-                    className="w-full rounded-xl border border-cream-dark bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                    className={cn(
+                      "w-full rounded-xl border bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest",
+                      passwordTouched &&
+                        !evaluatePasswordStrength(newPassword).isValid
+                        ? "border-terracotta"
+                        : "border-cream-dark"
+                    )}
                   />
                   <input
                     type="password"
                     required
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
+                    onBlur={() => setConfirmTouched(true)}
                     placeholder="Confirmer le nouveau mot de passe"
                     aria-label="Confirmer le nouveau mot de passe"
-                    className="w-full rounded-xl border border-cream-dark bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest"
+                    className={cn(
+                      "w-full rounded-xl border bg-cream/40 px-3.5 py-2.5 text-sm outline-none focus:border-forest",
+                      confirmTouched &&
+                        (!confirmPassword || confirmPassword !== newPassword)
+                        ? "border-terracotta"
+                        : "border-cream-dark"
+                    )}
+                  />
+
+                  <PasswordCriteriaChecklist
+                    password={newPassword}
+                    touched={passwordTouched}
+                    confirmPassword={confirmPassword}
+                    confirmTouched={confirmTouched}
                   />
 
                   {passwordNotice && (
