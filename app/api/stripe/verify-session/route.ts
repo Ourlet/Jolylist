@@ -128,8 +128,21 @@ export async function POST(request: Request) {
         sawPendingSession = true;
       }
     } else {
+      const { data: revokedSales } = await auth.supabaseAdmin
+        .from("digital_sales")
+        .select("stripe_session_id")
+        .eq("list_id", listId)
+        .in("status", ["refunded", "disputed"]);
+
+      const revokedSessionIds = new Set(
+        (revokedSales ?? [])
+          .map((row) => row.stripe_session_id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      );
+
       const sessions = await stripe.checkout.sessions.list({ limit: 30 });
       for (const s of sessions.data) {
+        if (revokedSessionIds.has(s.id)) continue;
         if (!isMatchingPaidPassSession(s, listId, auth.userId)) continue;
         if (s.payment_status === "paid") {
           targetSession = s;
@@ -169,6 +182,17 @@ export async function POST(request: Request) {
     });
 
     if (!result.ok) {
+      if ("skipped" in result && result.skipped === "refunded_or_disputed") {
+        return jsonUtf8(
+          {
+            ok: false,
+            code: "PAYMENT_REVOKED",
+            error:
+              "Ce paiement a été remboursé ou contesté et ne peut pas réactiver de Pass.",
+          },
+          403
+        );
+      }
       return jsonUtf8(
         {
           ok: false,

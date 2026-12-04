@@ -31,8 +31,13 @@ export type FulfillPremiumPassResult =
     }
   | {
       ok: false;
-      skipped: "unpaid" | "unsupported_checkout_type" | "invalid_premium_pass_metadata" | "list_or_parent_mismatch";
-      statusCode: 200 | 400;
+      skipped:
+        | "unpaid"
+        | "unsupported_checkout_type"
+        | "invalid_premium_pass_metadata"
+        | "list_or_parent_mismatch"
+        | "refunded_or_disputed";
+      statusCode: 200 | 400 | 403;
     }
   | {
       ok: false;
@@ -104,6 +109,37 @@ export async function extractSettlementFromSession(
   }
 }
 
+async function isSessionRefundedOrDisputed(
+  stripe: Stripe,
+  session: Stripe.Checkout.Session
+): Promise<boolean> {
+  const piId =
+    typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : session.payment_intent?.id ?? null;
+
+  if (!piId) return false;
+
+  try {
+    const pi = await stripe.paymentIntents.retrieve(piId, {
+      expand: ["latest_charge"],
+    });
+    const latestCharge =
+      pi.latest_charge && typeof pi.latest_charge !== "string"
+        ? pi.latest_charge
+        : null;
+    if (!latestCharge) return false;
+    return (
+      latestCharge.refunded === true ||
+      (typeof latestCharge.amount_refunded === "number" &&
+        latestCharge.amount_refunded > 0) ||
+      latestCharge.disputed === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Active de manière idempotente le Pass Premium d'une liste à partir d'une session
  * Stripe Checkout payée (`list_premium_pass`), utilisable autant par le webhook
@@ -155,9 +191,28 @@ export async function fulfillPremiumPassSession(params: {
 
   const { data: existingSale } = await supabaseAdmin
     .from("digital_sales")
-    .select("id")
+    .select("id, status")
     .eq("stripe_session_id", session.id)
     .maybeSingle();
+
+  if (
+    existingSale &&
+    (existingSale.status === "refunded" || existingSale.status === "disputed")
+  ) {
+    return {
+      ok: false,
+      skipped: "refunded_or_disputed",
+      statusCode: 403,
+    };
+  }
+
+  if (await isSessionRefundedOrDisputed(stripe, session)) {
+    return {
+      ok: false,
+      skipped: "refunded_or_disputed",
+      statusCode: 403,
+    };
+  }
 
   if (listErr || !listRow || listRow.parent_id !== parentId) {
     if (!existingSale) {

@@ -6,8 +6,10 @@ import {
 import {
   EDITORIAL_IMAGES,
   generateMockGiftSuggestions,
+  type ChildGender,
   type ChildProfile,
   type GiftSuggestion,
+  type ListOccasion,
 } from "@/lib/mock-data";
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import { hasRadarAccess } from "@/lib/payment-direct";
@@ -788,6 +790,14 @@ const CURATION_WINDOW_MS = 5 * 60_000;
 const FREE_AI_GENERATIONS_LIMIT = 1;
 const PREMIUM_DAILY_AI_LIMIT = 20;
 const PREMIUM_DAILY_WINDOW_MS = 24 * 60 * 60_000;
+const ALLOWED_GENDERS = new Set<ChildGender>(["Fille", "Garçon", "Neutre"]);
+const ALLOWED_OCCASIONS = new Set<ListOccasion>([
+  "Anniversaire",
+  "Noël",
+  "Naissance",
+  "Naissance / Baptême",
+  "Autre",
+]);
 
 /**
  * Route API interne Next.js pour la curation IA hybride V2 :
@@ -965,11 +975,23 @@ export async function POST(request: Request) {
         ? Math.round(body.age)
         : 7;
 
+    const safeGender: ChildGender =
+      typeof body.gender === "string" &&
+      ALLOWED_GENDERS.has(body.gender.trim() as ChildGender)
+        ? (body.gender.trim() as ChildGender)
+        : "Neutre";
+
+    const safeOccasion: ListOccasion =
+      typeof body.occasion === "string" &&
+      ALLOWED_OCCASIONS.has(body.occasion.trim() as ListOccasion)
+        ? (body.occasion.trim() as ListOccasion)
+        : "Anniversaire";
+
     const profile: ChildProfile = {
       childName: sanitizePromptText(body.childName, 40) || "Léo",
       age: parsedAge,
-      gender: body.gender ?? "Neutre",
-      occasion: body.occasion ?? "Anniversaire",
+      gender: safeGender,
+      occasion: safeOccasion,
       passions: Array.isArray(body.passions)
         ? body.passions
           .map((p) => sanitizePromptText(p, 30))
@@ -1011,14 +1033,65 @@ export async function POST(request: Request) {
       }
     }
 
-    // PROTECTION DE MARGE (Plan Gratuit ou visiteur Try-before-signup) :
-    // Prioriser curated_catalog (0 € d'appel IA externe) si >= 3 suggestions qualifiées.
+    const canInvokePaidAi = Boolean(trackedListId);
+
+    // Visiteur non rattaché à une liste authentifiée ("Try-before-signup") :
+    // strictement cantonné au catalogue curaté + idées locales (0 € d'API externe).
+    if (!canInvokePaidAi) {
+      if (catalogRows.length > 0) {
+        const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
+        const suggestions = finalizeSuggestions(
+          ranked.suggestions,
+          profile,
+          catalogRows,
+          excludeSet
+        );
+        return jsonUtf8({
+          ok: true,
+          source: "supabase-curated-catalog-free",
+          engineLabel: "Idées sur mesure",
+          reasoningSummary: buildReasoningSummary(
+            profile,
+            ranked.customInjectedCount,
+            excludeTitles.length
+          ),
+          webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
+          profile,
+          suggestions,
+        });
+      }
+
+      const customIdeas = buildCustomIntentSuggestions(profile, excludeSet);
+      const localSuggestions = finalizeSuggestions(
+        [...customIdeas, ...generateMockGiftSuggestions(profile)],
+        profile,
+        catalogRows,
+        excludeSet
+      );
+      return jsonUtf8({
+        ok: true,
+        source: "local-curated-catalog-free",
+        engineLabel: "Idées sur mesure",
+        reasoningSummary: buildReasoningSummary(
+          profile,
+          customIdeas.length,
+          excludeTitles.length
+        ),
+        webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+        latencyMs: Date.now() - startedAt,
+        profile,
+        suggestions: localSuggestions,
+      });
+    }
+
+    // PROTECTION DE MARGE (Plan Gratuit sur liste créée) :
+    // Prioriser curated_catalog (0 € d'appel API externe) si >= 3 suggestions qualifiées.
     if (!isPremiumList && catalogRows.length > 0) {
       const ranked = rankSupabaseCatalog(catalogRows, profile, excludeSet);
       if (ranked.qualifiedCount >= 3) {
-        const enriched = await enrichSuggestionImages(ranked.suggestions);
         const suggestions = finalizeSuggestions(
-          enriched,
+          ranked.suggestions,
           profile,
           catalogRows,
           excludeSet
@@ -1048,6 +1121,7 @@ export async function POST(request: Request) {
       try {
         const upstream = await fetch(n8nUrl, {
           method: "POST",
+          redirect: "error",
           headers: {
             "Content-Type": "application/json",
             ...(process.env.N8N_WEBHOOK_SECRET

@@ -217,6 +217,7 @@ export async function compareGiftPricesWithCache(
     try {
       const upstream = await fetch(webhookUrl, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           ...(process.env.N8N_WEBHOOK_SECRET
@@ -271,18 +272,99 @@ export async function compareGiftPricesWithCache(
       : 0;
   const nowIso = new Date().toISOString();
 
+  const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
+
+  // Ne mettre en cache mutualisé QUE les offres vérifiées retournées par l'agent n8n,
+  // jamais les données fournies par l'appelant (`defaultUrl` / `targetPriceEuros`).
+  const cacheableOffers: ComparedOffer[] = (() => {
+    if (source !== "n8n-purchase-agent" || !n8nData) return [];
+
+    const byMerchant = new Map<string, ComparedOffer>();
+    const addVerified = (
+      rawMerchant: unknown,
+      rawPrice: unknown,
+      rawUrl: unknown,
+      inStock = true,
+      isRecommended = false
+    ) => {
+      const cleanMerchant = sanitizePromptText(rawMerchant, 60);
+      const numericPrice = Number(rawPrice);
+      const cleanUrl = isSafeHttpsProductUrl(rawUrl) ?? null;
+      if (
+        !cleanMerchant ||
+        !Number.isFinite(numericPrice) ||
+        numericPrice <= 0 ||
+        !cleanUrl ||
+        (safeCallerUrl && cleanUrl === safeCallerUrl)
+      ) {
+        return;
+      }
+      const key = cleanMerchant.toLowerCase();
+      if (!byMerchant.has(key)) {
+        byMerchant.set(key, {
+          merchant: cleanMerchant,
+          priceEuros: Math.round(numericPrice * 100) / 100,
+          url: cleanUrl,
+          inStock,
+          ...(isRecommended ? { isRecommended: true } : {}),
+        });
+      }
+    };
+
+    if (Array.isArray(n8nData.comparedOffers)) {
+      for (const raw of n8nData.comparedOffers) {
+        if (!raw || typeof raw !== "object") continue;
+        const candidate = raw as {
+          merchant?: unknown;
+          priceEuros?: unknown;
+          price?: unknown;
+          url?: unknown;
+          inStock?: unknown;
+        };
+        addVerified(
+          candidate.merchant,
+          candidate.priceEuros ?? candidate.price,
+          candidate.url,
+          candidate.inStock !== false,
+          false
+        );
+      }
+    }
+
+    addVerified(
+      n8nData.verifiedMerchant,
+      n8nData.verifiedPriceEuros,
+      n8nData.verifiedUrl,
+      n8nData.stockConfirmed !== false,
+      true
+    );
+
+    return Array.from(byMerchant.values()).sort(
+      (a, b) => a.priceEuros - b.priceEuros
+    );
+  })();
+
   const upsertPriceCache = async () => {
+    if (cacheableOffers.length === 0) return;
+
+    const cacheInStock = cacheableOffers.filter(
+      (o) => o.inStock !== false && o.priceEuros > 0
+    );
+    const cacheLowest =
+      cacheInStock[0]?.priceEuros ?? cacheableOffers[0]?.priceEuros ?? priceEuros;
+    const cacheBestPriceCents = Math.max(100, Math.round(cacheLowest * 100));
+
     const { error: dualErr } = await supabaseAdmin
       .from("product_price_cache")
       .upsert(
         {
           normalized_key: cacheKey,
           title: normalizedTitle,
-          compared_offers_json: proposal.offers,
+          compared_offers_json: cacheableOffers,
           cache_key: cacheKey,
           normalized_title: normalizedTitle,
-          offers_json: proposal.offers,
-          best_price_cents: bestPriceCents,
+          offers_json: cacheableOffers,
+          best_price_cents: cacheBestPriceCents,
           updated_at: nowIso,
         },
         { onConflict: "cache_key" }
@@ -293,8 +375,8 @@ export async function compareGiftPricesWithCache(
         {
           cache_key: cacheKey,
           normalized_title: normalizedTitle,
-          offers_json: proposal.offers,
-          best_price_cents: bestPriceCents,
+          offers_json: cacheableOffers,
+          best_price_cents: cacheBestPriceCents,
           updated_at: nowIso,
         },
         { onConflict: "cache_key" }
