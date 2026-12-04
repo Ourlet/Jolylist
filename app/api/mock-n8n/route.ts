@@ -784,14 +784,15 @@ async function callDirectGeminiApi(
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
         },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
           contents: [{ role: "user", parts: [{ text: userPayload }] }],
           generationConfig: {
             temperature: 0.65,
-            ...(options?.maxOutputTokens
-              ? { maxOutputTokens: options.maxOutputTokens }
+            maxOutputTokens: options?.maxOutputTokens ?? 2500,
+            ...(model.startsWith("gemini-2.5")
+              ? { thinkingConfig: { thinkingBudget: 0 } }
               : {}),
             responseMimeType: "application/json",
             responseSchema: {
@@ -836,7 +837,10 @@ async function callDirectGeminiApi(
       }
     );
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error("[mock-n8n] Gemini failed:", res.status);
+      return null;
+    }
     const payload = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -864,7 +868,75 @@ async function callDirectGeminiApi(
         `Sélection préparée sur mesure pour ${profile.childName || "ton enfant"}.`,
       model,
     };
-  } catch {
+  } catch (err) {
+    console.error(
+      "[mock-n8n] Gemini failed:",
+      err instanceof Error ? err.message : "unknown"
+    );
+    return null;
+  }
+}
+
+async function callN8nCurationWebhook(
+  profile: ChildProfile,
+  catalogRows: CuratedCatalogRow[],
+  excludeTitles: string[],
+  timeoutMs = 45000
+): Promise<{
+  suggestions: GiftSuggestion[];
+  reasoningSummary: string;
+} | null> {
+  const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
+  if (!n8nUrl || n8nUrl.includes("votre-instance-n8n")) {
+    return null;
+  }
+
+  try {
+    const upstream = await fetch(n8nUrl, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "Content-Type": "application/json",
+        ...(process.env.N8N_WEBHOOK_SECRET
+          ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
+          : {}),
+      },
+      body: JSON.stringify({
+        profile,
+        catalog: catalogRows,
+        excludeTitles,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!upstream.ok) {
+      console.error("[mock-n8n] n8n webhook failed:", upstream.status);
+      return null;
+    }
+
+    const upstreamJson = (await upstream.json()) as {
+      suggestions?: unknown[];
+      reasoningSummary?: string;
+    };
+    const rawNormalized = Array.isArray(upstreamJson.suggestions)
+      ? normalizeSuggestions(upstreamJson.suggestions, profile)
+      : [];
+    if (rawNormalized.length === 0) {
+      return null;
+    }
+
+    const enriched = await enrichSuggestionImages(rawNormalized);
+    return {
+      suggestions: enriched,
+      reasoningSummary:
+        upstreamJson.reasoningSummary?.trim() ||
+        buildReasoningSummary(profile, 0, excludeTitles.length),
+    };
+  } catch (err) {
+    console.error(
+      "[mock-n8n] n8n webhook failed:",
+      err instanceof Error ? err.message : "unknown"
+    );
     return null;
   }
 }
@@ -1367,19 +1439,31 @@ export async function POST(request: Request) {
     const canInvokePaidAi = Boolean(trackedListId);
 
     // Visiteur pré-inscription (/dashboard/nouvelle-liste, sans listId) :
-    // 1) Dès la 1re génération : Gemini Flash léger (0 € d'API annexes) sous quota persistant (3/jour/visiteur, 300/jour global)
-    // 2) Repli uniquement en filet de sécurité sur curated_catalog (filtré âge & mots-clés) si IA indisponible ou quota atteint.
+    // 1) Dès la 1re génération (et jusqu'à 3 recherches / 24h UTC) : n8n ou Gemini direct
+    // 2) Repli strictement pertinent (mots-clés respectés, jamais de liste vide ni hors-sujet)
     if (!canInvokePaidAi) {
       const secret = getWizardQuotaSecret();
       const wizardCookie = secret
         ? extractOrMintWizardCookie(request, secret)
         : null;
+      const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
+      const hasN8nUrl = Boolean(n8nUrl && !n8nUrl.includes("votre-instance-n8n"));
       const geminiKey = process.env.GEMINI_API_KEY?.trim();
       const hasGeminiKey = Boolean(geminiKey && !geminiKey.includes("votre-cle"));
+      const hasWizardAi = hasN8nUrl || hasGeminiKey;
 
-      if (secret && wizardCookie && hasGeminiKey) {
+      let wizardQuota: {
+        used: number;
+        limit: number;
+        remaining: number;
+      } | null = null;
+
+      if (hasWizardAi) {
         const supabaseAdmin = getSupabaseAdminClient();
-        if (supabaseAdmin) {
+        let quotaAllowed = false;
+        let quotaBlockedReason: "actor_limit" | "global_limit" | null = null;
+
+        if (secret && wizardCookie && supabaseAdmin) {
           const actorKeys: string[] = [
             hashWizardScope("cookie", wizardCookie.tokenId, secret),
           ];
@@ -1402,20 +1486,124 @@ export async function POST(request: Request) {
             }
           );
 
-          const quotaAllowed =
-            !quotaErr &&
-            typeof quotaData === "object" &&
-            quotaData !== null &&
-            (quotaData as { allowed?: unknown }).allowed === true;
+          if (!quotaErr && typeof quotaData === "object" && quotaData !== null) {
+            const q = quotaData as {
+              allowed?: unknown;
+              reason?: unknown;
+              actor_used?: unknown;
+            };
+            if (q.allowed === true) {
+              quotaAllowed = true;
+              const used = Number(q.actor_used ?? 1);
+              wizardQuota = {
+                used,
+                limit: WIZARD_PER_ACTOR_DAILY_LIMIT,
+                remaining: Math.max(0, WIZARD_PER_ACTOR_DAILY_LIMIT - used),
+              };
+            } else if (
+              q.reason === "actor_limit" ||
+              q.reason === "global_limit"
+            ) {
+              quotaBlockedReason = q.reason;
+              wizardQuota = {
+                used: WIZARD_PER_ACTOR_DAILY_LIMIT,
+                limit: WIZARD_PER_ACTOR_DAILY_LIMIT,
+                remaining: 0,
+              };
+            }
+          } else {
+            const fallbackRate = checkRateLimit(
+              `wiz-ai-fallback:${rateIp}`,
+              WIZARD_PER_ACTOR_DAILY_LIMIT,
+              24 * 60 * 60_000
+            );
+            quotaAllowed = fallbackRate.allowed;
+            if (!fallbackRate.allowed) {
+              quotaBlockedReason = "actor_limit";
+              wizardQuota = {
+                used: WIZARD_PER_ACTOR_DAILY_LIMIT,
+                limit: WIZARD_PER_ACTOR_DAILY_LIMIT,
+                remaining: 0,
+              };
+            }
+          }
+        } else {
+          const fallbackRate = checkRateLimit(
+            `wiz-ai-fallback:${rateIp}`,
+            WIZARD_PER_ACTOR_DAILY_LIMIT,
+            24 * 60 * 60_000
+          );
+          quotaAllowed = fallbackRate.allowed;
+          if (!fallbackRate.allowed) {
+            quotaBlockedReason = "actor_limit";
+            wizardQuota = {
+              used: WIZARD_PER_ACTOR_DAILY_LIMIT,
+              limit: WIZARD_PER_ACTOR_DAILY_LIMIT,
+              remaining: 0,
+            };
+          }
+        }
 
-          if (quotaAllowed) {
+        if (quotaBlockedReason) {
+          return withWizardResponseHeaders(
+            jsonUtf8(
+              {
+                ok: false,
+                code: "WIZARD_QUOTA_REACHED",
+                wizardQuota,
+                error:
+                  quotaBlockedReason === "global_limit"
+                    ? "Forte affluence sur l'assistant IA aujourd'hui. Ajoute tes cadeaux manuellement ou via leur lien, ou réessaie un peu plus tard."
+                    : "Tu as utilisé tes 3 recherches d'idées IA gratuites avant inscription. Sélectionne les cadeaux qui te plaisent ou ajoute tes propres liens, puis crée ton compte gratuit !",
+              },
+              429
+            ),
+            wizardCookie?.setCookieHeader ?? null
+          );
+        }
+
+        if (quotaAllowed) {
+          if (hasN8nUrl) {
+            const n8nResult = await callN8nCurationWebhook(
+              profile,
+              catalogRows,
+              excludeTitles,
+              40000
+            );
+            if (n8nResult) {
+              const suggestions = finalizeSuggestions(
+                n8nResult.suggestions,
+                profile,
+                catalogRows,
+                excludeTitles
+              );
+              if (suggestions.length > 0) {
+                return withWizardResponseHeaders(
+                  jsonUtf8({
+                    ok: true,
+                    source: "n8n-wizard-ai",
+                    engineLabel: "Idées sur mesure",
+                    reasoningSummary: n8nResult.reasoningSummary,
+                    webhookId: `wh_wiz_n8n_${Math.random().toString(36).slice(2, 10)}`,
+                    latencyMs: Date.now() - startedAt,
+                    profile,
+                    suggestions,
+                    ...(wizardQuota ? { wizardQuota } : {}),
+                  }),
+                  wizardCookie?.setCookieHeader ?? null
+                );
+              }
+            }
+          }
+
+          if (hasGeminiKey) {
             const geminiResult = await callDirectGeminiApi(
               profile,
               catalogRows,
               excludeTitles,
               {
-                skipImageEnrichment: true,
-                maxOutputTokens: 1600,
+                skipImageEnrichment: false,
+                maxOutputTokens: 2500,
               }
             );
             if (geminiResult) {
@@ -1437,8 +1625,9 @@ export async function POST(request: Request) {
                     latencyMs: Date.now() - startedAt,
                     profile,
                     suggestions,
+                    ...(wizardQuota ? { wizardQuota } : {}),
                   }),
-                  wizardCookie.setCookieHeader
+                  wizardCookie?.setCookieHeader ?? null
                 );
               }
             }
@@ -1446,44 +1635,106 @@ export async function POST(request: Request) {
         }
       }
 
+      const hasSpecificDescription =
+        extractDescriptionKeywords(profile.description).length > 0;
+
       const ranked =
         catalogRows.length > 0
           ? rankSupabaseCatalog(catalogRows, profile, excludeTitles)
           : null;
 
-      if (ranked && ranked.suggestions.length > 0) {
+      if (
+        ranked &&
+        ranked.suggestions.length > 0 &&
+        (!hasSpecificDescription || ranked.qualifiedCount > 0)
+      ) {
         const suggestions = finalizeSuggestions(
           ranked.suggestions,
           profile,
           catalogRows,
           excludeTitles
         );
-        return withWizardResponseHeaders(
-          jsonUtf8({
-            ok: true,
-            source: "supabase-curated-catalog-free",
-            engineLabel: "Idées sur mesure",
-            reasoningSummary: buildReasoningSummary(
+        if (suggestions.length > 0) {
+          return withWizardResponseHeaders(
+            jsonUtf8({
+              ok: true,
+              source: "supabase-curated-catalog-free",
+              engineLabel: "Idées sur mesure",
+              reasoningSummary: buildReasoningSummary(
+                profile,
+                ranked.customInjectedCount,
+                excludeTitles.length
+              ),
+              webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+              latencyMs: Date.now() - startedAt,
               profile,
-              ranked.customInjectedCount,
-              excludeTitles.length
-            ),
-            webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
-            latencyMs: Date.now() - startedAt,
-            profile,
-            suggestions,
-          }),
+              suggestions,
+              ...(wizardQuota ? { wizardQuota } : {}),
+            }),
+            wizardCookie?.setCookieHeader ?? null
+          );
+        }
+      }
+
+      if (hasSpecificDescription) {
+        const customIdeas = buildCustomIntentSuggestions(profile, excludeTitles);
+        if (customIdeas.length > 0) {
+          return withWizardResponseHeaders(
+            jsonUtf8({
+              ok: true,
+              source: "custom-intent-free",
+              engineLabel: "Idées sur mesure",
+              reasoningSummary: buildReasoningSummary(
+                profile,
+                customIdeas.length,
+                excludeTitles.length
+              ),
+              webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
+              latencyMs: Date.now() - startedAt,
+              profile,
+              suggestions: customIdeas,
+              ...(wizardQuota ? { wizardQuota } : {}),
+            }),
+            wizardCookie?.setCookieHeader ?? null
+          );
+        }
+
+        return withWizardResponseHeaders(
+          jsonUtf8(
+            {
+              ok: false,
+              code: "AI_TEMPORARILY_UNAVAILABLE",
+              ...(wizardQuota ? { wizardQuota } : {}),
+              error: `La recherche d'idées pour « ${profile.description.trim()} » n'a pas abouti à l'instant. Réessaie dans quelques secondes ou ajoute un cadeau manuellement.`,
+            },
+            503
+          ),
           wizardCookie?.setCookieHeader ?? null
         );
       }
 
-      const customIdeas = buildCustomIntentSuggestions(profile, excludeTitles);
       const localSuggestions = finalizeSuggestions(
-        [...customIdeas, ...generateMockGiftSuggestions(profile)],
+        generateMockGiftSuggestions(profile),
         profile,
         catalogRows,
         excludeTitles
       );
+      if (localSuggestions.length === 0) {
+        return withWizardResponseHeaders(
+          jsonUtf8(
+            {
+              ok: false,
+              code: "NO_MORE_SUGGESTIONS",
+              ...(wizardQuota ? { wizardQuota } : {}),
+              error:
+                "Tu as déjà vu toutes les idées de cette sélection. Ajoute des mots-clés ou modifie les passions pour obtenir de nouvelles idées !",
+            },
+            404
+          ),
+          wizardCookie?.setCookieHeader ?? null
+        );
+      }
+
       return withWizardResponseHeaders(
         jsonUtf8({
           ok: true,
@@ -1491,75 +1742,46 @@ export async function POST(request: Request) {
           engineLabel: "Idées sur mesure",
           reasoningSummary: buildReasoningSummary(
             profile,
-            customIdeas.length,
+            0,
             excludeTitles.length
           ),
           webhookId: `wh_free_${Math.random().toString(36).slice(2, 10)}`,
           latencyMs: Date.now() - startedAt,
           profile,
           suggestions: localSuggestions,
+          ...(wizardQuota ? { wizardQuota } : {}),
         }),
         wizardCookie?.setCookieHeader ?? null
       );
     }
 
     // NIVEAU 1 (dès la 1re génération sur liste créée) : Orchestration via Webhook n8n si configuré
-    const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
-    if (n8nUrl && !n8nUrl.includes("votre-instance-n8n")) {
-      try {
-        const upstream = await fetch(n8nUrl, {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            "Content-Type": "application/json",
-            ...(process.env.N8N_WEBHOOK_SECRET
-              ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
-              : {}),
-          },
-          body: JSON.stringify({
-            profile,
-            catalog: catalogRows,
-            excludeTitles,
-          }),
-          signal: AbortSignal.timeout(60000),
+    const n8nResult = await callN8nCurationWebhook(
+      profile,
+      catalogRows,
+      excludeTitles,
+      45000
+    );
+    if (n8nResult) {
+      const suggestions = finalizeSuggestions(
+        n8nResult.suggestions,
+        profile,
+        catalogRows,
+        excludeTitles
+      );
+      if (suggestions.length > 0) {
+        const quota = await commitQuotaUsage();
+        return jsonUtf8({
+          ok: true,
+          source: "n8n-webhook",
+          engineLabel: "Idées sur mesure",
+          reasoningSummary: n8nResult.reasoningSummary,
+          webhookId: `wh_n8n_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
+          profile,
+          suggestions,
+          ...(quota ? { quota } : {}),
         });
-        if (upstream.ok) {
-          const upstreamJson = (await upstream.json()) as {
-            suggestions?: unknown[];
-            reasoningSummary?: string;
-            engineLabel?: string;
-          };
-          const rawNormalized = Array.isArray(upstreamJson.suggestions)
-            ? normalizeSuggestions(upstreamJson.suggestions, profile)
-            : [];
-          if (rawNormalized.length > 0) {
-            const enriched = await enrichSuggestionImages(rawNormalized);
-            const suggestions = finalizeSuggestions(
-              enriched,
-              profile,
-              catalogRows,
-              excludeTitles
-            );
-            if (suggestions.length > 0) {
-              const quota = await commitQuotaUsage();
-              return jsonUtf8({
-                ok: true,
-                source: "n8n-webhook",
-                engineLabel: "Idées sur mesure",
-                reasoningSummary:
-                  upstreamJson.reasoningSummary ||
-                  buildReasoningSummary(profile, 0, excludeTitles.length),
-                webhookId: `wh_n8n_${Math.random().toString(36).slice(2, 10)}`,
-                latencyMs: Date.now() - startedAt,
-                profile,
-                suggestions,
-                ...(quota ? { quota } : {}),
-              });
-            }
-          }
-        }
-      } catch {
-        // Repli propre vers Gemini direct / Supabase si n8n est indisponible
       }
     }
 
@@ -1568,7 +1790,7 @@ export async function POST(request: Request) {
       profile,
       catalogRows,
       excludeTitles,
-      { maxOutputTokens: 1800 }
+      { maxOutputTokens: 2500 }
     );
     if (geminiResult) {
       const suggestions = finalizeSuggestions(

@@ -29,6 +29,19 @@ export const metadata: Metadata = {
   metadataBase: new URL(LEGAL_CONFIG.appUrl),
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" },
+      { url: "/icon-48x48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icon-96x96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: [{ url: "/favicon.ico", type: "image/x-icon" }],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   openGraph: {
     type: "website",
     locale: "fr_FR",
@@ -42,6 +55,28 @@ export const metadata: Metadata = {
     description: DEFAULT_DESCRIPTION,
   },
 };
+
+const ORGANIZATION_JSON_LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      name: LEGAL_CONFIG.brandName,
+      url: LEGAL_CONFIG.appUrl,
+      logo: {
+        "@type": "ImageObject",
+        url: `${LEGAL_CONFIG.appUrl}/icon-512x512.png`,
+        width: 512,
+        height: 512,
+      },
+    },
+    {
+      "@type": "WebSite",
+      name: LEGAL_CONFIG.brandName,
+      url: LEGAL_CONFIG.appUrl,
+    },
+  ],
+}).replace(/</g, "\\u003c");
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   const umamiScriptUrl = process.env.NEXT_PUBLIC_UMAMI_SCRIPT_URL?.trim();
@@ -57,6 +92,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         suppressHydrationWarning
         className="flex min-h-full flex-col overflow-x-hidden bg-cream font-sans text-ink"
       >
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: ORGANIZATION_JSON_LD }}
+        />
         <Suspense fallback={null}>
           <Navbar />
         </Suspense>

@@ -212,6 +212,11 @@ export default function NouvelleListePage() {
 
   const hasPublishedRef = useRef(false);
   const seenSuggestionTitlesRef = useRef<Set<string>>(new Set());
+  const [wizardQuota, setWizardQuota] = useState<{
+    used: number;
+    limit: number;
+    remaining: number;
+  } | null>(null);
   useEffect(() => {
     hasPublishedRef.current = Boolean(publishedSlug);
   }, [publishedSlug]);
@@ -262,15 +267,20 @@ export default function NouvelleListePage() {
     setIsGenerating(true);
     setAiError(null);
     try {
+      if (!regenerateWithExclusions) {
+        seenSuggestionTitlesRef.current.clear();
+      }
       const excludeTitles = Array.from(
         new Set([
-          ...Array.from(seenSuggestionTitlesRef.current),
-          ...selectedGifts.map((g) => g.title),
           ...(regenerateWithExclusions
-            ? suggestions.map((s) => s.title)
+            ? [
+                ...Array.from(seenSuggestionTitlesRef.current),
+                ...suggestions.map((s) => s.title),
+              ]
             : []),
+          ...selectedGifts.map((g) => g.title),
         ])
-      ).slice(0, 60);
+      ).slice(0, 30);
 
       const requestHeaders: Record<string, string> = {
         "Content-Type": "application/json",
@@ -306,7 +316,15 @@ export default function NouvelleListePage() {
         engineLabel?: string;
         reasoningSummary?: string;
         suggestions?: GiftSuggestion[];
+        wizardQuota?: {
+          used: number;
+          limit: number;
+          remaining: number;
+        };
       };
+      if (data.wizardQuota) {
+        setWizardQuota(data.wizardQuota);
+      }
       if (
         res.status === 402 &&
         (data.code === "PASS_REQUIRED" ||
@@ -318,7 +336,7 @@ export default function NouvelleListePage() {
         );
         return;
       }
-      if (data.ok && Array.isArray(data.suggestions)) {
+      if (data.ok && Array.isArray(data.suggestions) && data.suggestions.length > 0) {
         for (const s of data.suggestions) {
           if (s.title) seenSuggestionTitlesRef.current.add(s.title);
         }
@@ -1330,7 +1348,10 @@ export default function NouvelleListePage() {
 
                   <button
                     type="button"
-                    disabled={isGenerating}
+                    disabled={
+                      isGenerating ||
+                      (wizardQuota !== null && wizardQuota.remaining <= 0)
+                    }
                     onClick={() => void handleGenerate(suggestions.length > 0)}
                     className="inline-flex items-center gap-1.5 rounded-sm border border-terracotta/40 bg-white px-3.5 py-1.5 text-xs font-semibold text-terracotta-ink transition-colors hover:border-terracotta hover:bg-terracotta-soft disabled:opacity-60"
                   >
@@ -1339,9 +1360,13 @@ export default function NouvelleListePage() {
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
-                    {suggestions.length > 0
-                      ? "Régénérer d'autres idées"
-                      : "Trouver des idées pour moi"}
+                    {wizardQuota && wizardQuota.remaining === 0
+                      ? `${wizardQuota.limit}/${wizardQuota.limit} recherches IA utilisées`
+                      : suggestions.length > 0
+                        ? wizardQuota && wizardQuota.remaining > 0
+                          ? `Régénérer d'autres idées (${wizardQuota.remaining} restante${wizardQuota.remaining > 1 ? "s" : ""})`
+                          : "Régénérer d'autres idées"
+                        : "Trouver des idées pour moi"}
                   </button>
 
                   <button
