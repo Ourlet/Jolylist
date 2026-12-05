@@ -37,6 +37,24 @@ const AWIN_MERCHANT_ENV_BY_DOMAIN: ReadonlyArray<{
     domains: ["orellfuessli.ch", "orellfussli.ch"],
     envKey: "AWIN_MERCHANT_ID_ORELL_FUSSLI",
   },
+  { domains: ["oxybul.com", "idkids.com"], envKey: "AWIN_MERCHANT_ID_OXYBUL" },
+  { domains: ["vertbaudet.fr"], envKey: "AWIN_MERCHANT_ID_VERTBAUDET" },
+  { domains: ["joueclub.fr"], envKey: "AWIN_MERCHANT_ID_JOUECLUB" },
+  { domains: ["decathlon.fr"], envKey: "AWIN_MERCHANT_ID_DECATHLON" },
+  { domains: ["king-jouet.com"], envKey: "AWIN_MERCHANT_ID_KING_JOUET" },
+  { domains: ["boulanger.com"], envKey: "AWIN_MERCHANT_ID_BOULANGER" },
+  {
+    domains: ["galerieslafayette.com"],
+    envKey: "AWIN_MERCHANT_ID_GALERIES_LAFAYETTE",
+  },
+  {
+    domains: ["shop-orchestra.com", "fr.shop-orchestra.com"],
+    envKey: "AWIN_MERCHANT_ID_ORCHESTRA",
+  },
+  {
+    domains: ["lagranderecre.fr", "la-grande-recre.fr"],
+    envKey: "AWIN_MERCHANT_ID_LA_GRANDE_RECRE",
+  },
 ];
 
 function matchesDomain(host: string, domain: string): boolean {
@@ -133,6 +151,9 @@ export function buildAffiliateUrl(
   }
 
   // 2. Liens déjà affiliés (catalogue éditorial ou réseau partenaire explicite)
+  if (host === "awin1.com" || parsed.searchParams.has("awc")) {
+    return { url: parsed.toString(), network: "awin" };
+  }
   if (isAlreadyAffiliatedUrl(parsed)) {
     return { url: parsed.toString(), network: "curated" };
   }

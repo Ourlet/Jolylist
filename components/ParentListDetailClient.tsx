@@ -76,7 +76,7 @@ import {
   type SupabaseParticipationItem,
   type SupabaseReservationItem,
 } from "@/lib/supabase";
-import { cn, formatEuro, formatEventDateFr } from "@/lib/utils";
+import { cn, formatEuro, formatEventDateFr, toSafeHttpsUrl } from "@/lib/utils";
 
 type DetailTab = "gifts" | "settings" | "activity";
 type GiftStatusFilter = "all" | "available" | "taken";
@@ -442,8 +442,8 @@ export function ParentListDetailClient({
           const confirmedTier: PaidPremiumTier =
             verifyRes.tier ??
             (upgradeTier === "radar_pack" ||
-            upgradeTier === "event_pack" ||
-            upgradeTier === "full_pack"
+              upgradeTier === "event_pack" ||
+              upgradeTier === "full_pack"
               ? upgradeTier
               : "full_pack");
           trackPassActivatedOnce(confirmedTier);
@@ -453,7 +453,7 @@ export function ParentListDetailClient({
         } else {
           setNotice(
             verifyRes.error ||
-              "Paiement enregistré, vérification de l'activation en cours..."
+            "Paiement enregistré, vérification de l'activation en cours..."
           );
           retryTimer = window.setTimeout(() => {
             if (active) void refreshList();
@@ -697,7 +697,7 @@ export function ParentListDetailClient({
       if (!res.ok || !data.ok || !Array.isArray(data.suggestions)) {
         setAiError(
           data.error ||
-            "Impossible de trouver des idées pour le moment."
+          "Impossible de trouver des idées pour le moment."
         );
         return;
       }
@@ -943,11 +943,11 @@ export function ParentListDetailClient({
           gifts: list.gifts.map((g) =>
             g.id === gift.id
               ? {
-                  ...g,
-                  comparedOffers: offers,
-                  bestPriceEuros: discounted,
-                  offersUpdatedAt: new Date().toISOString(),
-                }
+                ...g,
+                comparedOffers: offers,
+                bestPriceEuros: discounted,
+                offersUpdatedAt: new Date().toISOString(),
+              }
               : g
           ),
           agentLogs: [demoLog, ...list.agentLogs],
@@ -973,7 +973,7 @@ export function ParentListDetailClient({
         ) {
           openUpgradeModal(
             res.error ||
-              "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
+            "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
             "radar_pack",
             "radar_paywall"
           );
@@ -1037,12 +1037,12 @@ export function ParentListDetailClient({
         gifts: list.gifts.map((g) =>
           g.id === gift.id
             ? {
-                ...g,
-                status: "purchased",
-                reservation: g.reservation
-                  ? { ...g.reservation, status: "purchased" }
-                  : null,
-              }
+              ...g,
+              status: "purchased",
+              reservation: g.reservation
+                ? { ...g.reservation, status: "purchased" }
+                : null,
+            }
             : g
         ),
         reservations: list.reservations.map((r) =>
@@ -1678,6 +1678,7 @@ export function ParentListDetailClient({
                         const alreadyInList = existingGiftTitles.has(
                           s.title.trim().toLowerCase()
                         );
+                        const safeUrl = toSafeHttpsUrl(s.externalUrl);
                         return (
                           <div
                             key={s.id}
@@ -1697,12 +1698,35 @@ export function ParentListDetailClient({
                                 <p className="line-clamp-2 font-bold text-ink">
                                   {s.title}
                                 </p>
-                                <p className="mt-0.5 text-[11px] text-muted">
-                                  {s.merchant} •{" "}
-                                  <strong className="tabular-nums text-forest">
-                                    {formatEuro(s.price)}
-                                  </strong>
-                                </p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
+                                  <span>
+                                    {s.merchant} •{" "}
+                                    <strong className="tabular-nums text-forest">
+                                      {formatEuro(s.price)}
+                                    </strong>
+                                  </span>
+                                  {s.priceVerified === true && (
+                                    <span className="rounded-full bg-forest-soft px-1.5 py-0.5 text-[10px] font-semibold text-forest">
+                                      Prix vérifié
+                                    </span>
+                                  )}
+                                  {s.priceVerified === false && (
+                                    <span className="text-[10px] font-medium text-muted">
+                                      Prix indicatif
+                                    </span>
+                                  )}
+                                  {safeUrl && (
+                                    <a
+                                      href={safeUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-terracotta hover:underline"
+                                    >
+                                      Voir
+                                      <ExternalLink className="h-2.5 w-2.5" />
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             </div>
 
@@ -2162,8 +2186,8 @@ export function ParentListDetailClient({
                         ) : cleanDraftIban.startsWith("CH") ||
                           cleanDraftIban.startsWith("LI") ? (
                           isDemo ||
-                          (Boolean(parentProfile?.postalCode?.trim()) &&
-                            Boolean(parentProfile?.city?.trim())) ? (
+                            (Boolean(parentProfile?.postalCode?.trim()) &&
+                              Boolean(parentProfile?.city?.trim())) ? (
                             <p className="text-forest">
                               ✓ IBAN suisse détecté : une QR-facture suisse sera
                               générée automatiquement pour tes proches.

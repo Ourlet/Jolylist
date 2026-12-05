@@ -5,6 +5,7 @@ import {
   type ComparedOffer,
   type PurchaseProposal,
 } from "@/lib/concierge";
+import { sourceVerifiedOffersForGift } from "@/lib/product-sourcing";
 import {
   isSafeHttpsProductUrl,
   safeFetchPublicHtml,
@@ -726,84 +727,157 @@ export async function compareGiftPricesWithCache(
     };
   }
 
-  // 2. Cache miss : appel Agent 2 n8n si configuré (repli propre sinon)
+  // 2. Cache miss : sourcing unifié en temps réel (affiliate_products Awin/Amazon + Google Shopping + Amazon PA-API)
   let source = "concierge-fallback";
   let n8nData: N8nPurchaseAgentResponse | null = null;
 
-  const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
-  if (webhookUrl && !webhookUrl.includes("votre-instance-n8n")) {
-    try {
-      const upstream = await fetch(webhookUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          "Content-Type": "application/json",
-          ...(process.env.N8N_WEBHOOK_SECRET
-            ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
-            : {}),
-        },
-        body: JSON.stringify({
-          listId: input.listId,
-          listTitle: input.listTitle,
-          giftId: input.giftId,
-          giftTitle: input.giftTitle,
-          merchant: input.merchant,
-          priceEuros,
-          externalUrl: input.externalUrl ?? null,
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
-
-      if (upstream.ok) {
-        n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
-        source = "n8n-purchase-agent";
-      }
-    } catch {
-      // Repli propre si le serveur n8n est indisponible
-    }
-  }
-
-  const rawProposal = buildStructuredProposal({
+  const unified = await sourceVerifiedOffersForGift({
     giftTitle: input.giftTitle,
     targetPriceEuros: priceEuros,
-    defaultMerchant: input.merchant,
-    defaultUrl: input.externalUrl ?? null,
-    source,
-    verifiedMerchant: n8nData?.verifiedMerchant ?? input.merchant,
-    verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
-    verifiedUrl: n8nData?.verifiedUrl ?? input.externalUrl ?? null,
-    stockConfirmed: n8nData?.stockConfirmed ?? true,
-    badge: n8nData?.badge ?? "Prix comparés",
-    agentLogDetail: n8nData?.agentLogDetail,
-    comparedOffers: n8nData?.comparedOffers,
+    supabaseClient: supabaseAdmin,
   });
 
-  // Vérification réelle sur les pages cibles (JSON-LD Product / meta price + anti-accessoire)
-  const verifiedResults = await Promise.all(
-    rawProposal.offers.map((offer) =>
-      verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
-    )
-  );
-  const filteredOffers = sortOffersByVerification(
-    verifiedResults
-      .filter((o): o is ComparedOffer => Boolean(o))
-      .map((o) => ({ ...o, isRecommended: false }))
+  const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
+  const hasN8nWebhook = Boolean(
+    webhookUrl && !webhookUrl.includes("votre-instance-n8n")
   );
 
-  // Toujours conserver au moins l'offre parent d'origine en secours si toutes ont été filtrées
-  const finalOffers: ComparedOffer[] =
-    filteredOffers.length > 0
-      ? filteredOffers
-      : [
-          {
+  const nowIso = new Date().toISOString();
+  const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
+
+  let finalOffers: ComparedOffer[] = [];
+  let rawProposal: PurchaseProposal;
+
+  if (
+    unified.offers.length >= 2 ||
+    (unified.offers.length >= 1 && !hasN8nWebhook)
+  ) {
+    source = "unified-sourcing";
+    const mergedOffers: ComparedOffer[] = [...unified.offers];
+    const hasParentMerchant = mergedOffers.some(
+      (o) => o.merchant.toLowerCase() === input.merchant.trim().toLowerCase()
+    );
+    if (!hasParentMerchant && input.merchant.trim()) {
+      mergedOffers.push({
+        merchant: input.merchant,
+        priceEuros,
+        url: safeCallerUrl,
+        inStock: true,
+        priceVerified: false,
+        verifiedAt: null,
+      });
+    }
+    finalOffers = sortOffersByVerification(mergedOffers).map((o) => ({
+      ...o,
+      isRecommended: false,
+    }));
+    const bestUnified = unified.offers[0];
+    rawProposal = {
+      checkedAt: nowIso,
+      source,
+      recommendedMerchant: bestUnified.merchant,
+      recommendedPriceEuros: bestUnified.priceEuros,
+      recommendedUrl: bestUnified.url,
+      savingsEuros: 0,
+      stockConfirmed: true,
+      badge: "Prix vérifiés",
+      agentLogDetail: `Offres vérifiées en temps réel (${unified.offers.length} boutique(s) en stock) pour « ${input.giftTitle} ».`,
+      offers: finalOffers,
+    };
+  } else {
+    if (hasN8nWebhook && webhookUrl) {
+      try {
+        const upstream = await fetch(webhookUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.N8N_WEBHOOK_SECRET
+              ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
+              : {}),
+          },
+          body: JSON.stringify({
+            listId: input.listId,
+            listTitle: input.listTitle,
+            giftId: input.giftId,
+            giftTitle: input.giftTitle,
             merchant: input.merchant,
             priceEuros,
-            url: isSafeHttpsProductUrl(input.externalUrl) ?? null,
-            inStock: true,
-            priceVerified: false,
-            verifiedAt: null,
-          },
-        ];
+            externalUrl: input.externalUrl ?? null,
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+
+        if (upstream.ok) {
+          n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
+          source = "n8n-purchase-agent";
+        }
+      } catch {
+        // Repli propre si le serveur n8n est indisponible
+      }
+    }
+
+    rawProposal = buildStructuredProposal({
+      giftTitle: input.giftTitle,
+      targetPriceEuros: priceEuros,
+      defaultMerchant: input.merchant,
+      defaultUrl: input.externalUrl ?? null,
+      source,
+      verifiedMerchant: n8nData?.verifiedMerchant ?? input.merchant,
+      verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
+      verifiedUrl: n8nData?.verifiedUrl ?? input.externalUrl ?? null,
+      stockConfirmed: n8nData?.stockConfirmed ?? true,
+      badge: n8nData?.badge ?? "Prix comparés",
+      agentLogDetail: n8nData?.agentLogDetail,
+      comparedOffers: n8nData?.comparedOffers,
+    });
+
+    // Vérification réelle sur les pages cibles (JSON-LD Product / meta price + anti-accessoire)
+    const verifiedResults = await Promise.all(
+      rawProposal.offers.map((offer) =>
+        verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
+      )
+    );
+    const mergedByMerchant = new Map<string, ComparedOffer>();
+    for (const offer of [
+      ...unified.offers,
+      ...verifiedResults.filter((o): o is ComparedOffer => Boolean(o)),
+    ]) {
+      const key = offer.merchant.toLowerCase();
+      const prev = mergedByMerchant.get(key);
+      if (
+        !prev ||
+        (offer.priceVerified && !prev.priceVerified) ||
+        (offer.priceVerified === prev.priceVerified &&
+          offer.priceEuros < prev.priceEuros)
+      ) {
+        mergedByMerchant.set(key, { ...offer, isRecommended: false });
+      }
+    }
+
+    const filteredOffers = sortOffersByVerification(
+      Array.from(mergedByMerchant.values())
+    );
+
+    if (unified.offers.length > 0 && source !== "n8n-purchase-agent") {
+      source = "unified-sourcing";
+    }
+
+    // Toujours conserver au moins l'offre parent d'origine en secours si toutes ont été filtrées
+    finalOffers =
+      filteredOffers.length > 0
+        ? filteredOffers
+        : [
+            {
+              merchant: input.merchant,
+              priceEuros,
+              url: safeCallerUrl,
+              inStock: true,
+              priceVerified: false,
+              verifiedAt: null,
+            },
+          ];
+  }
 
   const firstVerifiedIdx = finalOffers.findIndex(
     (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
@@ -827,7 +901,6 @@ export async function compareGiftPricesWithCache(
     bestPriceCents > 0 && bestPriceCents < safePriceCents
       ? Math.round(safePriceCents - bestPriceCents) / 100
       : 0;
-  const nowIso = new Date().toISOString();
 
   const proposal: PurchaseProposal = {
     ...rawProposal,
@@ -842,12 +915,15 @@ export async function compareGiftPricesWithCache(
     offers: finalOffers,
   };
 
-  const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
-
-  // Ne mettre en cache mutualisé QUE les offres issues de l'agent n8n et vérifiées sur page cible,
+  // Ne mettre en cache mutualisé QUE les offres issues du sourcing unifié ou de l'agent n8n et vérifiées,
   // jamais les données fournies par l'appelant (`defaultUrl` / `targetPriceEuros`).
   const cacheableOffers: ComparedOffer[] = (() => {
-    if (source !== "n8n-purchase-agent" || !n8nData) return [];
+    if (
+      source !== "unified-sourcing" &&
+      (source !== "n8n-purchase-agent" || !n8nData)
+    ) {
+      return [];
+    }
 
     return finalOffers.filter(
       (o) =>

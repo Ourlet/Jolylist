@@ -64,7 +64,7 @@ import {
   type SupabaseParticipationItem,
   type SupabaseReservationItem,
 } from "@/lib/supabase";
-import { cn, formatEuro } from "@/lib/utils";
+import { cn, formatEuro, toSafeHttpsUrl } from "@/lib/utils";
 
 export type { SupabaseGiftItem, SupabaseParentList };
 
@@ -1737,6 +1737,7 @@ export function ParentListCard({
                     const alreadyInList = existingGiftTitles.has(
                       s.title.trim().toLowerCase()
                     );
+                    const safeUrl = toSafeHttpsUrl(s.externalUrl);
                     return (
                       <div
                         key={s.id}
@@ -1755,12 +1756,35 @@ export function ParentListCard({
                             <p className="line-clamp-2 font-bold text-ink">
                               {s.title}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted">
-                              {s.merchant} •{" "}
-                              <strong className="tabular-nums text-forest">
-                                {formatEuro(s.price)}
-                              </strong>
-                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
+                              <span>
+                                {s.merchant} •{" "}
+                                <strong className="tabular-nums text-forest">
+                                  {formatEuro(s.price)}
+                                </strong>
+                              </span>
+                              {s.priceVerified === true && (
+                                <span className="rounded-full bg-forest-soft px-1.5 py-0.5 text-[10px] font-semibold text-forest">
+                                  Prix vérifié
+                                </span>
+                              )}
+                              {s.priceVerified === false && (
+                                <span className="text-[10px] font-medium text-muted">
+                                  Prix indicatif
+                                </span>
+                              )}
+                              {safeUrl && (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-terracotta hover:underline"
+                                >
+                                  Voir
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </div>
 

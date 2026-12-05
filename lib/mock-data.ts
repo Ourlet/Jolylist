@@ -50,6 +50,13 @@ export interface GiftSuggestion {
   whyIdeal: string;
   stockStatus: string;
   externalUrl?: string;
+  priceVerified?: boolean;
+  productSource?:
+    | "awin_feed"
+    | "amazon_api"
+    | "google_shopping"
+    | "curated_catalog"
+    | "ai_estimate";
   fundedAmount?: number;
   fundedCents?: number;
   shippingIncluded?: number;

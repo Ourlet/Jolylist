@@ -1,0 +1,1419 @@
+import { createHash, createHmac } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ComparedOffer } from "@/lib/concierge";
+import type { ChildProfile, GiftSuggestion } from "@/lib/mock-data";
+import {
+  isNonProductListingUrl,
+  isSafeHttpsProductUrl,
+  parseSafePublicUrl,
+  sanitizePromptText,
+} from "@/lib/security";
+
+export type ProductSourceType =
+  | "awin_feed"
+  | "amazon_api"
+  | "google_shopping"
+  | "curated_catalog";
+
+export interface SourcedProductCandidate {
+  id: string;
+  source: ProductSourceType;
+  ean?: string;
+  title: string;
+  merchant: string;
+  merchantDomain: string;
+  merchantTier: 1 | 2;
+  priceEuros: number;
+  originalPriceEuros?: number;
+  inStock: true;
+  priceVerified: true;
+  productUrl: string;
+  affiliateUrl?: string;
+  imageUrl: string;
+  category?: string;
+  brand?: string;
+  rating?: number;
+  ratingCount?: number;
+  verifiedAt: string;
+}
+
+const TIER1_FRENCH_STORES: ReadonlyArray<{ domain: string; name: string }> = [
+  { domain: "joueclub.fr", name: "JouéClub" },
+  { domain: "king-jouet.com", name: "King Jouet" },
+  { domain: "fnac.com", name: "Fnac" },
+  { domain: "cultura.com", name: "Cultura" },
+  { domain: "oxybul.com", name: "Oxybul" },
+  { domain: "idkids.com", name: "Oxybul" },
+  { domain: "decathlon.fr", name: "Decathlon" },
+  { domain: "natureetdecouvertes.com", name: "Nature & Découvertes" },
+  { domain: "lego.com", name: "LEGO" },
+  { domain: "smythstoys.com", name: "Smyths Toys" },
+  { domain: "lagranderecre.fr", name: "La Grande Récré" },
+  { domain: "la-grande-recre.fr", name: "La Grande Récré" },
+  { domain: "vertbaudet.fr", name: "Vertbaudet" },
+  { domain: "fr.shop-orchestra.com", name: "Orchestra" },
+  { domain: "shop-orchestra.com", name: "Orchestra" },
+  { domain: "boulanger.com", name: "Boulanger" },
+  { domain: "galerieslafayette.com", name: "Galeries Lafayette" },
+  { domain: "e.leclerc", name: "E.Leclerc" },
+  { domain: "leclerc.fr", name: "E.Leclerc" },
+  { domain: "carrefour.fr", name: "Carrefour" },
+  { domain: "auchan.fr", name: "Auchan" },
+  { domain: "aubert.com", name: "Aubert" },
+  { domain: "autourdebebe.com", name: "Autour de Bébé" },
+  { domain: "petitbateau.fr", name: "Petit Bateau" },
+  { domain: "jacadi.fr", name: "Jacadi" },
+  { domain: "mollat.com", name: "Librairie Mollat" },
+  { domain: "decitre.fr", name: "Decitre" },
+  { domain: "furet.com", name: "Furet du Nord" },
+  { domain: "philibertnet.com", name: "Philibert" },
+  { domain: "ludum.fr", name: "Ludum" },
+  { domain: "wesco.fr", name: "Wesco" },
+  { domain: "bonhommedebois.com", name: "Bonhomme de Bois" },
+  { domain: "bonhomme-de-bois.com", name: "Bonhomme de Bois" },
+];
+
+const BLOCKED_DOMAINS = [
+  "amazon.com",
+  "amazon.ca",
+  "amazon.de",
+  "amazon.co.uk",
+  "amazon.es",
+  "amazon.it",
+  "amazon.nl",
+  "amazon.be",
+  "be.shop-orchestra.com",
+  "aliexpress.",
+  "temu.",
+  "shein.",
+  "wish.",
+  "ebay.",
+  "vinted.",
+  "leboncoin.",
+  "rakuten.",
+  "momox.",
+  "backmarket.",
+  "idealo.",
+  "ledenicheur.",
+  "123comparer.",
+  "kelkoo.",
+  "touslesprix.",
+  "listy.fr",
+  "shopalike.",
+  "twenga.",
+];
+
+const DEDUP_STOP_WORDS = new Set([
+  "jeu",
+  "jeux",
+  "coffret",
+  "kit",
+  "set",
+  "pack",
+  "jouet",
+  "jouets",
+  "cadeau",
+  "cadeaux",
+  "pour",
+  "avec",
+  "sans",
+  "enfant",
+  "enfants",
+  "les",
+  "des",
+  "une",
+  "dans",
+  "mon",
+  "mes",
+  "petit",
+  "petite",
+  "grand",
+  "grande",
+  "edition",
+  "deluxe",
+]);
+
+const COMPARE_STOP_WORDS = new Set([
+  ...DEDUP_STOP_WORDS,
+  "chez",
+  "sur",
+  "par",
+  "aux",
+]);
+
+const ACCESSORY_KEYWORDS = [
+  "recharge",
+  "recharges",
+  "accessoire",
+  "accessoires",
+  "boite vide",
+  "housse",
+  "housses",
+  "etui",
+  "etuis",
+  "pile",
+  "piles",
+  "piece detachee",
+  "pieces detachees",
+  "autocollant",
+  "autocollants",
+  "sticker",
+  "stickers",
+  "porte-cles",
+  "porte cles",
+  "miniature",
+  "notice",
+  "cable",
+  "cables",
+  "coque",
+];
+
+const SECOND_HAND_RE =
+  /\b(?:occasion|d['’]occasion|reconditionn[ée]s?|bo[îi]te\s+vide|pi[èe]ce\s+d[ée]tach[ée]e)\b/i;
+
+const UNSAFE_BABY_TITLE_RE =
+  /(?:\b(?:7|8|9|10|11|12|14|16)\s*\+|\b(?:7|8|9|10|11|12|14)\s*ans\b|lego\s*technic|\bnerf\b|\bpistolet\b|\bbilles\b)/i;
+
+function readEnvClean(key: string): string | null {
+  const raw = process.env[key]?.trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (
+    lower.startsWith("votre") ||
+    lower.includes("votre-cle") ||
+    lower.includes("votre_id") ||
+    lower.startsWith("your")
+  ) {
+    return null;
+  }
+  return raw;
+}
+
+export function normalizeMatchText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function areProductTitlesSimilar(a: string, b: string): boolean {
+  const normA = normalizeMatchText(a);
+  const normB = normalizeMatchText(b);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+  if (
+    Math.min(normA.length, normB.length) >= 8 &&
+    (normA.includes(normB) || normB.includes(normA))
+  ) {
+    return true;
+  }
+  const tokensA = Array.from(
+    new Set(normA.split(" ").filter((w) => w.length >= 3 && !DEDUP_STOP_WORDS.has(w)))
+  );
+  const tokensB = Array.from(
+    new Set(normB.split(" ").filter((w) => w.length >= 3 && !DEDUP_STOP_WORDS.has(w)))
+  );
+  if (tokensA.length >= 2 && tokensB.length >= 2) {
+    const bSet = new Set(tokensB);
+    let shared = 0;
+    for (const tok of tokensA) {
+      if (bSet.has(tok)) shared += 1;
+    }
+    if (shared / Math.min(tokensA.length, tokensB.length) >= 0.65) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+function isBlockedDomain(host: string): boolean {
+  return BLOCKED_DOMAINS.some((blocked) =>
+    blocked.endsWith(".")
+      ? host.includes(blocked)
+      : matchesDomain(host, blocked)
+  );
+}
+
+function resolveMerchantInfo(
+  rawUrl: string,
+  sourceLabel?: unknown
+): { merchant: string; domain: string; tier: 1 | 2; isKnownTier1: boolean } | null {
+  const parsed = parseSafePublicUrl(rawUrl);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (!host || isBlockedDomain(host)) return null;
+
+  for (const store of TIER1_FRENCH_STORES) {
+    if (matchesDomain(host, store.domain)) {
+      return {
+        merchant: store.name,
+        domain: store.domain,
+        tier: 1,
+        isKnownTier1: true,
+      };
+    }
+  }
+
+  if (matchesDomain(host, "amazon.fr")) {
+    return {
+      merchant: "Amazon",
+      domain: "amazon.fr",
+      tier: 2,
+      isKnownTier1: false,
+    };
+  }
+
+  if (!host.endsWith(".fr")) {
+    return null;
+  }
+
+  const rawSource = sanitizePromptText(sourceLabel, 50)
+    .replace(/\s*-\s*.*$/, "")
+    .trim();
+  const fallbackDomainLabel = host.split(".")[0] || "Boutique";
+  const formattedFallback =
+    fallbackDomainLabel.charAt(0).toUpperCase() + fallbackDomainLabel.slice(1);
+
+  return {
+    merchant: rawSource || formattedFallback,
+    domain: host,
+    tier: 1,
+    isKnownTier1: false,
+  };
+}
+
+/**
+ * Extrait une URL marchande directe et sûre en déroulant les éventuels liens de redirection Google.
+ */
+export function unwrapDirectMerchantUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const parsed = parseSafePublicUrl(trimmed);
+  if (!parsed) return null;
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const isGoogleHost =
+    host === "google.com" ||
+    host === "google.fr" ||
+    host.endsWith(".google.com") ||
+    host.endsWith(".google.fr");
+
+  if (isGoogleHost) {
+    if (
+      parsed.pathname === "/url" ||
+      parsed.pathname === "/aclk" ||
+      parsed.pathname.startsWith("/url")
+    ) {
+      const inner =
+        parsed.searchParams.get("url") ??
+        parsed.searchParams.get("q") ??
+        parsed.searchParams.get("adurl");
+      if (!inner) return null;
+      return unwrapDirectMerchantUrl(inner);
+    }
+    return null;
+  }
+
+  const safe = isSafeHttpsProductUrl(parsed.toString());
+  if (!safe || isNonProductListingUrl(safe)) return null;
+  return safe;
+}
+
+/**
+ * Parse un prix en EUR en rejetant explicitement les devises étrangères ($, £, CHF...).
+ */
+export function parseEurPrice(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw >= 1 && raw < 50_000
+      ? Math.round(raw * 100) / 100
+      : null;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/[$£]|\b(?:usd|gbp|chf|cad)\b/i.test(trimmed)) return null;
+
+  const cleaned = trimmed
+    .replace(/[\s\u00A0]/g, "")
+    .replace(/€/g, "")
+    .replace(",", ".");
+  const match = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
+  if (!match) return null;
+  const val = Number.parseFloat(match[1]);
+  if (!Number.isFinite(val) || val < 1 || val >= 50_000) return null;
+  return Math.round(val * 100) / 100;
+}
+
+export function isUsableProductImage(raw: unknown): string | null {
+  const safe = isSafeHttpsProductUrl(raw);
+  if (!safe) return null;
+  if (/\.svg(\?|$)/i.test(safe)) return null;
+  if (
+    /share[-_]?icons|previewdoh|\/amazon\.png(\?|$)|akamai|datadome|cloudflare|captcha|access[-_]?denied|bot[-_]?block/i.test(
+      safe
+    )
+  ) {
+    return null;
+  }
+  if (
+    /(^|[\/_.-])(logo|favicon|apple-touch-icon|brand[-_]?icon|og[-_]?default|default[-_]?og|share[-_]?default|social[-_]?default|placeholder|no[-_]?image)([\/_.-]|$)/i.test(
+      safe
+    )
+  ) {
+    return null;
+  }
+  return safe;
+}
+
+export function hasLiveSourcingConfigured(): boolean {
+  const hasSerper = Boolean(readEnvClean("SERPER_API_KEY"));
+  const hasAmazon = Boolean(
+    readEnvClean("AMAZON_ACCESS_KEY") &&
+      readEnvClean("AMAZON_SECRET_KEY") &&
+      (readEnvClean("AMAZON_PARTNER_TAG") ??
+        readEnvClean("AFFILIATE_AMAZON_FR_TAG"))
+  );
+  return hasSerper || hasAmazon;
+}
+
+interface AffiliateProductRpcRow {
+  id: number;
+  network: string;
+  external_product_id: string;
+  ean: string | null;
+  merchant_name: string;
+  merchant_domain: string;
+  merchant_tier: number;
+  title: string;
+  brand: string | null;
+  category: string | null;
+  price_cents: number;
+  rrp_price_cents: number | null;
+  in_stock: boolean;
+  product_url: string;
+  affiliate_url: string;
+  image_url: string;
+  last_synced_at: string;
+}
+
+/**
+ * Couche 1 : Recherche plein texte / EAN dans `public.affiliate_products` (flux Awin / Amazon en cache).
+ */
+export async function searchAffiliateProductsInSupabase(
+  supabaseClient: SupabaseClient | null | undefined,
+  params: { query: string; age?: number; ean?: string; limit?: number }
+): Promise<SourcedProductCandidate[]> {
+  if (!supabaseClient) return [];
+  const cleanQuery = sanitizePromptText(params.query, 120);
+  const cleanEan = sanitizePromptText(params.ean ?? "", 32);
+  if (!cleanQuery && !cleanEan) return [];
+
+  try {
+    const { data, error } = await supabaseClient.rpc("search_affiliate_products", {
+      p_query: cleanQuery || "",
+      p_age:
+        typeof params.age === "number" && Number.isFinite(params.age)
+          ? Math.max(0, Math.min(18, Math.round(params.age)))
+          : null,
+      p_ean: cleanEan || null,
+      p_limit: Math.max(1, Math.min(params.limit ?? 20, 50)),
+    });
+
+    if (error || !Array.isArray(data)) return [];
+
+    const out: SourcedProductCandidate[] = [];
+    for (const raw of data as AffiliateProductRpcRow[]) {
+      if (!raw || raw.in_stock !== true) continue;
+      const safeProductUrl = isSafeHttpsProductUrl(raw.product_url);
+      const safeAffiliateUrl = isSafeHttpsProductUrl(raw.affiliate_url);
+      const safeImage = isUsableProductImage(raw.image_url);
+      if (!safeProductUrl || !safeImage) continue;
+
+      const priceEuros = Math.round(Number(raw.price_cents)) / 100;
+      if (!Number.isFinite(priceEuros) || priceEuros < 1) continue;
+
+      const originalPriceEuros =
+        raw.rrp_price_cents && raw.rrp_price_cents > raw.price_cents
+          ? Math.round(Number(raw.rrp_price_cents)) / 100
+          : undefined;
+
+      out.push({
+        id: `aff-${raw.network}-${raw.external_product_id}`,
+        source: raw.network === "amazon" ? "amazon_api" : "awin_feed",
+        ...(raw.ean ? { ean: raw.ean } : {}),
+        title: sanitizePromptText(raw.title, 180),
+        merchant: sanitizePromptText(raw.merchant_name, 60) || "Boutique partenaire",
+        merchantDomain: sanitizePromptText(raw.merchant_domain, 80) || "boutique.fr",
+        merchantTier: raw.merchant_tier === 2 ? 2 : 1,
+        priceEuros,
+        ...(originalPriceEuros ? { originalPriceEuros } : {}),
+        inStock: true,
+        priceVerified: true,
+        productUrl: safeProductUrl,
+        ...(safeAffiliateUrl ? { affiliateUrl: safeAffiliateUrl } : {}),
+        imageUrl: safeImage,
+        ...(raw.category ? { category: sanitizePromptText(raw.category, 60) } : {}),
+        ...(raw.brand ? { brand: sanitizePromptText(raw.brand, 60) } : {}),
+        verifiedAt: raw.last_synced_at || new Date().toISOString(),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function sha256Hex(input: string): string {
+  return createHash("sha256").update(input, "utf8").digest("hex");
+}
+
+function hmacSha256(key: string | Buffer, data: string): Buffer {
+  return createHmac("sha256", key).update(data, "utf8").digest();
+}
+
+function signAwsV4Request(params: {
+  accessKey: string;
+  secretKey: string;
+  host: string;
+  path: string;
+  region: string;
+  service: string;
+  target: string;
+  payload: string;
+}): Record<string, string> {
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const contentType = "application/json; charset=utf-8";
+
+  const canonicalHeaders =
+    `content-encoding:amz-1.0\n` +
+    `content-type:${contentType}\n` +
+    `host:${params.host}\n` +
+    `x-amz-date:${amzDate}\n` +
+    `x-amz-target:${params.target}\n`;
+  const signedHeaders = "content-encoding;content-type;host;x-amz-date;x-amz-target";
+  const payloadHash = sha256Hex(params.payload);
+
+  const canonicalRequest = [
+    "POST",
+    params.path,
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join("\n");
+
+  const credentialScope = `${dateStamp}/${params.region}/${params.service}/aws4_request`;
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${params.secretKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, params.region);
+  const kService = hmacSha256(kRegion, params.service);
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = createHmac("sha256", kSigning)
+    .update(stringToSign, "utf8")
+    .digest("hex");
+
+  return {
+    "Content-Encoding": "amz-1.0",
+    "Content-Type": contentType,
+    Host: params.host,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Target": params.target,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${params.accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  };
+}
+
+/**
+ * Couche 2 : Adaptateur Amazon PA-API 5.0 (activé automatiquement dès présence des clés Amazon).
+ */
+export async function searchAmazonOfficialApi(
+  query: string,
+  limit = 6
+): Promise<SourcedProductCandidate[]> {
+  const accessKey = readEnvClean("AMAZON_ACCESS_KEY");
+  const secretKey = readEnvClean("AMAZON_SECRET_KEY");
+  const partnerTag =
+    readEnvClean("AMAZON_PARTNER_TAG") ??
+    readEnvClean("AFFILIATE_AMAZON_FR_TAG");
+
+  if (!accessKey || !secretKey || !partnerTag) return [];
+
+  const cleanQuery = sanitizePromptText(query, 100);
+  if (!cleanQuery) return [];
+
+  const host = "webservices.amazon.fr";
+  const path = "/paapi5/searchitems";
+  const target = "com.amazon.paapi5.v1.ProductAdvertisingAPIv1.SearchItems";
+  const payload = JSON.stringify({
+    Keywords: cleanQuery,
+    PartnerTag: partnerTag,
+    PartnerType: "Associates",
+    Marketplace: "www.amazon.fr",
+    ItemCount: Math.max(1, Math.min(limit, 10)),
+    Resources: [
+      "Images.Primary.Large",
+      "ItemInfo.Title",
+      "ItemInfo.ByLineInfo",
+      "Offers.Listings.Price",
+      "Offers.Listings.Availability.Type",
+    ],
+  });
+
+  try {
+    const headers = signAwsV4Request({
+      accessKey,
+      secretKey,
+      host,
+      path,
+      region: "eu-west-1",
+      service: "ProductAdvertisingAPI",
+      target,
+      payload,
+    });
+
+    const res = await fetch(`https://${host}${path}`, {
+      method: "POST",
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as {
+      SearchResult?: {
+        Items?: Array<{
+          ASIN?: string;
+          DetailPageURL?: string;
+          Images?: { Primary?: { Large?: { URL?: string } } };
+          ItemInfo?: {
+            Title?: { DisplayValue?: string };
+            ByLineInfo?: { Brand?: { DisplayValue?: string } };
+          };
+          Offers?: {
+            Listings?: Array<{
+              Availability?: { Type?: string };
+              Price?: { Amount?: number; Currency?: string };
+            }>;
+          };
+        }>;
+      };
+    };
+
+    const nowIso = new Date().toISOString();
+    const out: SourcedProductCandidate[] = [];
+
+    for (const item of data.SearchResult?.Items ?? []) {
+      const listing = item.Offers?.Listings?.find(
+        (l) =>
+          l.Availability?.Type === "Now" &&
+          l.Price?.Currency === "EUR" &&
+          typeof l.Price?.Amount === "number" &&
+          l.Price.Amount >= 1
+      );
+      if (!listing?.Price?.Amount) continue;
+
+      const safeUrl = isSafeHttpsProductUrl(item.DetailPageURL);
+      const safeImg = isUsableProductImage(item.Images?.Primary?.Large?.URL);
+      const title = sanitizePromptText(item.ItemInfo?.Title?.DisplayValue, 180);
+      if (!safeUrl || !safeImg || !title || SECOND_HAND_RE.test(title)) continue;
+
+      const priceEuros = Math.round(listing.Price.Amount * 100) / 100;
+      const asin = sanitizePromptText(item.ASIN, 20) || String(out.length + 1);
+
+      out.push({
+        id: `amz-${asin}`,
+        source: "amazon_api",
+        title,
+        merchant: "Amazon",
+        merchantDomain: "amazon.fr",
+        merchantTier: 2,
+        priceEuros,
+        inStock: true,
+        priceVerified: true,
+        productUrl: safeUrl,
+        affiliateUrl: safeUrl,
+        imageUrl: safeImg,
+        ...(item.ItemInfo?.ByLineInfo?.Brand?.DisplayValue
+          ? {
+              brand: sanitizePromptText(
+                item.ItemInfo.ByLineInfo.Brand.DisplayValue,
+                60
+              ),
+            }
+          : {}),
+        verifiedAt: nowIso,
+      });
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+interface SerperShoppingItem {
+  title?: unknown;
+  source?: unknown;
+  link?: unknown;
+  price?: unknown;
+  imageUrl?: unknown;
+  rating?: unknown;
+  ratingCount?: unknown;
+  productId?: unknown;
+}
+
+/**
+ * Couche 3 : Serper Google Shopping (`/shopping`, `gl: fr`, `hl: fr`) actif immédiatement.
+ */
+export async function searchSerperGoogleShopping(
+  query: string,
+  limit = 15
+): Promise<SourcedProductCandidate[]> {
+  const apiKey = readEnvClean("SERPER_API_KEY");
+  const cleanQuery = sanitizePromptText(query, 120);
+  if (!apiKey || !cleanQuery) return [];
+
+  try {
+    const res = await fetch("https://google.serper.dev/shopping", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-KEY": apiKey,
+      },
+      body: JSON.stringify({
+        q: cleanQuery,
+        gl: "fr",
+        hl: "fr",
+        num: Math.max(5, Math.min(limit, 20)),
+      }),
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as { shopping?: SerperShoppingItem[] };
+    const nowIso = new Date().toISOString();
+    const out: SourcedProductCandidate[] = [];
+
+    for (let i = 0; i < (data.shopping ?? []).length; i += 1) {
+      const item = data.shopping![i];
+      if (!item || typeof item !== "object") continue;
+
+      const title = sanitizePromptText(item.title, 180);
+      if (!title || SECOND_HAND_RE.test(title)) continue;
+
+      const priceEuros = parseEurPrice(item.price);
+      if (priceEuros === null) continue;
+
+      const directUrl = unwrapDirectMerchantUrl(item.link);
+      if (!directUrl) continue;
+
+      const merchantInfo = resolveMerchantInfo(directUrl, item.source);
+      if (!merchantInfo) continue;
+
+      const imageUrl = isUsableProductImage(item.imageUrl);
+      if (!imageUrl) continue;
+
+      const rawId =
+        typeof item.productId === "string" && item.productId.trim()
+          ? item.productId.trim()
+          : sha256Hex(directUrl).slice(0, 14);
+
+      out.push({
+        id: `gs-${rawId}-${i}`,
+        source: "google_shopping",
+        title,
+        merchant: merchantInfo.merchant,
+        merchantDomain: merchantInfo.domain,
+        merchantTier: merchantInfo.tier,
+        priceEuros,
+        inStock: true,
+        priceVerified: true,
+        productUrl: directUrl,
+        imageUrl,
+        ...(typeof item.rating === "number" && Number.isFinite(item.rating)
+          ? { rating: item.rating }
+          : {}),
+        ...(typeof item.ratingCount === "number" &&
+        Number.isFinite(item.ratingCount)
+          ? { ratingCount: item.ratingCount }
+          : {}),
+        verifiedAt: nowIso,
+      });
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function buildDeterministicSearchQueries(
+  profile: ChildProfile,
+  excludeTitles: string[]
+): string[] {
+  const queries: string[] = [];
+  const ageSuffix =
+    profile.age <= 2 || profile.occasion.toLowerCase().includes("naissance")
+      ? `bébé ${profile.age === 0 ? "naissance" : `${profile.age} ans`}`
+      : `enfant ${profile.age} ans`;
+
+  const desc = profile.description.trim();
+  if (desc) {
+    const parts = desc
+      .split(/\s*(?:,|;|\bet\b)\s*/i)
+      .map((p) => sanitizePromptText(p, 60))
+      .filter((p) => p.length >= 3);
+
+    for (const part of parts.slice(0, 2)) {
+      queries.push(`${part} jouet ${ageSuffix}`.trim());
+    }
+    if (queries.length === 1) {
+      queries.push(`${parts[0]} coffret cadeau ${ageSuffix}`.trim());
+    }
+  }
+
+  for (const passion of profile.passions.slice(0, 3)) {
+    if (queries.length >= 3) break;
+    const candidate = `${passion} jouet ${ageSuffix}`.trim();
+    if (!queries.some((q) => q.toLowerCase() === candidate.toLowerCase())) {
+      queries.push(candidate);
+    }
+  }
+
+  if (queries.length === 0) {
+    queries.push(`cadeau ${ageSuffix}`, `jeu éducatif ${ageSuffix}`, `jouet ${ageSuffix}`);
+  } else {
+    while (queries.length < 3) {
+      const base = queries[0];
+      const variant =
+        queries.length === 1
+          ? `${base} coffret`
+          : `jeu éducatif ${profile.passions[0] || "créatif"} ${ageSuffix}`;
+      queries.push(variant.trim());
+    }
+  }
+
+  if (excludeTitles.length > 0 && queries.length < 3) {
+    queries[queries.length - 1] = `${queries[queries.length - 1]} nouveauté`;
+  }
+
+  return Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean))).slice(0, 3);
+}
+
+async function generateSearchQueriesWithGemini(
+  profile: ChildProfile,
+  excludeTitles: string[]
+): Promise<string[] | null> {
+  const apiKey = readEnvClean("GEMINI_API_KEY");
+  if (!apiKey) return null;
+
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const isBaby =
+    profile.age <= 2 || profile.occasion.toLowerCase().includes("naissance");
+
+  const systemText = [
+    "Tu prépares exactement 3 requêtes courtes (3 à 6 mots chacune) pour interroger Google Shopping France.",
+    "Objectif : trouver des idées cadeaux pour un enfant en France.",
+    isBaby
+      ? "SÉCURITÉ BÉBÉ : uniquement jouets/puériculture premier âge (0-2 ans, zéro petite pièce, zéro jeu de grand)."
+      : `Adapte impérativement les requêtes à l'âge (${profile.age} ans).`,
+    "Respecte en priorité `description`, puis `passions`.",
+    excludeTitles.length > 0
+      ? "Varie les idées par rapport à `excludeTitles`."
+      : "",
+    "N'inclus ni prix, ni URL, ni nom de site.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const userPayload = JSON.stringify({
+    age: profile.age,
+    gender: profile.gender,
+    occasion: profile.occasion,
+    passions: profile.passions,
+    description: profile.description,
+    excludeTitles: excludeTitles.slice(0, 12),
+  });
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemText }] },
+          contents: [{ role: "user", parts: [{ text: userPayload }] }],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 300,
+            ...(model.startsWith("gemini-2.5")
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                queries: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                },
+              },
+              required: ["queries"],
+            },
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) return null;
+    const parsed = JSON.parse(rawText) as { queries?: unknown[] };
+    if (!Array.isArray(parsed.queries)) return null;
+
+    const clean = parsed.queries
+      .map((q) => sanitizePromptText(q, 80))
+      .filter((q) => q.length >= 3)
+      .slice(0, 3);
+    return clean.length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
+function candidatePriorityRank(cand: SourcedProductCandidate): number {
+  const isKnownTier1 = TIER1_FRENCH_STORES.some(
+    (s) => s.domain === cand.merchantDomain
+  );
+  if (cand.source === "awin_feed" && cand.merchantTier === 1) return 0;
+  if (cand.source === "google_shopping" && cand.merchantTier === 1 && isKnownTier1) {
+    return 1;
+  }
+  if (cand.merchantTier === 1) return 2;
+  if (cand.source === "amazon_api") return 3;
+  return 4;
+}
+
+function curateCandidatePool(
+  rawCandidates: SourcedProductCandidate[],
+  profile: ChildProfile,
+  excludeTitles: string[]
+): SourcedProductCandidate[] {
+  const isBaby =
+    profile.age <= 2 || profile.occasion.toLowerCase().includes("naissance");
+
+  const sorted = [...rawCandidates].sort((a, b) => {
+    const rankDiff = candidatePriorityRank(a) - candidatePriorityRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return (b.ratingCount ?? 0) - (a.ratingCount ?? 0);
+  });
+
+  const seenUrls = new Set<string>();
+  const unique: SourcedProductCandidate[] = [];
+
+  for (const cand of sorted) {
+    if (seenUrls.has(cand.productUrl)) continue;
+    if (isBaby && UNSAFE_BABY_TITLE_RE.test(cand.title)) continue;
+    if (excludeTitles.some((ex) => areProductTitlesSimilar(cand.title, ex))) {
+      continue;
+    }
+    if (unique.some((u) => areProductTitlesSimilar(cand.title, u.title))) {
+      continue;
+    }
+    seenUrls.add(cand.productUrl);
+    unique.push(cand);
+  }
+
+  const tier1Count = unique.filter((c) => c.merchantTier === 1).length;
+  const maxAmazon = tier1Count >= 8 ? 4 : 6;
+  let amazonCount = 0;
+  const finalPool: SourcedProductCandidate[] = [];
+
+  for (const cand of unique) {
+    if (cand.merchantTier === 2) {
+      if (amazonCount >= maxAmazon) continue;
+      amazonCount += 1;
+    }
+    finalPool.push(cand);
+    if (finalPool.length >= 18) break;
+  }
+
+  return finalPool;
+}
+
+function buildGroundedFallbackSuggestions(
+  pool: SourcedProductCandidate[],
+  profile: ChildProfile
+): { suggestions: GiftSuggestion[]; reasoningSummary: string } {
+  const safeName = profile.childName.trim() || "ton enfant";
+  const ageText =
+    profile.age === 0
+      ? "dès la naissance"
+      : `${profile.age} an${profile.age > 1 ? "s" : ""}`;
+
+  const selected: SourcedProductCandidate[] = [];
+  const merchantCounts = new Map<string, number>();
+
+  for (const cand of pool) {
+    const key = cand.merchant.toLowerCase();
+    const count = merchantCounts.get(key) ?? 0;
+    if (count >= 2 && selected.length + (pool.length - selected.length) > 5) {
+      continue;
+    }
+    merchantCounts.set(key, count + 1);
+    selected.push(cand);
+    if (selected.length >= 6) break;
+  }
+
+  if (selected.length < 5) {
+    for (const cand of pool) {
+      if (selected.some((s) => s.id === cand.id)) continue;
+      selected.push(cand);
+      if (selected.length >= 6) break;
+    }
+  }
+
+  const suggestions: GiftSuggestion[] = selected.map((cand, idx) => ({
+    id: cand.id,
+    title: cand.title,
+    category: cand.category || profile.passions[0] || "Sélection boutique",
+    passions: profile.passions.length > 0 ? profile.passions.slice(0, 3) : ["Éveil"],
+    price: cand.priceEuros,
+    originalPrice: cand.originalPriceEuros ?? cand.priceEuros,
+    merchant: cand.merchant,
+    aiScore: Math.max(82, 96 - idx * 2),
+    isTopPick: idx < 3,
+    imageUrl: cand.imageUrl,
+    externalUrl: cand.affiliateUrl || cand.productUrl,
+    priceVerified: true,
+    productSource: cand.source,
+    whyIdeal: `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`,
+    stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+  }));
+
+  const themesLabel =
+    profile.description.trim() ||
+    profile.passions.slice(0, 3).join(", ") ||
+    "découverte et jeu";
+
+  return {
+    suggestions,
+    reasoningSummary: `Sélection vérifiée en temps réel chez des enseignes françaises pour ${safeName} (${ageText}, ${profile.occasion}) autour de : ${themesLabel}.`,
+  };
+}
+
+async function selectAndPersonalizeWithGemini(
+  pool: SourcedProductCandidate[],
+  profile: ChildProfile
+): Promise<{ suggestions: GiftSuggestion[]; reasoningSummary: string } | null> {
+  const apiKey = readEnvClean("GEMINI_API_KEY");
+  if (!apiKey || pool.length === 0) return null;
+
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const byId = new Map(pool.map((c) => [c.id, c]));
+
+  const systemText = [
+    "Tu es le Personal Shopper IA de Jolylist (ton éditorial français chaleureux, achats durables et sûrs pour l'âge).",
+    "RÈGLE ABSOLUE : sélectionne 5 à 6 cadeaux UNIQUEMENT parmi `candidates` en renvoyant leur `candidateId` exact.",
+    "Ne modifie jamais et n'invente ni produit, ni marchand, ni prix.",
+    "Priorité marchande stricte : privilégie `merchantTier: 1` (vrais magasins français) devant `merchantTier: 2` (Amazon), en n'utilisant Amazon que s'il complète mieux le besoin ou varie les boutiques.",
+    "Évite les doublons quasi identiques et respecte rigoureusement l'âge (pour 0-2 ans / Naissance : uniquement premier âge sans petites pièces).",
+    "Pour chaque choix, rédige `category` (2-4 mots), `passions` (1-3 tags), `aiScore` (75-99) et `whyIdeal` (1 phrase chaleureuse et personnalisée).",
+  ].join("\n");
+
+  const userPayload = JSON.stringify({
+    profile: {
+      childName: profile.childName || "Léo",
+      age: profile.age,
+      gender: profile.gender,
+      occasion: profile.occasion,
+      passions: profile.passions,
+      description: profile.description,
+    },
+    candidates: pool.map((c) => ({
+      candidateId: c.id,
+      title: c.title,
+      merchant: c.merchant,
+      merchantTier: c.merchantTier,
+      priceEuros: c.priceEuros,
+      source: c.source,
+    })),
+  });
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemText }] },
+          contents: [{ role: "user", parts: [{ text: userPayload }] }],
+          generationConfig: {
+            temperature: 0.45,
+            maxOutputTokens: 1600,
+            ...(model.startsWith("gemini-2.5")
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                reasoningSummary: { type: "STRING" },
+                picks: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      candidateId: { type: "STRING" },
+                      category: { type: "STRING" },
+                      passions: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                      },
+                      aiScore: { type: "INTEGER" },
+                      whyIdeal: { type: "STRING" },
+                    },
+                    required: ["candidateId", "category", "aiScore", "whyIdeal"],
+                  },
+                },
+              },
+              required: ["reasoningSummary", "picks"],
+            },
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) return null;
+
+    const parsed = JSON.parse(rawText) as {
+      reasoningSummary?: string;
+      picks?: Array<{
+        candidateId?: unknown;
+        category?: unknown;
+        passions?: unknown;
+        aiScore?: unknown;
+        whyIdeal?: unknown;
+      }>;
+    };
+    if (!Array.isArray(parsed.picks) || parsed.picks.length === 0) return null;
+
+    const rehydrated: GiftSuggestion[] = [];
+    const seenIds = new Set<string>();
+
+    for (let i = 0; i < parsed.picks.length && rehydrated.length < 6; i += 1) {
+      const pick = parsed.picks[i];
+      if (!pick || typeof pick.candidateId !== "string") continue;
+      const cand = byId.get(pick.candidateId.trim());
+      if (!cand || seenIds.has(cand.id)) continue;
+      if (rehydrated.some((r) => areProductTitlesSimilar(r.title, cand.title))) {
+        continue;
+      }
+      seenIds.add(cand.id);
+
+      const rawScore = Number(pick.aiScore ?? 95 - i);
+      const aiScore = Number.isFinite(rawScore)
+        ? Math.max(70, Math.min(99, Math.round(rawScore)))
+        : 95 - i;
+
+      const passions = Array.isArray(pick.passions)
+        ? pick.passions
+            .map((p) => sanitizePromptText(p, 30))
+            .filter(Boolean)
+            .slice(0, 3)
+        : profile.passions.slice(0, 3);
+
+      rehydrated.push({
+        id: cand.id,
+        title: cand.title,
+        category:
+          sanitizePromptText(pick.category, 50) ||
+          cand.category ||
+          "Sélection boutique",
+        passions: passions.length > 0 ? passions : ["Éveil"],
+        price: cand.priceEuros,
+        originalPrice: cand.originalPriceEuros ?? cand.priceEuros,
+        merchant: cand.merchant,
+        aiScore,
+        isTopPick: rehydrated.length < 3 && aiScore >= 88,
+        imageUrl: cand.imageUrl,
+        externalUrl: cand.affiliateUrl || cand.productUrl,
+        priceVerified: true,
+        productSource: cand.source,
+        whyIdeal:
+          sanitizePromptText(pick.whyIdeal, 260) ||
+          `Sélectionné chez ${cand.merchant} pour ${profile.childName || "ton enfant"}.`,
+        stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+      });
+    }
+
+    if (rehydrated.length === 0) return null;
+
+    return {
+      suggestions: rehydrated,
+      reasoningSummary:
+        sanitizePromptText(parsed.reasoningSummary, 360) ||
+        `Sélection vérifiée en stock pour ${profile.childName || "ton enfant"} (${profile.occasion}).`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pipeline unifié Retrieve-then-Rank pour la curation IA :
+ * 1) Requêtes françaises ciblées
+ * 2) Collecte multi-couches (`affiliate_products` Awin/Amazon -> Serper Google Shopping -> Amazon PA-API)
+ * 3) Sélection IA ancrée (réhydratation 100 % sur candidats réels en stock, Tier 1 prioritaire).
+ */
+export async function runUnifiedProductCuration(
+  profile: ChildProfile,
+  excludeTitles: string[],
+  supabaseClient?: SupabaseClient | null
+): Promise<{
+  suggestions: GiftSuggestion[];
+  reasoningSummary: string;
+  sourcesUsed: ProductSourceType[];
+} | null> {
+  const geminiQueries = await generateSearchQueriesWithGemini(
+    profile,
+    excludeTitles
+  );
+  const queries =
+    geminiQueries && geminiQueries.length > 0
+      ? geminiQueries
+      : buildDeterministicSearchQueries(profile, excludeTitles);
+
+  const layer1Batches = await Promise.all(
+    queries.map((q) =>
+      searchAffiliateProductsInSupabase(supabaseClient, {
+        query: q,
+        age: profile.age,
+        limit: 10,
+      })
+    )
+  );
+  const combined: SourcedProductCandidate[] = layer1Batches.flat();
+  const sourcesSet = new Set<ProductSourceType>(combined.map((c) => c.source));
+
+  const uniqueLayer1 = curateCandidatePool(combined, profile, excludeTitles);
+
+  if (uniqueLayer1.length < 12 && hasLiveSourcingConfigured()) {
+    const [shoppingBatches, amazonPrimary] = await Promise.all([
+      Promise.all(queries.map((q) => searchSerperGoogleShopping(q, 12))),
+      searchAmazonOfficialApi(queries[0] ?? "", 5),
+    ]);
+    for (const c of [...shoppingBatches.flat(), ...amazonPrimary]) {
+      combined.push(c);
+      sourcesSet.add(c.source);
+    }
+  }
+
+  const pool = curateCandidatePool(combined, profile, excludeTitles);
+  if (pool.length === 0) return null;
+
+  const geminiSelected = await selectAndPersonalizeWithGemini(pool, profile);
+  const finalResult =
+    geminiSelected && geminiSelected.suggestions.length > 0
+      ? geminiSelected
+      : buildGroundedFallbackSuggestions(pool, profile);
+
+  return {
+    suggestions: finalResult.suggestions,
+    reasoningSummary: finalResult.reasoningSummary,
+    sourcesUsed: Array.from(sourcesSet),
+  };
+}
+
+function isCandidateCoherentWithGift(
+  giftTitle: string,
+  candTitle: string,
+  candPriceEuros: number,
+  targetPriceEuros: number
+): boolean {
+  if (targetPriceEuros > 1) {
+    if (
+      candPriceEuros < targetPriceEuros * 0.25 ||
+      candPriceEuros > targetPriceEuros * 3.5
+    ) {
+      return false;
+    }
+  }
+
+  const giftNorm = normalizeMatchText(giftTitle);
+  const candNorm = normalizeMatchText(candTitle);
+  if (!giftNorm || !candNorm) return false;
+
+  const hasForeignAccessory = ACCESSORY_KEYWORDS.some(
+    (kw) => candNorm.includes(kw) && !giftNorm.includes(kw)
+  );
+  if (hasForeignAccessory && candPriceEuros < targetPriceEuros * 0.65) {
+    return false;
+  }
+
+  const giftTokens = Array.from(
+    new Set(
+      giftNorm
+        .split(" ")
+        .filter((tok) => tok.length >= 3 && !COMPARE_STOP_WORDS.has(tok))
+    )
+  );
+  const candTokens = Array.from(
+    new Set(
+      candNorm
+        .split(" ")
+        .filter((tok) => tok.length >= 3 && !COMPARE_STOP_WORDS.has(tok))
+    )
+  );
+
+  if (giftTokens.length >= 1 && candTokens.length >= 1) {
+    let shared = 0;
+    for (const gt of giftTokens) {
+      if (
+        candTokens.some(
+          (ct) =>
+            ct === gt ||
+            (gt.length >= 5 && ct.includes(gt)) ||
+            (ct.length >= 5 && gt.includes(ct))
+        )
+      ) {
+        shared += 1;
+      }
+    }
+    if (shared === 0) return false;
+    if (giftTokens.length >= 3 && shared / giftTokens.length < 0.35) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function sourcePriorityForOffer(source: ProductSourceType): number {
+  if (source === "awin_feed") return 0;
+  if (source === "amazon_api") return 1;
+  if (source === "google_shopping") return 2;
+  return 3;
+}
+
+/**
+ * Sourcing unifié multi-marchands pour le Comparateur Radar Prix IA
+ * (`affiliate_products` Awin/Amazon + Amazon PA-API + Serper Google Shopping).
+ */
+export async function sourceVerifiedOffersForGift(input: {
+  giftTitle: string;
+  targetPriceEuros: number;
+  ean?: string | null;
+  supabaseClient?: SupabaseClient | null;
+}): Promise<{
+  offers: ComparedOffer[];
+  sourcesUsed: ProductSourceType[];
+}> {
+  const cleanTitle = sanitizePromptText(input.giftTitle, 140);
+  if (!cleanTitle) {
+    return { offers: [], sourcesUsed: [] };
+  }
+
+  const [affiliateHits, amazonHits, shoppingHits] = await Promise.all([
+    searchAffiliateProductsInSupabase(input.supabaseClient, {
+      query: cleanTitle,
+      ean: input.ean ?? undefined,
+      limit: 12,
+    }),
+    searchAmazonOfficialApi(cleanTitle, 5),
+    searchSerperGoogleShopping(cleanTitle, 15),
+  ]);
+
+  const allCandidates = [...affiliateHits, ...amazonHits, ...shoppingHits];
+  const sourcesSet = new Set<ProductSourceType>();
+
+  const bestByMerchant = new Map<
+    string,
+    { candidate: SourcedProductCandidate; sourceRank: number }
+  >();
+
+  for (const cand of allCandidates) {
+    if (
+      !isCandidateCoherentWithGift(
+        cleanTitle,
+        cand.title,
+        cand.priceEuros,
+        input.targetPriceEuros
+      )
+    ) {
+      continue;
+    }
+
+    const key = cand.merchant.toLowerCase();
+    const sRank = sourcePriorityForOffer(cand.source);
+    const existing = bestByMerchant.get(key);
+    if (
+      !existing ||
+      cand.priceEuros < existing.candidate.priceEuros - 0.01 ||
+      (Math.abs(cand.priceEuros - existing.candidate.priceEuros) <= 0.01 &&
+        sRank < existing.sourceRank)
+    ) {
+      bestByMerchant.set(key, { candidate: cand, sourceRank: sRank });
+    }
+  }
+
+  const picked = Array.from(bestByMerchant.values())
+    .map((entry) => entry.candidate)
+    .sort(
+      (a, b) =>
+        a.priceEuros - b.priceEuros || a.merchantTier - b.merchantTier
+    )
+    .slice(0, 8);
+
+  const nowIso = new Date().toISOString();
+  const offers: ComparedOffer[] = picked.map((cand, idx) => {
+    sourcesSet.add(cand.source);
+    return {
+      merchant: cand.merchant,
+      priceEuros: cand.priceEuros,
+      url: cand.affiliateUrl || cand.productUrl,
+      inStock: true,
+      priceVerified: true,
+      verifiedAt: cand.verifiedAt || nowIso,
+      ...(idx === 0 ? { isRecommended: true } : {}),
+    };
+  });
+
+  return {
+    offers,
+    sourcesUsed: Array.from(sourcesSet),
+  };
+}

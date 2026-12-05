@@ -62,9 +62,21 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
               {gift.title}
             </h3>
           </div>
-          <span className="shrink-0 rounded-full bg-forest-soft px-2.5 py-0.5 text-xs font-bold tabular-nums text-forest">
-            {formatEuro(gift.price)}
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-xs font-bold tabular-nums text-forest">
+              {formatEuro(gift.price)}
+            </span>
+            {gift.priceVerified === true && (
+              <span className="text-[10px] font-semibold text-forest">
+                Prix vérifié
+              </span>
+            )}
+            {gift.priceVerified === false && (
+              <span className="text-[10px] font-medium text-muted">
+                Prix indicatif
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Encadré argumentaire nuancé selon la pertinence */}

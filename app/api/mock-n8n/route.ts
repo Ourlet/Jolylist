@@ -21,6 +21,10 @@ import {
 import { requireAuthenticatedParent } from "@/lib/parent-api-auth";
 import { hasRadarAccess } from "@/lib/payment-direct";
 import { extractStructuredPriceFromHtml } from "@/lib/price-comparator";
+import {
+  hasLiveSourcingConfigured,
+  runUnifiedProductCuration,
+} from "@/lib/product-sourcing";
 import { getSupabaseAdminClient } from "@/lib/stripe";
 import {
   checkRateLimit,
@@ -300,6 +304,18 @@ function normalizeSuggestions(
       : 95 - i;
 
     const externalUrl = isSafeHttpsProductUrl(obj.externalUrl);
+    const validProductSources = new Set([
+      "awin_feed",
+      "amazon_api",
+      "google_shopping",
+      "curated_catalog",
+      "ai_estimate",
+    ]);
+    const productSource =
+      typeof obj.productSource === "string" &&
+      validProductSources.has(obj.productSource)
+        ? (obj.productSource as GiftSuggestion["productSource"])
+        : undefined;
 
     normalized.push({
       id:
@@ -327,6 +343,10 @@ function normalizeSuggestions(
           ? obj.stockStatus.trim()
           : "En stock • Sélection vérifiée",
       externalUrl,
+      ...(typeof obj.priceVerified === "boolean"
+        ? { priceVerified: obj.priceVerified }
+        : {}),
+      ...(productSource ? { productSource } : {}),
     });
   }
 
@@ -383,6 +403,7 @@ async function verifyAndEnrichSuggestions(
       let liveOriginalPrice = suggestion.originalPrice;
       let candidateImageUrl = suggestion.imageUrl;
       let pageExtractedImage = "";
+      let priceVerified = suggestion.priceVerified === true;
 
       for (const cand of candidateQueue) {
         const rawCandUrl = cand.url;
@@ -428,6 +449,7 @@ async function verifyAndEnrichSuggestions(
           ) {
             livePrice = Math.round(structuredPrice * 100) / 100;
             liveOriginalPrice = livePrice;
+            priceVerified = true;
           }
 
           try {
@@ -509,6 +531,7 @@ async function verifyAndEnrichSuggestions(
         originalPrice: liveOriginalPrice,
         imageUrl: resolvedImageUrl,
         externalUrl: verifiedExternalUrl,
+        priceVerified,
       };
     })
   );
@@ -823,7 +846,8 @@ function finalizeSuggestions(
   primary: GiftSuggestion[],
   profile: ChildProfile,
   catalogRows: CuratedCatalogRow[],
-  excludeTitles: string[]
+  excludeTitles: string[],
+  options?: { skipCatalogPadding?: boolean }
 ): GiftSuggestion[] {
   const combined: GiftSuggestion[] = [];
   const descKeywords = extractDescriptionKeywords(profile.description);
@@ -844,7 +868,10 @@ function finalizeSuggestions(
     pushUnique(item);
   }
 
-  if (combined.length < 5) {
+  if (
+    combined.length < 5 &&
+    !(options?.skipCatalogPadding && combined.length >= 3)
+  ) {
     const fillerCatalog =
       catalogRows.length > 0
         ? rankSupabaseCatalog(catalogRows, profile, excludeTitles).suggestions
@@ -1626,6 +1653,7 @@ export async function POST(request: Request) {
 
     // Charger le catalogue curaté actif depuis Supabase (partagé par les 3 niveaux)
     let catalogRows: CuratedCatalogRow[] = [];
+    let supabaseAnonClient: SupabaseClient | null = null;
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -1635,8 +1663,8 @@ export async function POST(request: Request) {
       !supabaseUrl.includes("votre-projet") &&
       !supabaseKey.includes("votre-cle")
     ) {
-      const supabase = createClient(supabaseUrl, supabaseKey);
-      const { data: rows, error } = await supabase
+      supabaseAnonClient = createClient(supabaseUrl, supabaseKey);
+      const { data: rows, error } = await supabaseAnonClient
         .from("curated_catalog")
         .select(
           "slug, title, category, passions, min_age, max_age, price_cents, original_price_cents, merchant, affiliate_url, image_url, why_ideal_template"
@@ -1648,21 +1676,25 @@ export async function POST(request: Request) {
       }
     }
 
+    const sourcingSupabaseClient: SupabaseClient | null =
+      quotaAdmin ?? getSupabaseAdminClient() ?? supabaseAnonClient;
+
     const canInvokePaidAi = Boolean(trackedListId);
 
     // Visiteur pré-inscription (/dashboard/nouvelle-liste, sans listId) :
-    // 1) Dès la 1re génération (et jusqu'à 3 recherches / 24h UTC) : n8n ou Gemini direct
+    // 1) Dès la 1re génération (et jusqu'à 3 recherches / 24h UTC) : sourcing unifié / n8n / Gemini direct
     // 2) Repli strictement pertinent (mots-clés respectés, jamais de liste vide ni hors-sujet)
     if (!canInvokePaidAi) {
       const secret = getWizardQuotaSecret();
       const wizardCookie = secret
         ? extractOrMintWizardCookie(request, secret)
         : null;
+      const hasUnifiedSourcing = hasLiveSourcingConfigured();
       const n8nUrl = process.env.N8N_CURATION_WEBHOOK_URL?.trim();
       const hasN8nUrl = Boolean(n8nUrl && !n8nUrl.includes("votre-instance-n8n"));
       const geminiKey = process.env.GEMINI_API_KEY?.trim();
       const hasGeminiKey = Boolean(geminiKey && !geminiKey.includes("votre-cle"));
-      const hasWizardAi = hasN8nUrl || hasGeminiKey;
+      const hasWizardAi = hasUnifiedSourcing || hasN8nUrl || hasGeminiKey;
 
       let wizardQuota: {
         used: number;
@@ -1775,6 +1807,38 @@ export async function POST(request: Request) {
         }
 
         if (quotaAllowed) {
+          const unifiedResult = await runUnifiedProductCuration(
+            profile,
+            excludeTitles,
+            sourcingSupabaseClient
+          );
+          if (unifiedResult && unifiedResult.suggestions.length > 0) {
+            const suggestions = finalizeSuggestions(
+              unifiedResult.suggestions,
+              profile,
+              catalogRows,
+              excludeTitles,
+              { skipCatalogPadding: unifiedResult.suggestions.length >= 3 }
+            );
+            if (suggestions.length > 0) {
+              return withWizardResponseHeaders(
+                jsonUtf8({
+                  ok: true,
+                  source: "unified-retrieve-rank",
+                  engineLabel: "Idées sur mesure",
+                  reasoningSummary: unifiedResult.reasoningSummary,
+                  sourcesUsed: unifiedResult.sourcesUsed,
+                  webhookId: `wh_wiz_src_${Math.random().toString(36).slice(2, 10)}`,
+                  latencyMs: Date.now() - startedAt,
+                  profile,
+                  suggestions,
+                  ...(wizardQuota ? { wizardQuota } : {}),
+                }),
+                wizardCookie?.setCookieHeader ?? null
+              );
+            }
+          }
+
           if (hasN8nUrl) {
             const n8nResult = await callN8nCurationWebhook(
               profile,
@@ -1965,6 +2029,37 @@ export async function POST(request: Request) {
         }),
         wizardCookie?.setCookieHeader ?? null
       );
+    }
+
+    // NIVEAU 0 (Retrieve-then-Rank unifié : affiliate_products Awin/Amazon + Serper Google Shopping + Amazon PA-API)
+    const unifiedResult = await runUnifiedProductCuration(
+      profile,
+      excludeTitles,
+      sourcingSupabaseClient
+    );
+    if (unifiedResult && unifiedResult.suggestions.length > 0) {
+      const suggestions = finalizeSuggestions(
+        unifiedResult.suggestions,
+        profile,
+        catalogRows,
+        excludeTitles,
+        { skipCatalogPadding: unifiedResult.suggestions.length >= 3 }
+      );
+      if (suggestions.length > 0) {
+        const quota = await commitQuotaUsage();
+        return jsonUtf8({
+          ok: true,
+          source: "unified-retrieve-rank",
+          engineLabel: "Idées sur mesure",
+          reasoningSummary: unifiedResult.reasoningSummary,
+          sourcesUsed: unifiedResult.sourcesUsed,
+          webhookId: `wh_src_${Math.random().toString(36).slice(2, 10)}`,
+          latencyMs: Date.now() - startedAt,
+          profile,
+          suggestions,
+          ...(quota ? { quota } : {}),
+        });
+      }
     }
 
     // NIVEAU 1 (dès la 1re génération sur liste créée) : Orchestration via Webhook n8n si configuré
