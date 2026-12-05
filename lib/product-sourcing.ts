@@ -75,7 +75,6 @@ const TIER1_FRENCH_STORES: ReadonlyArray<{ domain: string; name: string }> = [
   { domain: "bonhomme-de-bois.com", name: "Bonhomme de Bois" },
   { domain: "laredoute.fr", name: "La Redoute" },
   { domain: "darty.com", name: "Darty" },
-  { domain: "cdiscount.com", name: "Cdiscount" },
   { domain: "micromania.fr", name: "Micromania" },
   { domain: "smallable.com", name: "Smallable" },
   { domain: "berceaumagique.com", name: "Berceau Magique" },
@@ -300,6 +299,15 @@ function resolveMerchantInfo(
     return {
       merchant: "Amazon",
       domain: "amazon.fr",
+      tier: 2,
+      isKnownTier1: false,
+    };
+  }
+
+  if (matchesDomain(host, "cdiscount.com")) {
+    return {
+      merchant: "Cdiscount",
+      domain: "cdiscount.com",
       tier: 2,
       isKnownTier1: false,
     };
@@ -1402,6 +1410,37 @@ export async function searchSerperGoogleShopping(
   }
 }
 
+const BROAD_THEME_QUERY_EXPANSIONS: ReadonlyArray<{
+  triggers: readonly string[];
+  queries: readonly string[];
+}> = [
+  {
+    triggers: ["montagne", "rando", "randonnee", "alpin", "ski", "sommet"],
+    queries: [
+      "sac a dos randonnee enfant",
+      "jumelles enfant randonnee",
+      "lampe frontale enfant",
+      "lego secours montagne",
+    ],
+  },
+  {
+    triggers: ["jeux video", "jeu video", "gaming", "console", "switch", "nintendo"],
+    queries: [
+      "jeu nintendo switch enfant",
+      "lego minecraft super mario",
+      "casque gaming enfant",
+    ],
+  },
+  {
+    triggers: ["foot", "football"],
+    queries: ["ballon football enfant", "but de foot enfant"],
+  },
+  {
+    triggers: ["velo", "vtt", "bmx"],
+    queries: ["vtt enfant", "casque velo enfant", "accessoire velo enfant"],
+  },
+];
+
 function buildDeterministicSearchQueries(
   profile: ChildProfile,
   excludeTitles: string[]
@@ -1413,46 +1452,84 @@ function buildDeterministicSearchQueries(
       : `enfant ${profile.age} ans`;
 
   const desc = profile.description.trim();
-  if (desc) {
+  const descNorm = normalizeMatchText(desc);
+
+  if (profile.age >= 5 && descNorm) {
+    for (const rule of BROAD_THEME_QUERY_EXPANSIONS) {
+      if (rule.triggers.some((t) => descNorm.includes(t))) {
+        for (const q of rule.queries) {
+          if (
+            !queries.some((existing) => existing.toLowerCase() === q.toLowerCase())
+          ) {
+            queries.push(q);
+          }
+          if (queries.length >= 4) break;
+        }
+      }
+      if (queries.length >= 4) break;
+    }
+  }
+
+  if (desc && queries.length < 4) {
     const parts = desc
       .split(/\s*(?:,|;|\bet\b)\s*/i)
       .map((p) => sanitizePromptText(p, 60))
       .filter((p) => p.length >= 3);
 
     for (const part of parts.slice(0, 2)) {
-      queries.push(`${part} jouet ${ageSuffix}`.trim());
-    }
-    if (queries.length === 1) {
-      queries.push(`${parts[0]} coffret cadeau ${ageSuffix}`.trim());
+      if (queries.length >= 4) break;
+      const candidate = `${part} ${ageSuffix}`.trim();
+      if (!queries.some((q) => q.toLowerCase() === candidate.toLowerCase())) {
+        queries.push(candidate);
+      }
     }
   }
 
   for (const passion of profile.passions.slice(0, 3)) {
-    if (queries.length >= 3) break;
-    const candidate = `${passion} jouet ${ageSuffix}`.trim();
-    if (!queries.some((q) => q.toLowerCase() === candidate.toLowerCase())) {
-      queries.push(candidate);
+    if (queries.length >= 4) break;
+    const passionNorm = normalizeMatchText(passion);
+    let expanded = false;
+    if (profile.age >= 5) {
+      for (const rule of BROAD_THEME_QUERY_EXPANSIONS) {
+        if (rule.triggers.some((t) => passionNorm.includes(t))) {
+          const q = rule.queries[0];
+          if (q && !queries.some((e) => e.toLowerCase() === q.toLowerCase())) {
+            queries.push(q);
+            expanded = true;
+          }
+        }
+      }
+    }
+    if (!expanded) {
+      const candidate = `${passion} ${ageSuffix}`.trim();
+      if (!queries.some((q) => q.toLowerCase() === candidate.toLowerCase())) {
+        queries.push(candidate);
+      }
     }
   }
 
   if (queries.length === 0) {
-    queries.push(`cadeau ${ageSuffix}`, `jeu éducatif ${ageSuffix}`, `jouet ${ageSuffix}`);
-  } else {
-    while (queries.length < 3) {
-      const base = queries[0];
-      const variant =
-        queries.length === 1
-          ? `${base} coffret`
-          : `jeu éducatif ${profile.passions[0] || "créatif"} ${ageSuffix}`;
-      queries.push(variant.trim());
-    }
+    const genderLabel =
+      profile.gender === "Garçon"
+        ? "garçon"
+        : profile.gender === "Fille"
+          ? "fille"
+          : "enfant";
+    queries.push(
+      `cadeau ${genderLabel} ${profile.age} ans`,
+      `jeu société ${ageSuffix}`,
+      `coffret cadeau ${ageSuffix}`
+    );
   }
 
-  if (excludeTitles.length > 0 && queries.length < 3) {
-    queries[queries.length - 1] = `${queries[queries.length - 1]} nouveauté`;
+  if (excludeTitles.length > 0 && queries.length < 4 && queries[0]) {
+    queries.push(`${queries[0]} nouveauté`.trim());
   }
 
-  return Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean))).slice(0, 3);
+  return Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean))).slice(
+    0,
+    4
+  );
 }
 
 async function generateSearchQueriesWithGemini(
@@ -1467,12 +1544,20 @@ async function generateSearchQueriesWithGemini(
     profile.age <= 2 || profile.occasion.toLowerCase().includes("naissance");
 
   const systemText = [
-    "Tu prépares exactement 3 requêtes courtes (3 à 6 mots chacune) pour interroger Google Shopping France.",
-    "Objectif : trouver des idées cadeaux pour un enfant en France.",
+    "Tu prépares exactement 4 requêtes courtes (3 à 6 mots chacune) pour interroger Google Shopping France.",
+    "Objectif : trouver des produits concrets réellement achetables en magasin pour cet enfant.",
     isBaby
       ? "SÉCURITÉ BÉBÉ : uniquement jouets/puériculture premier âge (0-2 ans, zéro petite pièce, zéro jeu de grand)."
-      : `Adapte impérativement les requêtes à l'âge (${profile.age} ans).`,
-    "Respecte en priorité `description`, puis `passions`.",
+      : `Adapte impérativement les requêtes à l'âge (${profile.age} ans) et au genre (${profile.gender}).`,
+    "RÈGLE CRITIQUE : traduis les thèmes larges en vrais objets adaptés à l'âge (jamais de recherche littérale vague comme 'montagne jouet' ou 'jeux video jouet').",
+    "Exemples : pour 'jeux vidéo' (6-12 ans) -> 'jeu nintendo switch mario', 'lego minecraft', 'casque gaming enfant' (JAMAIS de console jouet bébé). Pour 'montagne' (6-12 ans) -> 'sac à dos randonnée enfant', 'jumelles enfant', 'lampe frontale enfant', 'luge enfant' (JAMAIS de triangle d'escalade bébé).",
+    profile.age >= 6
+      ? "INTERDIT pour 6+ ans : Pat'Patrouille, Peppa Pig, Pikler, triangle d'escalade, jouet premier âge ou 3 ans."
+      : "",
+    profile.gender === "Garçon"
+      ? "Respecte le genre (Garçon) : n'invente jamais d'atelier bracelets, perles, poupées ou stylos fantaisie fille s'ils ne sont pas demandés."
+      : "",
+    "Respecte uniquement `description` et `passions` sans inventer de thème hors-sujet.",
     excludeTitles.length > 0
       ? "Varie les idées par rapport à `excludeTitles`."
       : "",
@@ -1505,7 +1590,7 @@ async function generateSearchQueriesWithGemini(
           contents: [{ role: "user", parts: [{ text: userPayload }] }],
           generationConfig: {
             temperature: 0.4,
-            maxOutputTokens: 300,
+            maxOutputTokens: 360,
             ...(model.startsWith("gemini-2.5")
               ? { thinkingConfig: { thinkingBudget: 0 } }
               : {}),
@@ -1542,7 +1627,7 @@ async function generateSearchQueriesWithGemini(
     const clean = parsed.queries
       .map((q) => sanitizePromptText(q, 80))
       .filter((q) => q.length >= 3)
-      .slice(0, 3);
+      .slice(0, 4);
     return clean.length > 0 ? clean : null;
   } catch {
     return null;
@@ -1571,48 +1656,210 @@ function candidatePriorityRank(cand: SourcedProductCandidate): number {
   return 4;
 }
 
+const TOO_YOUNG_6_PLUS_RE =
+  /(?:\b(?:pat\s*patrouille|paw\s*patrol|peppa\s*pig|t['’]?choupi|fisher[- ]?price|vtech\s+b[ée]b[ée]|premier\s+[âa]ge|pikler|motricit[ée]\s+libre|triangle\s+d['’]escalade|arche\s+d['’]escalade|structure\s+d['’]escalade|hochet|porteur|draisienne)\b|\bd[èe]s\s*(?:12|18|24|36)\s*mois\b|\b(?:12|18|24|36)\s*mois\b|\bd[èe]s\s*(?:2|3)\s*ans\b|\b(?:1|2|3)\s*(?:-|à|a)\s*(?:3|4|5)\s*ans\b)/i;
+
+const TOO_OLD_UNDER_6_RE =
+  /(?:\b(?:12|14|16|18)\s*\+|\b(?:adulte|adolescent)\b)/i;
+
+const GIRL_ONLY_CONCEPTS_RE =
+  /(?:\bpour\s+filles?\b|\bfilles?\b|\bbracelets?\b|\bbijoux\b|\bperles?\b|\bmaquillage\b|\bmanucure\b|\bvernis\b|\bcoiffure\b|\bpoup[ée]es?\b|\bbarbie\b|\bprincesse\b|\blicornes?\b|\batelier\s+stylo\b|\bstylos?\s+cr[ée]atifs?\b|\btop\s*model\b)/i;
+
+const RELEVANCE_STOP_WORDS = new Set([
+  ...COMPARE_STOP_WORDS,
+  "enfant",
+  "enfants",
+  "garcon",
+  "fille",
+  "bebe",
+  "cadeau",
+  "cadeaux",
+  "ans",
+  "nouveaute",
+  "jouet",
+  "jouets",
+]);
+
+function extractThemeTokens(text: string): string[] {
+  return Array.from(
+    new Set(
+      normalizeMatchText(text)
+        .split(" ")
+        .filter((t) => t.length >= 3 && !RELEVANCE_STOP_WORDS.has(t))
+    )
+  );
+}
+
+function isTooYoungForProfile(title: string, profile: ChildProfile): boolean {
+  const titleNorm = normalizeMatchText(title);
+  const requestedText = normalizeMatchText(
+    `${profile.description} ${profile.passions.join(" ")}`
+  );
+
+  if (profile.age >= 6) {
+    if (
+      TOO_YOUNG_6_PLUS_RE.test(title) &&
+      !/(?:pat\s*patrouille|paw\s*patrol|peppa|tchoupi|pikler|escalade|draisienne|bebe)/.test(
+        requestedText
+      )
+    ) {
+      return true;
+    }
+    if (
+      profile.age >= 8 &&
+      /\bgabby\b/i.test(titleNorm) &&
+      !requestedText.includes("gabby")
+    ) {
+      return true;
+    }
+
+    const rangeMatches = titleNorm.matchAll(/(\d{1,2})\s*(?:a|-)\s*(\d{1,2})\s*ans/g);
+    for (const rm of rangeMatches) {
+      const maxAge = Number.parseInt(rm[2], 10);
+      if (Number.isFinite(maxAge) && maxAge < profile.age - 1) {
+        return true;
+      }
+    }
+  } else if (profile.age > 2 && profile.age <= 5) {
+    if (TOO_OLD_UNDER_6_RE.test(title)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isGenderMismatchForProfile(
+  title: string,
+  profile: ChildProfile
+): boolean {
+  const requestedText = normalizeMatchText(
+    `${profile.description} ${profile.passions.join(" ")}`
+  );
+
+  if (profile.gender === "Garçon") {
+    const explicitlyRequested =
+      /\b(?:fille|bijou|bracelet|perle|maquillage|coiffure|poupee|barbie|princesse|licorne|stylo)\b/.test(
+        requestedText
+      );
+    if (!explicitlyRequested && GIRL_ONLY_CONCEPTS_RE.test(title)) {
+      return true;
+    }
+  } else if (profile.gender === "Fille") {
+    if (
+      !requestedText.includes("garcon") &&
+      /\bpour\s+gar[çc]ons?\b/i.test(title)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function computeThemeMatchScore(
+  title: string,
+  profile: ChildProfile,
+  queries: string[]
+): number {
+  const titleTokens = extractThemeTokens(title);
+  if (titleTokens.length === 0) return 0;
+
+  const descTokens = extractThemeTokens(profile.description);
+  const passionTokens = extractThemeTokens(profile.passions.join(" "));
+  const queryTokens = extractThemeTokens(queries.join(" "));
+
+  const matchesToken = (target: string) =>
+    titleTokens.some(
+      (tt) =>
+        tt === target ||
+        (target.length >= 5 && tt.includes(target)) ||
+        (tt.length >= 5 && target.includes(tt))
+    );
+
+  let score = 0;
+  for (const dt of descTokens) {
+    if (matchesToken(dt)) score += 3;
+  }
+  for (const pt of passionTokens) {
+    if (matchesToken(pt)) score += 2;
+  }
+  for (const qt of queryTokens) {
+    if (matchesToken(qt)) score += 1;
+  }
+  return score;
+}
+
 function curateCandidatePool(
   rawCandidates: SourcedProductCandidate[],
   profile: ChildProfile,
-  excludeTitles: string[]
+  excludeTitles: string[],
+  queries: string[] = []
 ): SourcedProductCandidate[] {
   const isBaby =
     profile.age <= 2 || profile.occasion.toLowerCase().includes("naissance");
 
-  const sorted = [...rawCandidates].sort((a, b) => {
-    const rankDiff = candidatePriorityRank(a) - candidatePriorityRank(b);
-    if (rankDiff !== 0) return rankDiff;
-    return (b.ratingCount ?? 0) - (a.ratingCount ?? 0);
-  });
+  const scoredAll = rawCandidates.map((cand) => ({
+    cand,
+    themeScore: computeThemeMatchScore(cand.title, profile, queries),
+  }));
 
   const seenUrls = new Set<string>();
-  const unique: SourcedProductCandidate[] = [];
+  const unique: Array<{ cand: SourcedProductCandidate; themeScore: number }> =
+    [];
 
-  for (const cand of sorted) {
+  for (const entry of scoredAll) {
+    const { cand } = entry;
     if (seenUrls.has(cand.productUrl)) continue;
     if (isBaby && UNSAFE_BABY_TITLE_RE.test(cand.title)) continue;
+    if (!isBaby && isTooYoungForProfile(cand.title, profile)) continue;
+    if (isGenderMismatchForProfile(cand.title, profile)) continue;
     if (excludeTitles.some((ex) => areProductTitlesSimilar(cand.title, ex))) {
       continue;
     }
-    if (unique.some((u) => areProductTitlesSimilar(cand.title, u.title))) {
+    if (unique.some((u) => areProductTitlesSimilar(cand.title, u.cand.title))) {
       continue;
     }
     seenUrls.add(cand.productUrl);
-    unique.push(cand);
+    unique.push(entry);
   }
 
-  const tier1Count = unique.filter((c) => c.merchantTier === 1).length;
-  const maxAmazon = tier1Count >= 8 ? 4 : 6;
-  let amazonCount = 0;
+  const hasExplicitTheme =
+    profile.description.trim().length > 0 || profile.passions.length > 0;
+  const themeMatchedCount = unique.filter((u) => u.themeScore > 0).length;
+  const filtered =
+    hasExplicitTheme && themeMatchedCount >= 6
+      ? unique.filter((u) => u.themeScore > 0)
+      : unique;
+
+  filtered.sort((a, b) => {
+    if (a.cand.priceVerified !== b.cand.priceVerified) {
+      return a.cand.priceVerified ? -1 : 1;
+    }
+    const aBucket = a.themeScore >= 3 ? 0 : a.themeScore > 0 ? 1 : 2;
+    const bBucket = b.themeScore >= 3 ? 0 : b.themeScore > 0 ? 1 : 2;
+    if (aBucket !== bBucket) return aBucket - bBucket;
+
+    const rankDiff =
+      candidatePriorityRank(a.cand) - candidatePriorityRank(b.cand);
+    if (rankDiff !== 0) return rankDiff;
+
+    if (b.themeScore !== a.themeScore) return b.themeScore - a.themeScore;
+    return (b.cand.ratingCount ?? 0) - (a.cand.ratingCount ?? 0);
+  });
+
+  const tier1Count = filtered.filter((u) => u.cand.merchantTier === 1).length;
+  const maxTier2 = tier1Count >= 10 ? 6 : 8;
+  let tier2Count = 0;
   const finalPool: SourcedProductCandidate[] = [];
 
-  for (const cand of unique) {
+  for (const { cand } of filtered) {
     if (cand.merchantTier === 2) {
-      if (amazonCount >= maxAmazon) continue;
-      amazonCount += 1;
+      if (tier2Count >= maxTier2) continue;
+      tier2Count += 1;
     }
     finalPool.push(cand);
-    if (finalPool.length >= 18) break;
+    if (finalPool.length >= 24) break;
   }
 
   return finalPool;
@@ -1698,10 +1945,19 @@ async function selectAndPersonalizeWithGemini(
     "Tu es le Personal Shopper IA de Jolylist (ton éditorial français chaleureux, achats durables et sûrs pour l'âge).",
     "RÈGLE ABSOLUE : sélectionne 5 à 6 cadeaux UNIQUEMENT parmi `candidates` en renvoyant leur `candidateId` exact.",
     "Ne modifie jamais et n'invente ni produit, ni marchand, ni prix.",
-    "Priorité marchande stricte : privilégie `merchantTier: 1` (vrais magasins français) devant `merchantTier: 2` (Amazon), en n'utilisant Amazon que s'il complète mieux le besoin ou varie les boutiques.",
+    "Pertinence stricte ÂGE, GENRE et THÈMES : respecte scrupuleusement `age`, `gender` et répartis les choix sur TOUS les thèmes de `description` et `passions`.",
+    profile.age >= 6
+      ? "Pour un enfant de 6 ans et plus, ne choisis JAMAIS un jouet de tout-petit (Pat'Patrouille, Peppa Pig, triangle/structure d'escalade Pikler, jouet 1-4 ans)."
+      : "",
+    profile.gender === "Garçon"
+      ? "Pour un garçon, ne choisis JAMAIS d'article marqué pour fille (bracelets, perles, maquillage, atelier stylo fille, poupées) sauf demande explicite."
+      : "",
+    "Priorité marchande stricte : privilégie `merchantTier: 1` (vrais magasins français) devant `merchantTier: 2` (Amazon / Cdiscount), en n'utilisant le Tier 2 que s'il complète mieux les thèmes ou varie les boutiques.",
     "Évite les doublons quasi identiques et respecte rigoureusement l'âge (pour 0-2 ans / Naissance : uniquement premier âge sans petites pièces).",
     "Pour chaque choix, rédige `category` (2-4 mots), `passions` (1-3 tags), `aiScore` (75-99) et `whyIdeal` (1 phrase chaleureuse et personnalisée).",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const userPayload = JSON.stringify({
     profile: {
@@ -1936,7 +2192,12 @@ export async function runUnifiedProductCuration(
   const combined: SourcedProductCandidate[] = layer1Batches.flat();
   const sourcesSet = new Set<ProductSourceType>(combined.map((c) => c.source));
 
-  const uniqueLayer1 = curateCandidatePool(combined, profile, excludeTitles);
+  const uniqueLayer1 = curateCandidatePool(
+    combined,
+    profile,
+    excludeTitles,
+    queries
+  );
 
   if (uniqueLayer1.length < 12) {
     if (!readSerperApiKey()) {
@@ -1956,7 +2217,7 @@ export async function runUnifiedProductCuration(
     }
   }
 
-  const pool = curateCandidatePool(combined, profile, excludeTitles);
+  const pool = curateCandidatePool(combined, profile, excludeTitles, queries);
   if (pool.length === 0) return null;
 
   const geminiSelected = await selectAndPersonalizeWithGemini(pool, profile);
