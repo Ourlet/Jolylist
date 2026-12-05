@@ -204,7 +204,9 @@ export async function searchProductImageByTitle(
   const query = `${title} ${merchant ?? ""}`.trim();
   if (!query) return null;
 
-  const serperKey = process.env.SERPER_API_KEY?.trim();
+  const serperKey =
+    process.env.SERPER_API_KEY?.trim() ||
+    process.env.serper_API_key?.trim();
   if (serperKey && !serperKey.includes("votre-cle")) {
     try {
       const res = await fetch("https://google.serper.dev/images", {

@@ -50,7 +50,7 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
                 <a
                   href={safeExternalUrl}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="noopener"
                   className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-terracotta hover:underline"
                 >
                   Voir la fiche
@@ -63,19 +63,40 @@ export function GiftCard({ gift, isAdded, onToggleAdd }: GiftCardProps) {
             </h3>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-xs font-bold tabular-nums text-forest">
-              {formatEuro(gift.price)}
-            </span>
-            {gift.priceVerified === true && (
-              <span className="text-[10px] font-semibold text-forest">
-                Prix vérifié
+            <div className="flex items-center gap-1.5">
+              {gift.priceVerified === true &&
+                gift.originalPrice > gift.price + 0.01 && (
+                  <span className="text-[11px] tabular-nums text-muted line-through">
+                    {formatEuro(gift.originalPrice)}
+                  </span>
+                )}
+              <span className="rounded-full bg-forest-soft px-2.5 py-0.5 text-xs font-bold tabular-nums text-forest">
+                {formatEuro(gift.price)}
               </span>
-            )}
-            {gift.priceVerified === false && (
-              <span className="text-[10px] font-medium text-muted">
-                Prix indicatif
-              </span>
-            )}
+            </div>
+            <div className="flex items-center gap-1">
+              {gift.priceVerified === true &&
+                gift.originalPrice > gift.price + 0.01 && (
+                  <span className="rounded-full bg-terracotta-soft px-1.5 py-0.5 text-[10px] font-semibold text-terracotta-ink">
+                    {Math.round(
+                      ((gift.originalPrice - gift.price) / gift.originalPrice) *
+                        100
+                    ) >= 5
+                      ? `-${Math.round(((gift.originalPrice - gift.price) / gift.originalPrice) * 100)} %`
+                      : "Promo"}
+                  </span>
+                )}
+              {gift.priceVerified === true && (
+                <span className="text-[10px] font-semibold text-forest">
+                  Prix vérifié
+                </span>
+              )}
+              {gift.priceVerified === false && (
+                <span className="text-[10px] font-medium text-muted">
+                  Prix indicatif
+                </span>
+              )}
+            </div>
           </div>
         </div>
 

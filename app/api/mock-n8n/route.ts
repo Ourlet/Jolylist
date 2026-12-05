@@ -263,6 +263,7 @@ function normalizeSuggestions(
 ): GiftSuggestion[] {
   const safeName = profile.childName.trim() || "ton enfant";
   const normalized: GiftSuggestion[] = [];
+  const genNonce = randomBytes(4).toString("hex");
 
   for (let i = 0; i < rawItems.length && normalized.length < 6; i += 1) {
     const raw = rawItems[i];
@@ -287,7 +288,7 @@ function normalizeSuggestions(
     const originalPrice =
       Number.isFinite(rawOrig) && rawOrig >= price
         ? Math.round(rawOrig * 100) / 100
-        : Math.round(price * 1.15);
+        : price;
 
     const rawImg = typeof obj.imageUrl === "string" ? obj.imageUrl.trim() : "";
     const safeLocalImg = /^\/images\/[a-z0-9._-]+$/i.test(rawImg)
@@ -313,15 +314,20 @@ function normalizeSuggestions(
     ]);
     const productSource =
       typeof obj.productSource === "string" &&
-      validProductSources.has(obj.productSource)
+        validProductSources.has(obj.productSource)
         ? (obj.productSource as GiftSuggestion["productSource"])
         : undefined;
 
+    const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
+    const isGenericIndexId = /^(?:sug|ai|item|gift)[-_]?\d+$/i.test(rawId);
+    const uniqueId = rawId
+      ? isGenericIndexId
+        ? `${rawId}-${genNonce}`
+        : rawId
+      : `ai-${i + 1}-${genNonce}`;
+
     normalized.push({
-      id:
-        typeof obj.id === "string" && obj.id.trim()
-          ? obj.id.trim()
-          : `ai-${i + 1}-${Date.now()}`,
+      id: uniqueId,
       title,
       category,
       passions,
@@ -378,24 +384,24 @@ async function verifyAndEnrichSuggestions(
         price: number;
         imageUrl: string;
       }> = [
-        {
-          url: suggestion.externalUrl,
-          merchant: suggestion.merchant,
-          price: suggestion.price,
-          imageUrl: suggestion.imageUrl,
-        },
-        ...(fallbacksById?.get(suggestion.id) ?? []).map((fb) => ({
-          url: fb.url,
-          merchant: fb.merchant || suggestion.merchant,
-          price:
-            typeof fb.price === "number" &&
-            Number.isFinite(fb.price) &&
-            fb.price >= 1
-              ? fb.price
-              : suggestion.price,
-          imageUrl: fb.imageUrl || suggestion.imageUrl,
-        })),
-      ];
+          {
+            url: suggestion.externalUrl,
+            merchant: suggestion.merchant,
+            price: suggestion.price,
+            imageUrl: suggestion.imageUrl,
+          },
+          ...(fallbacksById?.get(suggestion.id) ?? []).map((fb) => ({
+            url: fb.url,
+            merchant: fb.merchant || suggestion.merchant,
+            price:
+              typeof fb.price === "number" &&
+                Number.isFinite(fb.price) &&
+                fb.price >= 1
+                ? fb.price
+                : suggestion.price,
+            imageUrl: fb.imageUrl || suggestion.imageUrl,
+          })),
+        ];
 
       let verifiedExternalUrl: string | undefined;
       let selectedMerchant = suggestion.merchant;
@@ -1040,9 +1046,9 @@ async function callDirectGeminiApi(
     const suggestions = options?.skipImageEnrichment
       ? rawNormalized
       : await verifyAndEnrichSuggestions(rawNormalized, {
-          trustedSearchUrls:
-            catalogTrustedUrls.size > 0 ? catalogTrustedUrls : undefined,
-        });
+        trustedSearchUrls:
+          catalogTrustedUrls.size > 0 ? catalogTrustedUrls : undefined,
+      });
 
     return {
       suggestions,
@@ -1447,7 +1453,7 @@ export async function POST(request: Request) {
         const consumedUsed = Number(q.used ?? 1);
         const consumedLimit = Number(
           q.limit ??
-            (isPremiumList ? PREMIUM_DAILY_AI_LIMIT : FREE_AI_GENERATIONS_LIMIT)
+          (isPremiumList ? PREMIUM_DAILY_AI_LIMIT : FREE_AI_GENERATIONS_LIMIT)
         );
         preConsumedQuota = {
           isPremium: isPremiumList,
@@ -1620,13 +1626,13 @@ export async function POST(request: Request) {
 
     const safeGender: ChildGender =
       typeof body.gender === "string" &&
-      ALLOWED_GENDERS.has(body.gender.trim() as ChildGender)
+        ALLOWED_GENDERS.has(body.gender.trim() as ChildGender)
         ? (body.gender.trim() as ChildGender)
         : "Neutre";
 
     const safeOccasion: ListOccasion =
       typeof body.occasion === "string" &&
-      ALLOWED_OCCASIONS.has(body.occasion.trim() as ListOccasion)
+        ALLOWED_OCCASIONS.has(body.occasion.trim() as ListOccasion)
         ? (body.occasion.trim() as ListOccasion)
         : "Anniversaire";
 
@@ -1825,7 +1831,7 @@ export async function POST(request: Request) {
                 jsonUtf8({
                   ok: true,
                   source: "unified-retrieve-rank",
-                  engineLabel: "Idées sur mesure",
+                  engineLabel: "Idées vérifiées • Boutiques FR",
                   reasoningSummary: unifiedResult.reasoningSummary,
                   sourcesUsed: unifiedResult.sourcesUsed,
                   webhookId: `wh_wiz_src_${Math.random().toString(36).slice(2, 10)}`,
@@ -2050,7 +2056,7 @@ export async function POST(request: Request) {
         return jsonUtf8({
           ok: true,
           source: "unified-retrieve-rank",
-          engineLabel: "Idées sur mesure",
+          engineLabel: "Idées vérifiées • Boutiques FR",
           reasoningSummary: unifiedResult.reasoningSummary,
           sourcesUsed: unifiedResult.sourcesUsed,
           webhookId: `wh_src_${Math.random().toString(36).slice(2, 10)}`,

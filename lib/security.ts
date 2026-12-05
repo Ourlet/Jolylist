@@ -881,7 +881,6 @@ export function isNonProductListingUrl(rawUrl: string): boolean {
     return true;
   }
   if (/\/c-[a-z0-9-]+/i.test(path)) return true;
-  if (/[?&](q|s|k|search|query)=/i.test(search)) return true;
 
   if (host === "fnac.com" || host.endsWith(".fnac.com")) {
     return !/\/(a\d+|mp\d+)\b/i.test(path);
@@ -917,6 +916,8 @@ export function isNonProductListingUrl(rawUrl: string): boolean {
   ) {
     return !/\d{4,}/.test(path);
   }
+
+  if (/[?&](q|s|k|search|query)=/i.test(search)) return true;
 
   return false;
 }

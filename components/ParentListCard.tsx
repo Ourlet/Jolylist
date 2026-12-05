@@ -438,10 +438,35 @@ export function ParentListCard({
         );
         return;
       }
-      for (const s of data.suggestions) {
+      const existingTitles = new Set(
+        aiSuggestions.map((s) => s.title.trim().toLowerCase()).filter(Boolean)
+      );
+      const existingIds = new Set(aiSuggestions.map((s) => s.id));
+      const batchTs = Date.now().toString(36);
+      const dedupedFresh: GiftSuggestion[] = [];
+      for (
+        let idx = 0;
+        idx < data.suggestions.length && dedupedFresh.length < 5;
+        idx += 1
+      ) {
+        const item = data.suggestions[idx];
+        const normTitle = item.title.trim().toLowerCase();
+        if (!normTitle || existingTitles.has(normTitle)) continue;
+        existingTitles.add(normTitle);
+        const uniqueId = existingIds.has(item.id)
+          ? `${item.id}-${batchTs}-${idx}`
+          : item.id;
+        existingIds.add(uniqueId);
+        dedupedFresh.push(
+          uniqueId === item.id ? item : { ...item, id: uniqueId }
+        );
+      }
+      for (const s of dedupedFresh) {
         if (s.title) seenAiTitlesRef.current.add(s.title);
       }
-      setAiSuggestions(data.suggestions);
+      if (dedupedFresh.length > 0) {
+        setAiSuggestions((prev) => [...prev, ...dedupedFresh].slice(-30));
+      }
       setAiEngineLabel(data.engineLabel ?? null);
       setAiReasoningSummary(data.reasoningSummary ?? null);
       trackEvent("ideas_generated", {
@@ -640,8 +665,8 @@ export function ParentListCard({
         status === "confirmed_by_parent"
           ? `Virement de ${participation.guestName} confirmé reçu ✓`
           : status === "purchased"
-          ? `Cadeau marqué acheté ✓`
-          : `Participation de ${participation.guestName} annulée.`
+            ? `Cadeau marqué acheté ✓`
+            : `Participation de ${participation.guestName} annulée.`
       );
       return;
     }
@@ -660,8 +685,8 @@ export function ParentListCard({
       status === "confirmed_by_parent"
         ? `Paiement de ${participation.guestName} confirmé reçu ✓`
         : status === "purchased"
-        ? `Cadeau marqué acheté ✓`
-        : `Participation de ${participation.guestName} annulée.`
+          ? `Cadeau marqué acheté ✓`
+          : `Participation de ${participation.guestName} annulée.`
     );
     await onRefresh();
   };
@@ -786,7 +811,7 @@ export function ParentListCard({
         ) {
           openUpgradeModal(
             res.error ||
-              "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
+            "Le comparateur de prix est inclus avec le Radar Prix (4,90 €) ou le Pack Complet.",
             "radar_pack",
             "radar_paywall"
           );
@@ -1079,23 +1104,23 @@ export function ParentListCard({
   const tierBadge =
     list.premiumTier === "full_pack"
       ? {
-          label: "Pack Complet",
-          className: "bg-amber-100 text-amber-900",
-        }
+        label: "Pack Complet",
+        className: "bg-amber-100 text-amber-900",
+      }
       : list.premiumTier === "event_pack"
-      ? {
+        ? {
           label: "Pack Fête",
           className: "bg-terracotta-soft text-terracotta-ink",
         }
-      : list.premiumTier === "radar_pack"
-      ? {
-          label: "Radar Prix",
-          className: "bg-forest-soft text-forest-ink",
-        }
-      : {
-          label: "Gratuit",
-          className: "bg-cream-dark text-ink",
-        };
+        : list.premiumTier === "radar_pack"
+          ? {
+            label: "Radar Prix",
+            className: "bg-forest-soft text-forest-ink",
+          }
+          : {
+            label: "Gratuit",
+            className: "bg-cream-dark text-ink",
+          };
 
   const cleanDraftIban = paymentIban.replace(/\s+/g, "").toUpperCase();
   const ibanPreviewValid = cleanDraftIban ? isValidIban(cleanDraftIban) : null;
@@ -1512,657 +1537,675 @@ export function ParentListCard({
             </form>
           </div>
 
-      {/* Barre outils catalogue : Filtres + Ajout IA / URL + Switch Grille/Carrousel */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="mr-1 inline-flex items-center gap-1 font-semibold text-muted">
-            <Filter className="h-3.5 w-3.5" />
-            Filtrer :
-          </span>
-          {(
-            [
-              { id: "all", label: `Tous (${totalGiftsCount})` },
-              { id: "available", label: `Disponibles (${availableGiftsCount})` },
-              {
-                id: "funding",
-                label: `Cagnottes (${fundingOrFundedGiftsCount})`,
-              },
-              { id: "reserved", label: `Réservés (${reservedGiftsCount})` },
-              { id: "purchased", label: `Offerts (${purchasedGiftsCount})` },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setStatusFilter(item.id)}
-              className={cn(
-                "rounded-full border px-3 py-1 font-medium transition",
-                statusFilter === item.id
-                  ? "border-forest bg-forest text-white"
-                  : "border-cream-dark bg-cream/50 text-ink hover:border-forest/40"
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+          {/* Barre outils catalogue : Filtres + Ajout IA / URL + Switch Grille/Carrousel */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="mr-1 inline-flex items-center gap-1 font-semibold text-muted">
+                <Filter className="h-3.5 w-3.5" />
+                Filtrer :
+              </span>
+              {(
+                [
+                  { id: "all", label: `Tous (${totalGiftsCount})` },
+                  { id: "available", label: `Disponibles (${availableGiftsCount})` },
+                  {
+                    id: "funding",
+                    label: `Cagnottes (${fundingOrFundedGiftsCount})`,
+                  },
+                  { id: "reserved", label: `Réservés (${reservedGiftsCount})` },
+                  { id: "purchased", label: `Offerts (${purchasedGiftsCount})` },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStatusFilter(item.id)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 font-medium transition",
+                    statusFilter === item.id
+                      ? "border-forest bg-forest text-white"
+                      : "border-cream-dark bg-cream/50 text-ink hover:border-forest/40"
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openAddPanel("ai")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
-              showAddGift && addTab === "ai"
-                ? "border-terracotta bg-terracotta text-white"
-                : "border-terracotta/40 bg-terracotta-soft text-terracotta-ink hover:bg-terracotta hover:text-white"
-            )}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Idées cadeaux
-          </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openAddPanel("ai")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
+                  showAddGift && addTab === "ai"
+                    ? "border-terracotta bg-terracotta text-white"
+                    : "border-terracotta/40 bg-terracotta-soft text-terracotta-ink hover:bg-terracotta hover:text-white"
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Idées cadeaux
+              </button>
 
-          <button
-            type="button"
-            onClick={() => openAddPanel("url")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
-              showAddGift && addTab === "url"
-                ? "border-forest bg-forest text-white"
-                : "border-outline-variant bg-white text-ink hover:border-forest"
-            )}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Ajouter un cadeau / URL
-          </button>
+              <button
+                type="button"
+                onClick={() => openAddPanel("url")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-semibold transition",
+                  showAddGift && addTab === "url"
+                    ? "border-forest bg-forest text-white"
+                    : "border-outline-variant bg-white text-ink hover:border-forest"
+                )}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Ajouter un cadeau / URL
+              </button>
 
-          <div className="inline-flex rounded-lg border border-cream-dark bg-cream/60 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode("grid")}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
-                viewMode === "grid"
-                  ? "bg-white text-ink shadow-xs"
-                  : "text-muted hover:text-ink"
+              <div className="inline-flex rounded-lg border border-cream-dark bg-cream/60 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
+                    viewMode === "grid"
+                      ? "bg-white text-ink shadow-xs"
+                      : "text-muted hover:text-ink"
+                  )}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  Grille
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("carousel")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
+                    viewMode === "carousel"
+                      ? "bg-white text-ink shadow-xs"
+                      : "text-muted hover:text-ink"
+                  )}
+                >
+                  <Rows3 className="h-3.5 w-3.5" />
+                  Carrousel
+                </button>
+              </div>
+
+              {viewMode === "carousel" && filteredGifts.length > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => scrollCarousel("left")}
+                    aria-label="Défiler vers la gauche"
+                    className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollCarousel("right")}
+                    aria-label="Défiler vers la droite"
+                    className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               )}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Grille
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("carousel")}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition",
-                viewMode === "carousel"
-                  ? "bg-white text-ink shadow-xs"
-                  : "text-muted hover:text-ink"
-              )}
-            >
-              <Rows3 className="h-3.5 w-3.5" />
-              Carrousel
-            </button>
+            </div>
           </div>
 
-          {viewMode === "carousel" && filteredGifts.length > 1 && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => scrollCarousel("left")}
-                aria-label="Défiler vers la gauche"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollCarousel("right")}
-                aria-label="Défiler vers la droite"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-cream-dark bg-white text-ink hover:border-forest"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+          {/* Panneau dépliable : Ajout cadeau IA ou URL */}
+          {showAddGift && (
+            <div className="rounded-xl border border-cream-dark bg-cream/55 p-4">
+              {addTab === "ai" ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:flex sm:items-start sm:justify-between">
+                    <div className="min-w-0 sm:flex-1">
+                      <h4 className="font-serif text-base font-bold text-ink">
+                        Idées sur mesure
+                      </h4>
+                      <p className="text-xs text-muted">
+                        {hasRadar
+                          ? "Radar Prix actif : idées cadeaux à volonté."
+                          : `Formule gratuite : ${Math.min(1, list.aiGenerationsUsed)} / 1 sélection d'idées utilisée sur cette liste.`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingAi}
+                      onClick={() => void fetchAiSuggestions()}
+                      className="col-span-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 sm:order-2 sm:w-auto"
+                    >
+                      {isLoadingAi ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      {aiSuggestions.length > 0
+                        ? "+ 5 nouvelles idées"
+                        : "Trouver des idées"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddGift(false)}
+                      aria-label="Fermer les idées cadeaux"
+                      className="col-start-2 row-start-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-white text-ink shadow-2xs transition hover:border-forest hover:bg-cream sm:order-3"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={aiChildName}
+                      onChange={(e) => setAiChildName(e.target.value)}
+                      placeholder="Prénom"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={18}
+                      value={aiAge}
+                      onChange={(e) => setAiAge(Number(e.target.value) || 0)}
+                      placeholder="Âge"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                    <input
+                      type="text"
+                      value={aiDescription}
+                      onChange={(e) => setAiDescription(e.target.value)}
+                      placeholder="Précision (ex : vélo, sans écran…)"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {PASSION_TAGS.map((tag) => {
+                      const active = aiPassions.includes(tag.label);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => toggleAiPassion(tag.label)}
+                          className={cn(
+                            "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                            active
+                              ? "border-forest bg-forest text-white"
+                              : "border-cream-dark bg-white text-ink"
+                          )}
+                        >
+                          {tag.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {aiError && (
+                    <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
+                      {aiError}
+                    </div>
+                  )}
+
+                  {aiReasoningSummary && (
+                    <p className="text-[11px] text-muted">
+                      <strong className="text-ink">
+                        {aiEngineLabel || "Sélection"} :
+                      </strong>{" "}
+                      {aiReasoningSummary}
+                    </p>
+                  )}
+
+                  {aiSuggestions.length > 0 && (
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {aiSuggestions.map((s) => {
+                        const alreadyInList = existingGiftTitles.has(
+                          s.title.trim().toLowerCase()
+                        );
+                        const safeUrl = toSafeHttpsUrl(s.externalUrl);
+                        return (
+                          <div
+                            key={s.id}
+                            className="flex flex-col justify-between rounded-xl border border-cream-dark bg-white p-3 text-xs"
+                          >
+                            <div className="flex gap-2.5">
+                              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-cream">
+                                <SafeGiftImage
+                                  src={s.imageUrl}
+                                  alt={s.title}
+                                  fill
+                                  className="object-cover"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="line-clamp-2 font-bold text-ink">
+                                  {s.title}
+                                </p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
+                                  <span>
+                                    {s.merchant} •{" "}
+                                    {s.priceVerified === true &&
+                                      s.originalPrice > s.price + 0.01 && (
+                                        <span className="mr-1 text-[10px] tabular-nums text-muted line-through">
+                                          {formatEuro(s.originalPrice)}
+                                        </span>
+                                      )}
+                                    <strong className="tabular-nums text-forest">
+                                      {formatEuro(s.price)}
+                                    </strong>
+                                  </span>
+                                  {s.priceVerified === true &&
+                                    s.originalPrice > s.price + 0.01 && (
+                                      <span className="rounded-full bg-terracotta-soft px-1.5 py-0.5 text-[10px] font-semibold text-terracotta-ink">
+                                        {Math.round(
+                                          ((s.originalPrice - s.price) /
+                                            s.originalPrice) *
+                                          100
+                                        ) >= 5
+                                          ? `-${Math.round(((s.originalPrice - s.price) / s.originalPrice) * 100)} %`
+                                          : "Promo"}
+                                      </span>
+                                    )}
+                                  {s.priceVerified === true && (
+                                    <span className="rounded-full bg-forest-soft px-1.5 py-0.5 text-[10px] font-semibold text-forest">
+                                      Prix vérifié
+                                    </span>
+                                  )}
+                                  {s.priceVerified === false && (
+                                    <span className="text-[10px] font-medium text-muted">
+                                      Prix indicatif
+                                    </span>
+                                  )}
+                                  {safeUrl && (
+                                    <a
+                                      href={safeUrl}
+                                      target="_blank"
+                                      rel="noopener"
+                                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-terracotta hover:underline"
+                                    >
+                                      Voir
+                                      <ExternalLink className="h-2.5 w-2.5" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={
+                                alreadyInList || addingSuggestionId === s.id
+                              }
+                              onClick={() => void handleAddAiSuggestion(s)}
+                              className="mt-2.5 w-full rounded-lg bg-forest py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:bg-cream-dark disabled:text-muted"
+                            >
+                              {alreadyInList
+                                ? "Déjà dans la liste ✓"
+                                : addingSuggestionId === s.id
+                                  ? "Ajout..."
+                                  : "+ Ajouter à la liste"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <form onSubmit={handleAddGiftFromUrl} className="space-y-3 text-xs">
+                  <h4 className="font-serif text-base font-bold text-ink">
+                    Ajouter un cadeau par lien ou à la main
+                  </h4>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="url"
+                      value={externalUrlInput}
+                      onChange={(e) => setExternalUrlInput(e.target.value)}
+                      placeholder="https://www.oxybul.com/..."
+                      className="min-w-0 flex-1 rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
+                    />
+                    <button
+                      type="button"
+                      disabled={isExtracting || !externalUrlInput.trim()}
+                      onClick={() => void handleExtractUrl()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-forest bg-forest-soft px-3 py-2 font-semibold text-forest-ink hover:bg-forest hover:text-white disabled:opacity-50"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      {isExtracting ? "Analyse..." : "Extraire fiche"}
+                    </button>
+                  </div>
+
+                  {extractWarning && (
+                    <p className="text-[11px] font-medium text-terracotta-ink">
+                      {extractWarning}
+                    </p>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    <input
+                      type="text"
+                      required
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="Titre du cadeau *"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-2 sm:col-span-2"
+                    />
+                    <input
+                      type="text"
+                      value={newMerchant}
+                      onChange={(e) => setNewMerchant(e.target.value)}
+                      placeholder="Boutique (ex : Fnac)"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-2"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.01"
+                      value={newPrice}
+                      onChange={(e) => setNewPrice(e.target.value)}
+                      placeholder="Prix €"
+                      className="rounded-lg border border-cream-dark bg-white px-3 py-2 tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-muted">Visuel :</span>
+                    {QUICK_IMAGE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setNewImageUrl(preset.url)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                          newImageUrl === preset.url
+                            ? "border-forest bg-forest-soft text-forest-ink"
+                            : "border-cream-dark bg-white text-muted"
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    <input
+                      type="text"
+                      value={newImageUrl}
+                      onChange={(e) => setNewImageUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="min-w-[180px] flex-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1 text-[11px]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isAddingGift || !newTitle.trim()}
+                      className="rounded-lg bg-terracotta px-4 py-2 font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      {isAddingGift ? "Ajout..." : "Ajouter à la liste"}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
-        </div>
-      </div>
 
-      {/* Panneau dépliable : Ajout cadeau IA ou URL */}
-      {showAddGift && (
-        <div className="rounded-xl border border-cream-dark bg-cream/55 p-4">
-          {addTab === "ai" ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:flex sm:items-start sm:justify-between">
-                <div className="min-w-0 sm:flex-1">
-                  <h4 className="font-serif text-base font-bold text-ink">
-                    Idées sur mesure
-                  </h4>
-                  <p className="text-xs text-muted">
-                    {hasRadar
-                      ? "Radar Prix actif : idées cadeaux à volonté."
-                      : `Formule gratuite : ${Math.min(1, list.aiGenerationsUsed)} / 1 sélection d'idées utilisée sur cette liste.`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isLoadingAi}
-                  onClick={() => void fetchAiSuggestions()}
-                  className="col-span-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 sm:order-2 sm:w-auto"
-                >
-                  {isLoadingAi ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {aiSuggestions.length > 0
-                    ? "Nouvelles idées"
-                    : "Trouver des idées"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAddGift(false)}
-                  aria-label="Fermer les idées cadeaux"
-                  className="col-start-2 row-start-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-white text-ink shadow-2xs transition hover:border-forest hover:bg-cream sm:order-3"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <input
-                  type="text"
-                  value={aiChildName}
-                  onChange={(e) => setAiChildName(e.target.value)}
-                  placeholder="Prénom"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={18}
-                  value={aiAge}
-                  onChange={(e) => setAiAge(Number(e.target.value) || 0)}
-                  placeholder="Âge"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
-                />
-                <input
-                  type="text"
-                  value={aiDescription}
-                  onChange={(e) => setAiDescription(e.target.value)}
-                  placeholder="Précision (ex : vélo, sans écran…)"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-1.5 text-xs outline-none focus:border-forest"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {PASSION_TAGS.map((tag) => {
-                  const active = aiPassions.includes(tag.label);
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      onClick={() => toggleAiPassion(tag.label)}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
-                        active
-                          ? "border-forest bg-forest text-white"
-                          : "border-cream-dark bg-white text-ink"
-                      )}
-                    >
-                      {tag.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {aiError && (
-                <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3 py-2 text-xs text-terracotta-ink">
-                  {aiError}
-                </div>
+          {/* Catalogue Grille ou Carrousel */}
+          {filteredGifts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-cream-dark bg-cream/40 px-4 py-10 text-center text-xs text-muted">
+              Aucun cadeau ne correspond à ce filtre.
+            </div>
+          ) : (
+            <div
+              ref={viewMode === "carousel" ? trackRef : undefined}
+              className={cn(
+                viewMode === "carousel"
+                  ? "flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 scroll-smooth"
+                  : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
               )}
+            >
+              {filteredGifts.map((gift) => {
+                const giftLogs = list.agentLogs.filter((l) => l.giftId === gift.id);
+                const busy = isKeyBusy(gift.id);
+                const hasSavings =
+                  typeof gift.bestPriceEuros === "number" &&
+                  gift.bestPriceEuros > 0 &&
+                  gift.bestPriceEuros < gift.price - 0.01;
+                const savedEuros = hasSavings
+                  ? Math.round((gift.price - gift.bestPriceEuros!) * 100) / 100
+                  : 0;
+                const activeGiftParticipations = (gift.participations ?? []).filter(
+                  (p) => p.status !== "cancelled"
+                );
+                const fundedEuros = Math.max(0, gift.fundedEuros ?? 0);
+                const fundedPct =
+                  gift.price > 0
+                    ? Math.min(100, Math.round((fundedEuros / gift.price) * 100))
+                    : 0;
 
-              {aiReasoningSummary && (
-                <p className="text-[11px] text-muted">
-                  <strong className="text-ink">
-                    {aiEngineLabel || "Sélection"} :
-                  </strong>{" "}
-                  {aiReasoningSummary}
-                </p>
-              )}
+                return (
+                  <div
+                    key={gift.id}
+                    id={`gift-${gift.id}`}
+                    className={cn(
+                      "flex flex-col overflow-hidden rounded-xl border border-cream-dark bg-white transition-shadow hover:shadow-sm",
+                      viewMode === "carousel" && "w-[275px] shrink-0 snap-start"
+                    )}
+                  >
+                    <div className="relative h-40 w-full bg-cream">
+                      <SafeGiftImage
+                        src={gift.imageUrl}
+                        alt={gift.title}
+                        fill
+                        className="object-cover"
+                      />
+                      <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
+                        {gift.status === "purchased" ? (
+                          <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Offert ✓
+                          </span>
+                        ) : gift.status === "funded" ? (
+                          <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Offert à 100 % ✓
+                          </span>
+                        ) : gift.status === "funding" ? (
+                          <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            En cours ({fundedPct} %)
+                          </span>
+                        ) : gift.status === "reserved" ? (
+                          <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Réservé • {gift.reservation?.guestName || "Proche"}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-ink shadow-xs">
+                            Disponible
+                          </span>
+                        )}
 
-              {aiSuggestions.length > 0 && (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {aiSuggestions.map((s) => {
-                    const alreadyInList = existingGiftTitles.has(
-                      s.title.trim().toLowerCase()
-                    );
-                    const safeUrl = toSafeHttpsUrl(s.externalUrl);
-                    return (
-                      <div
-                        key={s.id}
-                        className="flex flex-col justify-between rounded-xl border border-cream-dark bg-white p-3 text-xs"
-                      >
-                        <div className="flex gap-2.5">
-                          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-cream">
-                            <SafeGiftImage
-                              src={s.imageUrl}
-                              alt={s.title}
-                              fill
-                              className="object-cover"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="line-clamp-2 font-bold text-ink">
-                              {s.title}
-                            </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
-                              <span>
-                                {s.merchant} •{" "}
-                                <strong className="tabular-nums text-forest">
-                                  {formatEuro(s.price)}
-                                </strong>
-                              </span>
-                              {s.priceVerified === true && (
-                                <span className="rounded-full bg-forest-soft px-1.5 py-0.5 text-[10px] font-semibold text-forest">
-                                  Prix vérifié
-                                </span>
-                              )}
-                              {s.priceVerified === false && (
-                                <span className="text-[10px] font-medium text-muted">
-                                  Prix indicatif
-                                </span>
-                              )}
-                              {safeUrl && (
-                                <a
-                                  href={safeUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-terracotta hover:underline"
-                                >
-                                  Voir
-                                  <ExternalLink className="h-2.5 w-2.5" />
-                                </a>
-                              )}
-                            </div>
-                          </div>
+                        {hasSavings && (
+                          <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
+                            -{formatEuro(savedEuros)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-1 flex-col justify-between p-4 text-xs">
+                      <div>
+                        <p className="line-clamp-1 text-[10px] font-bold uppercase tracking-wider text-terracotta">
+                          {gift.category}
+                        </p>
+                        <h4 className="mt-0.5 line-clamp-2 font-serif text-base font-bold leading-snug text-ink">
+                          {gift.title}
+                        </h4>
+                        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-muted">
+                          <span className="truncate">{gift.merchant}</span>
+                          <span className="font-bold tabular-nums text-ink">
+                            {hasSavings
+                              ? `${formatEuro(gift.bestPriceEuros!)} (vs ${formatEuro(gift.price)})`
+                              : formatEuro(gift.price)}
+                          </span>
                         </div>
+
+                        {(gift.status === "funding" ||
+                          gift.status === "funded" ||
+                          fundedEuros > 0) && (
+                            <div className="mt-2.5 space-y-1">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-semibold text-forest-ink">
+                                  {formatEuro(fundedEuros)} / {formatEuro(gift.price)}
+                                </span>
+                                <span className="text-muted">
+                                  {activeGiftParticipations.length} participation
+                                  {activeGiftParticipations.length > 1 ? "s" : ""}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
+                                <div
+                                  className="h-full rounded-full bg-forest transition-all"
+                                  style={{ width: `${fundedPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-2">
+                        {gift.status === "available" || gift.status === "funding" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleComparePrices(gift)}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-forest/35 bg-forest-soft/75 px-3 py-2 text-[11px] font-bold text-forest-ink transition hover:bg-forest hover:text-white disabled:opacity-60"
+                          >
+                            {busy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Bot className="h-3.5 w-3.5" />
+                            )}
+                            {gift.comparedOffers.length > 0
+                              ? "Actualiser prix"
+                              : "Comparer les prix"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveDrawerGiftId(gift.id)}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-cream-dark bg-cream/60 px-3 py-2 text-[11px] font-semibold text-ink hover:border-forest"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
+                            Gérer participations
+                          </button>
+                        )}
 
                         <button
                           type="button"
-                          disabled={
-                            alreadyInList || addingSuggestionId === s.id
-                          }
-                          onClick={() => void handleAddAiSuggestion(s)}
-                          className="mt-2.5 w-full rounded-lg bg-forest py-1.5 text-[11px] font-semibold text-white hover:opacity-95 disabled:bg-cream-dark disabled:text-muted"
+                          onClick={() => setActiveDrawerGiftId(gift.id)}
+                          className="rounded-lg border border-cream-dark px-2.5 py-2 text-[11px] font-semibold text-muted hover:border-forest hover:text-ink"
                         >
-                          {alreadyInList
-                            ? "Déjà dans la liste ✓"
-                            : addingSuggestionId === s.id
-                              ? "Ajout..."
-                              : "+ Ajouter à la liste"}
+                          Détails
                         </button>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            <form onSubmit={handleAddGiftFromUrl} className="space-y-3 text-xs">
-              <h4 className="font-serif text-base font-bold text-ink">
-                Ajouter un cadeau par lien ou à la main
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="url"
-                  value={externalUrlInput}
-                  onChange={(e) => setExternalUrlInput(e.target.value)}
-                  placeholder="https://www.oxybul.com/..."
-                  className="min-w-0 flex-1 rounded-lg border border-cream-dark bg-white px-3 py-2 text-xs outline-none focus:border-forest"
-                />
-                <button
-                  type="button"
-                  disabled={isExtracting || !externalUrlInput.trim()}
-                  onClick={() => void handleExtractUrl()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-forest bg-forest-soft px-3 py-2 font-semibold text-forest-ink hover:bg-forest hover:text-white disabled:opacity-50"
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                  {isExtracting ? "Analyse..." : "Extraire fiche"}
-                </button>
-              </div>
-
-              {extractWarning && (
-                <p className="text-[11px] font-medium text-terracotta-ink">
-                  {extractWarning}
-                </p>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-4">
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Titre du cadeau *"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-2 sm:col-span-2"
-                />
-                <input
-                  type="text"
-                  value={newMerchant}
-                  onChange={(e) => setNewMerchant(e.target.value)}
-                  placeholder="Boutique (ex : Fnac)"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-2"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  step="0.01"
-                  value={newPrice}
-                  onChange={(e) => setNewPrice(e.target.value)}
-                  placeholder="Prix €"
-                  className="rounded-lg border border-cream-dark bg-white px-3 py-2 tabular-nums"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-muted">Visuel :</span>
-                {QUICK_IMAGE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setNewImageUrl(preset.url)}
-                    className={cn(
-                      "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-                      newImageUrl === preset.url
-                        ? "border-forest bg-forest-soft text-forest-ink"
-                        : "border-cream-dark bg-white text-muted"
-                    )}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-                <input
-                  type="text"
-                  value={newImageUrl}
-                  onChange={(e) => setNewImageUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="min-w-[180px] flex-1 rounded-lg border border-cream-dark bg-white px-2.5 py-1 text-[11px]"
-                />
-                <button
-                  type="submit"
-                  disabled={isAddingGift || !newTitle.trim()}
-                  className="rounded-lg bg-terracotta px-4 py-2 font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                >
-                  {isAddingGift ? "Ajout..." : "Ajouter à la liste"}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
-
-      {/* Catalogue Grille ou Carrousel */}
-      {filteredGifts.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-cream-dark bg-cream/40 px-4 py-10 text-center text-xs text-muted">
-          Aucun cadeau ne correspond à ce filtre.
-        </div>
-      ) : (
-        <div
-          ref={viewMode === "carousel" ? trackRef : undefined}
-          className={cn(
-            viewMode === "carousel"
-              ? "flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 scroll-smooth"
-              : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-          )}
-        >
-          {filteredGifts.map((gift) => {
-            const giftLogs = list.agentLogs.filter((l) => l.giftId === gift.id);
-            const busy = isKeyBusy(gift.id);
-            const hasSavings =
-              typeof gift.bestPriceEuros === "number" &&
-              gift.bestPriceEuros > 0 &&
-              gift.bestPriceEuros < gift.price - 0.01;
-            const savedEuros = hasSavings
-              ? Math.round((gift.price - gift.bestPriceEuros!) * 100) / 100
-              : 0;
-            const activeGiftParticipations = (gift.participations ?? []).filter(
-              (p) => p.status !== "cancelled"
-            );
-            const fundedEuros = Math.max(0, gift.fundedEuros ?? 0);
-            const fundedPct =
-              gift.price > 0
-                ? Math.min(100, Math.round((fundedEuros / gift.price) * 100))
-                : 0;
-
-            return (
-              <div
-                key={gift.id}
-                id={`gift-${gift.id}`}
-                className={cn(
-                  "flex flex-col overflow-hidden rounded-xl border border-cream-dark bg-white transition-shadow hover:shadow-sm",
-                  viewMode === "carousel" && "w-[275px] shrink-0 snap-start"
-                )}
-              >
-                <div className="relative h-40 w-full bg-cream">
-                  <SafeGiftImage
-                    src={gift.imageUrl}
-                    alt={gift.title}
-                    fill
-                    className="object-cover"
-                  />
-                  <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
-                    {gift.status === "purchased" ? (
-                      <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                        Offert ✓
-                      </span>
-                    ) : gift.status === "funded" ? (
-                      <span className="rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                        Offert à 100 % ✓
-                      </span>
-                    ) : gift.status === "funding" ? (
-                      <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                        En cours ({fundedPct} %)
-                      </span>
-                    ) : gift.status === "reserved" ? (
-                      <span className="rounded-full bg-terracotta px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                        Réservé • {gift.reservation?.guestName || "Proche"}
-                      </span>
-                    ) : (
-                      <span className="rounded-full border border-cream-dark bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-ink shadow-xs">
-                        Disponible
-                      </span>
-                    )}
-
-                    {hasSavings && (
-                      <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[10px] font-bold text-forest-ink shadow-xs">
-                        -{formatEuro(savedEuros)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-1 flex-col justify-between p-4 text-xs">
-                  <div>
-                    <p className="line-clamp-1 text-[10px] font-bold uppercase tracking-wider text-terracotta">
-                      {gift.category}
-                    </p>
-                    <h4 className="mt-0.5 line-clamp-2 font-serif text-base font-bold leading-snug text-ink">
-                      {gift.title}
-                    </h4>
-                    <div className="mt-1.5 flex items-baseline justify-between gap-2 text-muted">
-                      <span className="truncate">{gift.merchant}</span>
-                      <span className="font-bold tabular-nums text-ink">
-                        {hasSavings
-                          ? `${formatEuro(gift.bestPriceEuros!)} (vs ${formatEuro(gift.price)})`
-                          : formatEuro(gift.price)}
-                      </span>
                     </div>
 
-                    {(gift.status === "funding" ||
-                      gift.status === "funded" ||
-                      fundedEuros > 0) && (
-                      <div className="mt-2.5 space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-forest-ink">
-                            {formatEuro(fundedEuros)} / {formatEuro(gift.price)}
-                          </span>
-                          <span className="text-muted">
-                            {activeGiftParticipations.length} participation
-                            {activeGiftParticipations.length > 1 ? "s" : ""}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                          <div
-                            className="h-full rounded-full bg-forest transition-all"
-                            style={{ width: `${fundedPct}%` }}
-                          />
-                        </div>
+                    <GiftAgentStepper
+                      gift={gift}
+                      logs={giftLogs}
+                      onOpenDetails={() => setActiveDrawerGiftId(gift.id)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Mots privés & participations des proches */}
+          <div className="rounded-xl border border-cream-dark bg-cream/35 p-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
+                <MessageSquare className="h-3.5 w-3.5 text-forest" />
+                Participations &amp; mots privés ({activeParticipations.length + list.reservations.length})
+              </span>
+              <span className="text-[11px] text-muted">
+                Masqués sur la vue invité
+              </span>
+            </div>
+
+            {activeParticipations.length === 0 && list.reservations.length === 0 ? (
+              <p className="mt-2 text-muted">
+                Aucune participation ou réservation enregistrée pour le moment.
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {activeParticipations.map((part) => {
+                  const targetGift = list.gifts.find((g) => g.id === part.giftId);
+                  return (
+                    <div
+                      key={part.id}
+                      className="rounded-lg border border-cream-dark bg-white p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-ink">{part.guestName}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            part.status === "confirmed_by_parent" ||
+                              part.status === "purchased"
+                              ? "bg-forest-soft text-forest-ink"
+                              : "bg-amber-100 text-amber-900"
+                          )}
+                        >
+                          {part.status === "purchased"
+                            ? "Acheté ✓"
+                            : part.status === "confirmed_by_parent"
+                              ? "Reçu ✓"
+                              : "Promis"}{" "}
+                          • {formatEuro(part.amountEuros)}
+                        </span>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="mt-3 flex items-center gap-2">
-                    {gift.status === "available" || gift.status === "funding" ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleComparePrices(gift)}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-forest/35 bg-forest-soft/75 px-3 py-2 text-[11px] font-bold text-forest-ink transition hover:bg-forest hover:text-white disabled:opacity-60"
-                      >
-                        {busy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Bot className="h-3.5 w-3.5" />
-                        )}
-                        {gift.comparedOffers.length > 0
-                          ? "Actualiser prix"
-                          : "Comparer les prix"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setActiveDrawerGiftId(gift.id)}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-cream-dark bg-cream/60 px-3 py-2 text-[11px] font-semibold text-ink hover:border-forest"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
-                        Gérer participations
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setActiveDrawerGiftId(gift.id)}
-                      className="rounded-lg border border-cream-dark px-2.5 py-2 text-[11px] font-semibold text-muted hover:border-forest hover:text-ink"
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        {targetGift?.title || "Cadeau"} • Réf.{" "}
+                        <span className="font-mono font-semibold text-ink">
+                          {part.paymentReference}
+                        </span>
+                      </p>
+                      <p className="mt-1.5 text-ink">
+                        {part.guestMessage
+                          ? `« ${part.guestMessage} »`
+                          : "(Aucun mot joint)"}
+                      </p>
+                    </div>
+                  );
+                })}
+                {list.reservations.map((res: SupabaseReservationItem) => {
+                  const targetGift = list.gifts.find((g) => g.id === res.giftId);
+                  return (
+                    <div
+                      key={res.id}
+                      className="rounded-lg border border-cream-dark bg-white p-3"
                     >
-                      Détails
-                    </button>
-                  </div>
-                </div>
-
-                <GiftAgentStepper
-                  gift={gift}
-                  logs={giftLogs}
-                  onOpenDetails={() => setActiveDrawerGiftId(gift.id)}
-                />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-ink">{res.guestName}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            res.status === "purchased"
+                              ? "bg-forest-soft text-forest-ink"
+                              : "bg-terracotta-soft text-terracotta-ink"
+                          )}
+                        >
+                          {res.status === "purchased" ? "Offert ✓" : "Réservé"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        Pour : {targetGift?.title || "Cadeau"} • {res.createdAtLabel}
+                      </p>
+                      <p className="mt-1.5 text-ink">
+                        {res.guestMessage
+                          ? `« ${res.guestMessage} »`
+                          : "(Aucun mot joint)"}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Mots privés & participations des proches */}
-      <div className="rounded-xl border border-cream-dark bg-cream/35 p-4 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink">
-            <MessageSquare className="h-3.5 w-3.5 text-forest" />
-            Participations &amp; mots privés ({activeParticipations.length + list.reservations.length})
-          </span>
-          <span className="text-[11px] text-muted">
-            Masqués sur la vue invité
-          </span>
-        </div>
-
-        {activeParticipations.length === 0 && list.reservations.length === 0 ? (
-          <p className="mt-2 text-muted">
-            Aucune participation ou réservation enregistrée pour le moment.
-          </p>
-        ) : (
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {activeParticipations.map((part) => {
-              const targetGift = list.gifts.find((g) => g.id === part.giftId);
-              return (
-                <div
-                  key={part.id}
-                  className="rounded-lg border border-cream-dark bg-white p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-ink">{part.guestName}</span>
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                        part.status === "confirmed_by_parent" ||
-                          part.status === "purchased"
-                          ? "bg-forest-soft text-forest-ink"
-                          : "bg-amber-100 text-amber-900"
-                      )}
-                    >
-                      {part.status === "purchased"
-                        ? "Acheté ✓"
-                        : part.status === "confirmed_by_parent"
-                        ? "Reçu ✓"
-                        : "Promis"}{" "}
-                      • {formatEuro(part.amountEuros)}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-muted">
-                    {targetGift?.title || "Cadeau"} • Réf.{" "}
-                    <span className="font-mono font-semibold text-ink">
-                      {part.paymentReference}
-                    </span>
-                  </p>
-                  <p className="mt-1.5 text-ink">
-                    {part.guestMessage
-                      ? `« ${part.guestMessage} »`
-                      : "(Aucun mot joint)"}
-                  </p>
-                </div>
-              );
-            })}
-            {list.reservations.map((res: SupabaseReservationItem) => {
-              const targetGift = list.gifts.find((g) => g.id === res.giftId);
-              return (
-                <div
-                  key={res.id}
-                  className="rounded-lg border border-cream-dark bg-white p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-ink">{res.guestName}</span>
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                        res.status === "purchased"
-                          ? "bg-forest-soft text-forest-ink"
-                          : "bg-terracotta-soft text-terracotta-ink"
-                      )}
-                    >
-                      {res.status === "purchased" ? "Offert ✓" : "Réservé"}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-muted">
-                    Pour : {targetGift?.title || "Cadeau"} • {res.createdAtLabel}
-                  </p>
-                  <p className="mt-1.5 text-ink">
-                    {res.guestMessage
-                      ? `« ${res.guestMessage} »`
-                      : "(Aucun mot joint)"}
-                  </p>
-                </div>
-              );
-            })}
+            )}
           </div>
-        )}
-      </div>
         </>
       )}
 

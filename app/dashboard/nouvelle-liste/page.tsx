@@ -337,13 +337,57 @@ export default function NouvelleListePage() {
         return;
       }
       if (data.ok && Array.isArray(data.suggestions) && data.suggestions.length > 0) {
-        for (const s of data.suggestions) {
-          if (s.title) seenSuggestionTitlesRef.current.add(s.title);
-        }
         const sorted = [...data.suggestions].sort(
           (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
         );
-        setSuggestions(sorted);
+        const existingTitles = new Set(
+          [
+            ...selectedGifts.map((g) => g.title),
+            ...(regenerateWithExclusions
+              ? suggestions.map((s) => s.title)
+              : []),
+          ]
+            .map((t) => t.trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const existingIds = new Set([
+          ...selectedGifts.map((g) => g.id),
+          ...(regenerateWithExclusions ? suggestions.map((s) => s.id) : []),
+        ]);
+        const batchTs = Date.now().toString(36);
+        const dedupedFresh: GiftSuggestion[] = [];
+        for (let idx = 0; idx < sorted.length && dedupedFresh.length < 5; idx += 1) {
+          const item = sorted[idx];
+          const normTitle = item.title.trim().toLowerCase();
+          if (!normTitle) continue;
+          if (regenerateWithExclusions && existingTitles.has(normTitle)) {
+            continue;
+          }
+          existingTitles.add(normTitle);
+          const uniqueId = existingIds.has(item.id)
+            ? `${item.id}-${batchTs}-${idx}`
+            : item.id;
+          existingIds.add(uniqueId);
+          dedupedFresh.push(
+            uniqueId === item.id ? item : { ...item, id: uniqueId }
+          );
+        }
+
+        if (regenerateWithExclusions && dedupedFresh.length === 0) {
+          setAiError(
+            "Ces idées sont déjà affichées. Ajoute un mot-clé ou change une passion pour obtenir 5 nouvelles pistes !"
+          );
+          return;
+        }
+
+        for (const s of dedupedFresh) {
+          if (s.title) seenSuggestionTitlesRef.current.add(s.title);
+        }
+        if (regenerateWithExclusions) {
+          setSuggestions((prev) => [...prev, ...dedupedFresh]);
+        } else {
+          setSuggestions(dedupedFresh);
+        }
         setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
         setAiReasoningSummary(data.reasoningSummary ?? null);
         trackEvent("ideas_generated", {
@@ -826,7 +870,7 @@ export default function NouvelleListePage() {
   const customUrlGifts = selectedGifts.filter(
     (item) => !suggestions.some((s) => s.id === item.id)
   );
-  const displayGridGifts = [...suggestions.slice(0, 6), ...customUrlGifts];
+  const displayGridGifts = [...suggestions, ...customUrlGifts];
 
   const publicListUrl = publishedSlug
     ? typeof window !== "undefined"
@@ -1364,8 +1408,8 @@ export default function NouvelleListePage() {
                       ? `${wizardQuota.limit}/${wizardQuota.limit} recherches IA utilisées`
                       : suggestions.length > 0
                         ? wizardQuota && wizardQuota.remaining > 0
-                          ? `Régénérer d'autres idées (${wizardQuota.remaining} restante${wizardQuota.remaining > 1 ? "s" : ""})`
-                          : "Régénérer d'autres idées"
+                          ? `+ 5 nouvelles idées (${wizardQuota.remaining} restante${wizardQuota.remaining > 1 ? "s" : ""})`
+                          : "+ 5 nouvelles idées"
                         : "Trouver des idées pour moi"}
                   </button>
 

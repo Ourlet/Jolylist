@@ -702,14 +702,39 @@ export function ParentListDetailClient({
         return;
       }
 
-      for (const s of data.suggestions) {
+      const sortedIncoming = [...data.suggestions].sort(
+        (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
+      );
+      const existingTitles = new Set(
+        aiSuggestions.map((s) => s.title.trim().toLowerCase()).filter(Boolean)
+      );
+      const existingIds = new Set(aiSuggestions.map((s) => s.id));
+      const batchTs = Date.now().toString(36);
+      const dedupedFresh: GiftSuggestion[] = [];
+      for (
+        let idx = 0;
+        idx < sortedIncoming.length && dedupedFresh.length < 5;
+        idx += 1
+      ) {
+        const item = sortedIncoming[idx];
+        const normTitle = item.title.trim().toLowerCase();
+        if (!normTitle || existingTitles.has(normTitle)) continue;
+        existingTitles.add(normTitle);
+        const uniqueId = existingIds.has(item.id)
+          ? `${item.id}-${batchTs}-${idx}`
+          : item.id;
+        existingIds.add(uniqueId);
+        dedupedFresh.push(
+          uniqueId === item.id ? item : { ...item, id: uniqueId }
+        );
+      }
+
+      for (const s of dedupedFresh) {
         if (s.title) seenAiTitlesRef.current.add(s.title);
       }
-      setAiSuggestions(
-        [...data.suggestions].sort(
-          (a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0)
-        )
-      );
+      if (dedupedFresh.length > 0) {
+        setAiSuggestions((prev) => [...prev, ...dedupedFresh].slice(-30));
+      }
       setAiEngineLabel(data.engineLabel ?? "Mon AI Personal Shopper");
       setAiReasoningSummary(data.reasoningSummary ?? null);
       trackEvent("ideas_generated", {
@@ -1591,7 +1616,7 @@ export function ParentListDetailClient({
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
                       {aiSuggestions.length > 0
-                        ? "Nouvelles idées"
+                        ? "+ 5 nouvelles idées"
                         : "Trouver des idées"}
                     </button>
                     <button
@@ -1701,10 +1726,28 @@ export function ParentListDetailClient({
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
                                   <span>
                                     {s.merchant} •{" "}
+                                    {s.priceVerified === true &&
+                                      s.originalPrice > s.price + 0.01 && (
+                                        <span className="mr-1 text-[10px] tabular-nums text-muted line-through">
+                                          {formatEuro(s.originalPrice)}
+                                        </span>
+                                      )}
                                     <strong className="tabular-nums text-forest">
                                       {formatEuro(s.price)}
                                     </strong>
                                   </span>
+                                  {s.priceVerified === true &&
+                                    s.originalPrice > s.price + 0.01 && (
+                                      <span className="rounded-full bg-terracotta-soft px-1.5 py-0.5 text-[10px] font-semibold text-terracotta-ink">
+                                        {Math.round(
+                                          ((s.originalPrice - s.price) /
+                                            s.originalPrice) *
+                                          100
+                                        ) >= 5
+                                          ? `-${Math.round(((s.originalPrice - s.price) / s.originalPrice) * 100)} %`
+                                          : "Promo"}
+                                      </span>
+                                    )}
                                   {s.priceVerified === true && (
                                     <span className="rounded-full bg-forest-soft px-1.5 py-0.5 text-[10px] font-semibold text-forest">
                                       Prix vérifié
@@ -1719,7 +1762,7 @@ export function ParentListDetailClient({
                                     <a
                                       href={safeUrl}
                                       target="_blank"
-                                      rel="noopener noreferrer"
+                                      rel="noopener"
                                       className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-terracotta hover:underline"
                                     >
                                       Voir

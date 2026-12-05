@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ComparedOffer } from "@/lib/concierge";
 import type { ChildProfile, GiftSuggestion } from "@/lib/mock-data";
@@ -71,6 +71,22 @@ const TIER1_FRENCH_STORES: ReadonlyArray<{ domain: string; name: string }> = [
   { domain: "wesco.fr", name: "Wesco" },
   { domain: "bonhommedebois.com", name: "Bonhomme de Bois" },
   { domain: "bonhomme-de-bois.com", name: "Bonhomme de Bois" },
+  { domain: "laredoute.fr", name: "La Redoute" },
+  { domain: "darty.com", name: "Darty" },
+  { domain: "cdiscount.com", name: "Cdiscount" },
+  { domain: "micromania.fr", name: "Micromania" },
+  { domain: "smallable.com", name: "Smallable" },
+  { domain: "berceaumagique.com", name: "Berceau Magique" },
+  { domain: "avenuedesjeux.com", name: "Avenue des Jeux" },
+  { domain: "lecoindesbarons.com", name: "Le Coin des Barons" },
+  { domain: "ravensburger.fr", name: "Ravensburger" },
+  { domain: "janod.com", name: "Janod" },
+  { domain: "djeco.com", name: "Djeco" },
+  { domain: "playmobil.com", name: "Playmobil" },
+  { domain: "vtech-jouets.com", name: "VTech" },
+  { domain: "starplayer.fr", name: "Starplayer" },
+  { domain: "playin.com", name: "Playin" },
+  { domain: "parkage.com", name: "Parkage" },
 ];
 
 const BLOCKED_DOMAINS = [
@@ -189,6 +205,10 @@ function readEnvClean(key: string): string | null {
   return raw;
 }
 
+function readSerperApiKey(): string | null {
+  return readEnvClean("SERPER_API_KEY") ?? readEnvClean("serper_API_key");
+}
+
 export function normalizeMatchText(input: string): string {
   return input
     .normalize("NFD")
@@ -288,11 +308,38 @@ function resolveMerchantInfo(
   };
 }
 
+const REDIRECT_WRAPPER_HOSTS = [
+  "google.com",
+  "google.fr",
+  "googleadservices.com",
+  "doubleclick.net",
+  "dartsearch.net",
+  "awin1.com",
+  "tradetracker.net",
+  "tradedoubler.com",
+  "effiliation.com",
+  "share.google",
+];
+
+const REDIRECT_DEST_PARAMS = [
+  "adurl",
+  "ds_dest_url",
+  "ued",
+  "url",
+  "u",
+  "q",
+  "dest",
+  "redirect",
+];
+
 /**
- * Extrait une URL marchande directe et sûre en déroulant les éventuels liens de redirection Google.
+ * Extrait une URL marchande directe et sûre en déroulant les redirections Google Ads / Shopping / affiliation.
  */
-export function unwrapDirectMerchantUrl(rawUrl: unknown): string | null {
-  if (typeof rawUrl !== "string") return null;
+export function unwrapDirectMerchantUrl(
+  rawUrl: unknown,
+  depth = 0
+): string | null {
+  if (depth > 3 || typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
@@ -300,24 +347,17 @@ export function unwrapDirectMerchantUrl(rawUrl: unknown): string | null {
   if (!parsed) return null;
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const isGoogleHost =
-    host === "google.com" ||
-    host === "google.fr" ||
-    host.endsWith(".google.com") ||
-    host.endsWith(".google.fr");
+  const isRedirectWrapper = REDIRECT_WRAPPER_HOSTS.some((wrapper) =>
+    matchesDomain(host, wrapper)
+  );
 
-  if (isGoogleHost) {
-    if (
-      parsed.pathname === "/url" ||
-      parsed.pathname === "/aclk" ||
-      parsed.pathname.startsWith("/url")
-    ) {
-      const inner =
-        parsed.searchParams.get("url") ??
-        parsed.searchParams.get("q") ??
-        parsed.searchParams.get("adurl");
-      if (!inner) return null;
-      return unwrapDirectMerchantUrl(inner);
+  if (isRedirectWrapper) {
+    for (const param of REDIRECT_DEST_PARAMS) {
+      const inner = parsed.searchParams.get(param);
+      if (inner && /^https?:\/\//i.test(inner.trim())) {
+        const unwrapped = unwrapDirectMerchantUrl(inner, depth + 1);
+        if (unwrapped) return unwrapped;
+      }
     }
     return null;
   }
@@ -325,6 +365,132 @@ export function unwrapDirectMerchantUrl(rawUrl: unknown): string | null {
   const safe = isSafeHttpsProductUrl(parsed.toString());
   if (!safe || isNonProductListingUrl(safe)) return null;
   return safe;
+}
+
+const SOURCE_NAME_TO_DOMAIN: ReadonlyArray<{
+  aliases: readonly string[];
+  domain: string;
+}> = [
+  { aliases: ["joueclub", "joue club"], domain: "joueclub.fr" },
+  { aliases: ["king jouet", "king-jouet"], domain: "king-jouet.com" },
+  { aliases: ["fnac", "fnac kids"], domain: "fnac.com" },
+  { aliases: ["cultura"], domain: "cultura.com" },
+  { aliases: ["oxybul", "idkids"], domain: "oxybul.com" },
+  { aliases: ["decathlon"], domain: "decathlon.fr" },
+  { aliases: ["nature & decouvertes", "nature et decouvertes"], domain: "natureetdecouvertes.com" },
+  { aliases: ["lego"], domain: "lego.com" },
+  { aliases: ["smyths toys", "smyths"], domain: "smythstoys.com" },
+  { aliases: ["la grande recre", "grande recre"], domain: "lagranderecre.fr" },
+  { aliases: ["vertbaudet"], domain: "vertbaudet.fr" },
+  { aliases: ["orchestra"], domain: "shop-orchestra.com" },
+  { aliases: ["boulanger"], domain: "boulanger.com" },
+  { aliases: ["galeries lafayette"], domain: "galerieslafayette.com" },
+  { aliases: ["e.leclerc", "leclerc", "e leclerc"], domain: "e.leclerc" },
+  { aliases: ["carrefour"], domain: "carrefour.fr" },
+  { aliases: ["auchan"], domain: "auchan.fr" },
+  { aliases: ["la redoute", "redoute"], domain: "laredoute.fr" },
+  { aliases: ["darty"], domain: "darty.com" },
+  { aliases: ["cdiscount"], domain: "cdiscount.com" },
+  { aliases: ["micromania"], domain: "micromania.fr" },
+  { aliases: ["smallable"], domain: "smallable.com" },
+  { aliases: ["berceau magique"], domain: "berceaumagique.com" },
+  { aliases: ["avenue des jeux"], domain: "avenuedesjeux.com" },
+  { aliases: ["le coin des barons", "coin des barons"], domain: "lecoindesbarons.com" },
+  { aliases: ["ravensburger"], domain: "ravensburger.fr" },
+  { aliases: ["janod"], domain: "janod.com" },
+  { aliases: ["djeco"], domain: "djeco.com" },
+  { aliases: ["playmobil"], domain: "playmobil.com" },
+  { aliases: ["vtech"], domain: "vtech-jouets.com" },
+  { aliases: ["starplayer"], domain: "starplayer.fr" },
+  { aliases: ["playin"], domain: "playin.com" },
+  { aliases: ["parkage"], domain: "parkage.com" },
+  { aliases: ["philibert"], domain: "philibertnet.com" },
+  { aliases: ["ludum"], domain: "ludum.fr" },
+  { aliases: ["amazon.fr", "amazon"], domain: "amazon.fr" },
+];
+
+function resolveKnownDomainFromSourceLabel(sourceLabel: unknown): string | null {
+  if (typeof sourceLabel !== "string") return null;
+  const norm = normalizeMatchText(sourceLabel.replace(/\s*-\s*.*$/, ""));
+  if (!norm) return null;
+  for (const entry of SOURCE_NAME_TO_DOMAIN) {
+    if (entry.aliases.some((alias) => norm === alias || norm.includes(alias))) {
+      return entry.domain;
+    }
+  }
+  return null;
+}
+
+function isGoogleShoppingLink(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== "string") return false;
+  const parsed = parseSafePublicUrl(rawUrl.trim());
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  return (
+    host === "google.com" ||
+    host === "google.fr" ||
+    host.endsWith(".google.com") ||
+    host.endsWith(".google.fr")
+  );
+}
+
+/**
+ * Extrait un prix actuel et un éventuel prix barré en EUR depuis les champs Serper Shopping.
+ */
+export function parseEurPriceWithPromo(
+  rawPrice: unknown,
+  rawOldPrice?: unknown
+): { priceEuros: number; originalPriceEuros?: number } | null {
+  if (typeof rawPrice === "number") {
+    const base = parseEurPrice(rawPrice);
+    if (base === null) return null;
+    const oldNum = parseEurPrice(rawOldPrice);
+    if (oldNum !== null && oldNum > base + 0.01 && oldNum <= base * 3) {
+      return { priceEuros: base, originalPriceEuros: oldNum };
+    }
+    return { priceEuros: base };
+  }
+
+  if (typeof rawPrice !== "string") return null;
+  const trimmed = rawPrice.trim();
+  if (!trimmed || /[$£]|\b(?:usd|gbp|chf|cad)\b/i.test(trimmed)) return null;
+
+  const numMatches = Array.from(
+    trimmed.matchAll(/(\d{1,5}(?:[.,]\d{1,2})?)/g)
+  )
+    .map((m) => Number.parseFloat(m[1].replace(",", ".")))
+    .filter((v) => Number.isFinite(v) && v >= 1 && v < 50_000)
+    .map((v) => Math.round(v * 100) / 100);
+
+  if (numMatches.length === 0) return null;
+
+  let priceEuros = numMatches[0];
+  let originalPriceEuros: number | undefined;
+
+  if (numMatches.length >= 2) {
+    const firstTwo = [numMatches[0], numMatches[1]];
+    const minVal = Math.min(...firstTwo);
+    const maxVal = Math.max(...firstTwo);
+    if (maxVal > minVal + 0.01 && maxVal <= minVal * 3) {
+      priceEuros = minVal;
+      originalPriceEuros = maxVal;
+    }
+  }
+
+  const parsedOld = parseEurPrice(rawOldPrice);
+  if (
+    parsedOld !== null &&
+    parsedOld > priceEuros + 0.01 &&
+    parsedOld <= priceEuros * 3 &&
+    (!originalPriceEuros || parsedOld > originalPriceEuros)
+  ) {
+    originalPriceEuros = parsedOld;
+  }
+
+  return {
+    priceEuros,
+    ...(originalPriceEuros !== undefined ? { originalPriceEuros } : {}),
+  };
 }
 
 /**
@@ -374,7 +540,7 @@ export function isUsableProductImage(raw: unknown): string | null {
 }
 
 export function hasLiveSourcingConfigured(): boolean {
-  const hasSerper = Boolean(readEnvClean("SERPER_API_KEY"));
+  const hasSerper = Boolean(readSerperApiKey());
   const hasAmazon = Boolean(
     readEnvClean("AMAZON_ACCESS_KEY") &&
       readEnvClean("AMAZON_SECRET_KEY") &&
@@ -671,10 +837,56 @@ interface SerperShoppingItem {
   source?: unknown;
   link?: unknown;
   price?: unknown;
+  oldPrice?: unknown;
+  originalPrice?: unknown;
+  extracted_old_price?: unknown;
   imageUrl?: unknown;
   rating?: unknown;
   ratingCount?: unknown;
   productId?: unknown;
+}
+
+async function resolveStoreProductUrlViaSerperSearch(
+  apiKey: string,
+  title: string,
+  domain: string
+): Promise<string | null> {
+  const cleanTitle = sanitizePromptText(title, 90);
+  if (!cleanTitle || !domain) return null;
+
+  try {
+    const res = await fetch("https://google.serper.dev/search", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-KEY": apiKey,
+      },
+      body: JSON.stringify({
+        q: `${cleanTitle} site:${domain}`,
+        gl: "fr",
+        hl: "fr",
+        num: 3,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      organic?: Array<{ link?: unknown }>;
+    };
+    for (const org of data.organic ?? []) {
+      const safe = unwrapDirectMerchantUrl(org?.link);
+      if (!safe) continue;
+      const parsed = parseSafePublicUrl(safe);
+      if (!parsed) continue;
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+      if (matchesDomain(host, domain)) {
+        return safe;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -684,7 +896,7 @@ export async function searchSerperGoogleShopping(
   query: string,
   limit = 15
 ): Promise<SourcedProductCandidate[]> {
-  const apiKey = readEnvClean("SERPER_API_KEY");
+  const apiKey = readSerperApiKey();
   const cleanQuery = sanitizePromptText(query, 120);
   if (!apiKey || !cleanQuery) return [];
 
@@ -703,30 +915,94 @@ export async function searchSerperGoogleShopping(
       }),
       signal: AbortSignal.timeout(6500),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn(
+        `[product-sourcing] Serper /shopping HTTP ${res.status} for query "${cleanQuery}"`
+      );
+      return [];
+    }
 
     const data = (await res.json()) as { shopping?: SerperShoppingItem[] };
+    const rawItems = Array.isArray(data.shopping) ? data.shopping : [];
     const nowIso = new Date().toISOString();
     const out: SourcedProductCandidate[] = [];
+    const rejectionReasons: string[] = [];
+    const unresolvedKnownStoreItems: Array<{
+      index: number;
+      title: string;
+      domain: string;
+      sourceLabel: unknown;
+      priceEuros: number;
+      originalPriceEuros?: number;
+      imageUrl: string;
+      productId?: string;
+      rating?: number;
+      ratingCount?: number;
+    }> = [];
 
-    for (let i = 0; i < (data.shopping ?? []).length; i += 1) {
-      const item = data.shopping![i];
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const item = rawItems[i];
       if (!item || typeof item !== "object") continue;
 
       const title = sanitizePromptText(item.title, 180);
-      if (!title || SECOND_HAND_RE.test(title)) continue;
+      if (!title || SECOND_HAND_RE.test(title)) {
+        if (rejectionReasons.length < 4) rejectionReasons.push("title_filtered");
+        continue;
+      }
 
-      const priceEuros = parseEurPrice(item.price);
-      if (priceEuros === null) continue;
-
-      const directUrl = unwrapDirectMerchantUrl(item.link);
-      if (!directUrl) continue;
-
-      const merchantInfo = resolveMerchantInfo(directUrl, item.source);
-      if (!merchantInfo) continue;
+      const rawOld =
+        item.oldPrice ?? item.originalPrice ?? item.extracted_old_price;
+      const parsedPrice = parseEurPriceWithPromo(item.price, rawOld);
+      if (!parsedPrice) {
+        if (rejectionReasons.length < 4) rejectionReasons.push("price_invalid");
+        continue;
+      }
 
       const imageUrl = isUsableProductImage(item.imageUrl);
-      if (!imageUrl) continue;
+      if (!imageUrl) {
+        if (rejectionReasons.length < 4) rejectionReasons.push("image_invalid");
+        continue;
+      }
+
+      const directUrl = unwrapDirectMerchantUrl(item.link);
+      const merchantInfo = directUrl
+        ? resolveMerchantInfo(directUrl, item.source)
+        : null;
+      if (!directUrl || !merchantInfo) {
+        const knownDomain = resolveKnownDomainFromSourceLabel(item.source);
+        if (knownDomain && unresolvedKnownStoreItems.length < 8) {
+          unresolvedKnownStoreItems.push({
+            index: i,
+            title,
+            domain: knownDomain,
+            sourceLabel: item.source,
+            priceEuros: parsedPrice.priceEuros,
+            ...(parsedPrice.originalPriceEuros !== undefined
+              ? { originalPriceEuros: parsedPrice.originalPriceEuros }
+              : {}),
+            imageUrl,
+            ...(typeof item.productId === "string" && item.productId.trim()
+              ? { productId: item.productId.trim() }
+              : {}),
+            ...(typeof item.rating === "number" && Number.isFinite(item.rating)
+              ? { rating: item.rating }
+              : {}),
+            ...(typeof item.ratingCount === "number" &&
+            Number.isFinite(item.ratingCount)
+              ? { ratingCount: item.ratingCount }
+              : {}),
+          });
+        } else if (rejectionReasons.length < 4) {
+          rejectionReasons.push(
+            !directUrl
+              ? isGoogleShoppingLink(item.link)
+                ? "google_link_unknown_store"
+                : "url_rejected"
+              : "merchant_rejected"
+          );
+        }
+        continue;
+      }
 
       const rawId =
         typeof item.productId === "string" && item.productId.trim()
@@ -740,7 +1016,10 @@ export async function searchSerperGoogleShopping(
         merchant: merchantInfo.merchant,
         merchantDomain: merchantInfo.domain,
         merchantTier: merchantInfo.tier,
-        priceEuros,
+        priceEuros: parsedPrice.priceEuros,
+        ...(parsedPrice.originalPriceEuros !== undefined
+          ? { originalPriceEuros: parsedPrice.originalPriceEuros }
+          : {}),
         inStock: true,
         priceVerified: true,
         productUrl: directUrl,
@@ -756,8 +1035,61 @@ export async function searchSerperGoogleShopping(
       });
     }
 
+    if (out.length < 8 && unresolvedKnownStoreItems.length > 0) {
+      const toResolve = unresolvedKnownStoreItems.slice(0, 6);
+      const resolvedUrls = await Promise.all(
+        toResolve.map((pending) =>
+          resolveStoreProductUrlViaSerperSearch(
+            apiKey,
+            pending.title,
+            pending.domain
+          )
+        )
+      );
+      for (let j = 0; j < toResolve.length; j += 1) {
+        const directUrl = resolvedUrls[j];
+        const pending = toResolve[j];
+        if (!directUrl) continue;
+        const merchantInfo = resolveMerchantInfo(directUrl, pending.sourceLabel);
+        if (!merchantInfo) continue;
+
+        const rawId = pending.productId || sha256Hex(directUrl).slice(0, 14);
+        out.push({
+          id: `gs-${rawId}-${pending.index}`,
+          source: "google_shopping",
+          title: pending.title,
+          merchant: merchantInfo.merchant,
+          merchantDomain: merchantInfo.domain,
+          merchantTier: merchantInfo.tier,
+          priceEuros: pending.priceEuros,
+          ...(pending.originalPriceEuros !== undefined
+            ? { originalPriceEuros: pending.originalPriceEuros }
+            : {}),
+          inStock: true,
+          priceVerified: true,
+          productUrl: directUrl,
+          imageUrl: pending.imageUrl,
+          ...(pending.rating !== undefined ? { rating: pending.rating } : {}),
+          ...(pending.ratingCount !== undefined
+            ? { ratingCount: pending.ratingCount }
+            : {}),
+          verifiedAt: nowIso,
+        });
+      }
+    }
+
+    if (rawItems.length > 0 && out.length === 0) {
+      console.warn(
+        `[product-sourcing] Serper /shopping returned ${rawItems.length} raw items for "${cleanQuery}" but 0 accepted (reasons: ${Array.from(new Set(rejectionReasons)).join(", ") || "unresolved_links"})`
+      );
+    }
+
     return out;
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[product-sourcing] Serper /shopping exception for "${cleanQuery}":`,
+      err instanceof Error ? err.message : "unknown"
+    );
     return [];
   }
 }
@@ -885,7 +1217,12 @@ async function generateSearchQueriesWithGemini(
       }
     );
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(
+        `[product-sourcing] Gemini query generation HTTP ${res.status}`
+      );
+      return null;
+    }
     const payload = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -909,7 +1246,12 @@ function candidatePriorityRank(cand: SourcedProductCandidate): number {
     (s) => s.domain === cand.merchantDomain
   );
   if (cand.source === "awin_feed" && cand.merchantTier === 1) return 0;
-  if (cand.source === "google_shopping" && cand.merchantTier === 1 && isKnownTier1) {
+  if (
+    cand.source === "google_shopping" &&
+    cand.merchantTier === 1 &&
+    isKnownTier1 &&
+    cand.merchantDomain !== "cultura.com"
+  ) {
     return 1;
   }
   if (cand.merchantTier === 1) return 2;
@@ -996,8 +1338,9 @@ function buildGroundedFallbackSuggestions(
     }
   }
 
+  const genNonce = randomBytes(3).toString("hex");
   const suggestions: GiftSuggestion[] = selected.map((cand, idx) => ({
-    id: cand.id,
+    id: `${cand.id}-${genNonce}`,
     title: cand.title,
     category: cand.category || profile.passions[0] || "Sélection boutique",
     passions: profile.passions.length > 0 ? profile.passions.slice(0, 3) : ["Éveil"],
@@ -1112,7 +1455,12 @@ async function selectAndPersonalizeWithGemini(
       }
     );
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(
+        `[product-sourcing] Gemini selector HTTP ${res.status}`
+      );
+      return null;
+    }
     const payload = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -1133,6 +1481,7 @@ async function selectAndPersonalizeWithGemini(
 
     const rehydrated: GiftSuggestion[] = [];
     const seenIds = new Set<string>();
+    const genNonce = randomBytes(3).toString("hex");
 
     for (let i = 0; i < parsed.picks.length && rehydrated.length < 6; i += 1) {
       const pick = parsed.picks[i];
@@ -1157,7 +1506,7 @@ async function selectAndPersonalizeWithGemini(
         : profile.passions.slice(0, 3);
 
       rehydrated.push({
-        id: cand.id,
+        id: `${cand.id}-${genNonce}`,
         title: cand.title,
         category:
           sanitizePromptText(pick.category, 50) ||
@@ -1178,6 +1527,42 @@ async function selectAndPersonalizeWithGemini(
           `Sélectionné chez ${cand.merchant} pour ${profile.childName || "ton enfant"}.`,
         stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
       });
+    }
+
+    if (rehydrated.length < 5) {
+      const safeName = profile.childName.trim() || "ton enfant";
+      const ageText =
+        profile.age === 0
+          ? "dès la naissance"
+          : `${profile.age} an${profile.age > 1 ? "s" : ""}`;
+      for (const cand of pool) {
+        if (rehydrated.length >= 5) break;
+        if (seenIds.has(cand.id)) continue;
+        if (rehydrated.some((r) => areProductTitlesSimilar(r.title, cand.title))) {
+          continue;
+        }
+        seenIds.add(cand.id);
+        rehydrated.push({
+          id: `${cand.id}-${genNonce}`,
+          title: cand.title,
+          category: cand.category || profile.passions[0] || "Sélection boutique",
+          passions:
+            profile.passions.length > 0
+              ? profile.passions.slice(0, 3)
+              : ["Éveil"],
+          price: cand.priceEuros,
+          originalPrice: cand.originalPriceEuros ?? cand.priceEuros,
+          merchant: cand.merchant,
+          aiScore: Math.max(76, 86 - rehydrated.length),
+          isTopPick: false,
+          imageUrl: cand.imageUrl,
+          externalUrl: cand.affiliateUrl || cand.productUrl,
+          priceVerified: true,
+          productSource: cand.source,
+          whyIdeal: `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`,
+          stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+        });
+      }
     }
 
     if (rehydrated.length === 0) return null;
@@ -1231,14 +1616,21 @@ export async function runUnifiedProductCuration(
 
   const uniqueLayer1 = curateCandidatePool(combined, profile, excludeTitles);
 
-  if (uniqueLayer1.length < 12 && hasLiveSourcingConfigured()) {
-    const [shoppingBatches, amazonPrimary] = await Promise.all([
-      Promise.all(queries.map((q) => searchSerperGoogleShopping(q, 12))),
-      searchAmazonOfficialApi(queries[0] ?? "", 5),
-    ]);
-    for (const c of [...shoppingBatches.flat(), ...amazonPrimary]) {
-      combined.push(c);
-      sourcesSet.add(c.source);
+  if (uniqueLayer1.length < 12) {
+    if (!readSerperApiKey()) {
+      console.warn(
+        "[product-sourcing] SERPER_API_KEY is missing in environment; live Google Shopping disabled."
+      );
+    }
+    if (hasLiveSourcingConfigured()) {
+      const [shoppingBatches, amazonPrimary] = await Promise.all([
+        Promise.all(queries.map((q) => searchSerperGoogleShopping(q, 12))),
+        searchAmazonOfficialApi(queries[0] ?? "", 5),
+      ]);
+      for (const c of [...shoppingBatches.flat(), ...amazonPrimary]) {
+        combined.push(c);
+        sourcesSet.add(c.source);
+      }
     }
   }
 
