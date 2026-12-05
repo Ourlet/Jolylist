@@ -257,6 +257,36 @@ function fallbackImageForSuggestion(
   return EDITORIAL_IMAGES.heroGiftBox;
 }
 
+const WAF_MERCHANT_RE =
+  /^(?:radware|cloudflare|datadome|imperva|akamai|incapsula|just a moment|access denied|attention required|robot check)$/i;
+
+function sanitizeMerchantLabel(rawMerchant: unknown, url?: string): string {
+  const cleaned = typeof rawMerchant === "string" ? rawMerchant.trim() : "";
+  if (cleaned && !WAF_MERCHANT_RE.test(cleaned)) {
+    return cleaned;
+  }
+  if (url) {
+    try {
+      const host = new URL(url).hostname
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .replace(/^fr\./, "");
+      if (host === "amazon.fr" || host.endsWith(".amazon.fr")) return "Amazon";
+      const base = host.split(".")[0];
+      if (base) {
+        return base
+          .split("-")
+          .filter(Boolean)
+          .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+          .join(" ");
+      }
+    } catch {
+      // Ignorer URL invalide
+    }
+  }
+  return "Boutique partenaire";
+}
+
 function normalizeSuggestions(
   rawItems: unknown[],
   profile: ChildProfile
@@ -333,10 +363,7 @@ function normalizeSuggestions(
       passions,
       price,
       originalPrice,
-      merchant:
-        typeof obj.merchant === "string" && obj.merchant.trim()
-          ? obj.merchant.trim()
-          : "Boutique partenaire",
+      merchant: sanitizeMerchantLabel(obj.merchant, externalUrl),
       aiScore,
       isTopPick: aiScore >= 90 && i < 3,
       imageUrl,
@@ -404,7 +431,10 @@ async function verifyAndEnrichSuggestions(
         ];
 
       let verifiedExternalUrl: string | undefined;
-      let selectedMerchant = suggestion.merchant;
+      let selectedMerchant = sanitizeMerchantLabel(
+        suggestion.merchant,
+        suggestion.externalUrl
+      );
       let livePrice = suggestion.price;
       let liveOriginalPrice = suggestion.originalPrice;
       let candidateImageUrl = suggestion.imageUrl;
@@ -437,7 +467,7 @@ async function verifyAndEnrichSuggestions(
         }
 
         verifiedExternalUrl = resolvedUrl;
-        selectedMerchant = cand.merchant;
+        selectedMerchant = sanitizeMerchantLabel(cand.merchant, resolvedUrl);
         livePrice = cand.price;
         liveOriginalPrice = cand.price;
         candidateImageUrl = cand.imageUrl;

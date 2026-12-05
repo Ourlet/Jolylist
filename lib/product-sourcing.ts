@@ -6,6 +6,7 @@ import {
   isNonProductListingUrl,
   isSafeHttpsProductUrl,
   parseSafePublicUrl,
+  safeVerifyPublicProductUrl,
   sanitizePromptText,
 } from "@/lib/security";
 
@@ -26,7 +27,8 @@ export interface SourcedProductCandidate {
   priceEuros: number;
   originalPriceEuros?: number;
   inStock: true;
-  priceVerified: true;
+  priceVerified: boolean;
+  urlResolution?: "direct" | "search_resolved";
   productUrl: string;
   affiliateUrl?: string;
   imageUrl: string;
@@ -87,6 +89,7 @@ const TIER1_FRENCH_STORES: ReadonlyArray<{ domain: string; name: string }> = [
   { domain: "starplayer.fr", name: "Starplayer" },
   { domain: "playin.com", name: "Playin" },
   { domain: "parkage.com", name: "Parkage" },
+  { domain: "ultrajeux.com", name: "Ultrajeux" },
 ];
 
 const BLOCKED_DOMAINS = [
@@ -99,6 +102,18 @@ const BLOCKED_DOMAINS = [
   "amazon.nl",
   "amazon.be",
   "be.shop-orchestra.com",
+  "king-jouet.lu",
+  "king-jouet.ch",
+  "king-jouet.be",
+  "decathlon.be",
+  "fnac.be",
+  "fnac.ch",
+  "pokemon.com",
+  "lsa-conso.fr",
+  "dealabs.com",
+  "jeuxvideo.com",
+  "numerama.com",
+  "hothbricks.com",
   "aliexpress.",
   "temu.",
   "shein.",
@@ -264,6 +279,7 @@ function resolveMerchantInfo(
   rawUrl: string,
   sourceLabel?: unknown
 ): { merchant: string; domain: string; tier: 1 | 2; isKnownTier1: boolean } | null {
+  void sourceLabel;
   const parsed = parseSafePublicUrl(rawUrl);
   if (!parsed) return null;
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
@@ -289,23 +305,7 @@ function resolveMerchantInfo(
     };
   }
 
-  if (!host.endsWith(".fr")) {
-    return null;
-  }
-
-  const rawSource = sanitizePromptText(sourceLabel, 50)
-    .replace(/\s*-\s*.*$/, "")
-    .trim();
-  const fallbackDomainLabel = host.split(".")[0] || "Boutique";
-  const formattedFallback =
-    fallbackDomainLabel.charAt(0).toUpperCase() + fallbackDomainLabel.slice(1);
-
-  return {
-    merchant: rawSource || formattedFallback,
-    domain: host,
-    tier: 1,
-    isKnownTier1: false,
-  };
+  return null;
 }
 
 const REDIRECT_WRAPPER_HOSTS = [
@@ -404,6 +404,7 @@ const SOURCE_NAME_TO_DOMAIN: ReadonlyArray<{
   { aliases: ["starplayer"], domain: "starplayer.fr" },
   { aliases: ["playin"], domain: "playin.com" },
   { aliases: ["parkage"], domain: "parkage.com" },
+  { aliases: ["ultrajeux"], domain: "ultrajeux.com" },
   { aliases: ["philibert"], domain: "philibertnet.com" },
   { aliases: ["ludum"], domain: "ludum.fr" },
   { aliases: ["amazon.fr", "amazon"], domain: "amazon.fr" },
@@ -846,11 +847,228 @@ interface SerperShoppingItem {
   productId?: unknown;
 }
 
+const PACK_VARIANT_TERMS = [
+  "maxi",
+  "deluxe",
+  "36 boosters",
+  "display",
+  "lot de",
+];
+
+const CHARACTER_VARIANT_TERMS = [
+  "wildstar",
+  "cinder",
+  "leaf",
+  "glacier",
+  "river",
+  "pikachu",
+  "dracaufeu",
+  "evoli",
+  "eevee",
+  "mewtwo",
+  "ectoplasma",
+  "pandy",
+  "marin",
+  "marcus",
+  "chase",
+  "stella",
+  "ruben",
+  "rocky",
+  "zuma",
+  "everest",
+];
+
+function isResolvedTitleCoherent(
+  expectedTitle: string,
+  candidateTitle: string
+): boolean {
+  const expectedNorm = normalizeMatchText(expectedTitle);
+  const candNorm = normalizeMatchText(candidateTitle);
+  if (!expectedNorm || !candNorm) return false;
+
+  for (const term of PACK_VARIANT_TERMS) {
+    if (candNorm.includes(term) && !expectedNorm.includes(term)) {
+      return false;
+    }
+  }
+
+  const expectedChars = CHARACTER_VARIANT_TERMS.filter((c) =>
+    expectedNorm.includes(c)
+  );
+  if (expectedChars.length > 0) {
+    for (const c of expectedChars) {
+      if (!candNorm.includes(c)) return false;
+    }
+  }
+
+  const expectedTokens = Array.from(
+    new Set(
+      expectedNorm
+        .split(" ")
+        .filter((tok) => tok.length >= 3 && !COMPARE_STOP_WORDS.has(tok))
+    )
+  );
+  const candTokens = Array.from(
+    new Set(
+      candNorm
+        .split(" ")
+        .filter((tok) => tok.length >= 3 && !COMPARE_STOP_WORDS.has(tok))
+    )
+  );
+
+  if (expectedTokens.length === 0) return true;
+  let shared = 0;
+  for (const et of expectedTokens) {
+    if (
+      candTokens.some(
+        (ct) =>
+          ct === et ||
+          (et.length >= 5 && ct.includes(et)) ||
+          (ct.length >= 5 && et.includes(ct))
+      )
+    ) {
+      shared += 1;
+    }
+  }
+
+  return shared >= Math.min(2, expectedTokens.length);
+}
+
+function extractLiveEurPriceFromHtml(
+  html: string,
+  url?: string
+): number | undefined {
+  const lower = html.toLowerCase();
+  let pos = 0;
+
+  while (pos < lower.length) {
+    const startIdx = lower.indexOf("<script", pos);
+    if (startIdx < 0) break;
+    const openEnd = lower.indexOf(">", startIdx);
+    if (openEnd < 0) break;
+    const closeIdx = lower.indexOf("</script>", openEnd + 1);
+    if (closeIdx < 0) break;
+    pos = closeIdx + 9;
+    const tag = lower.slice(startIdx, openEnd + 1);
+    if (!tag.includes("application/ld+json")) continue;
+
+    const jsonText = html.slice(openEnd + 1, closeIdx);
+    if (jsonText.length > 200_000) continue;
+    try {
+      const parsed = JSON.parse(jsonText) as unknown;
+      const queue: unknown[] = Array.isArray(parsed)
+        ? parsed.slice(0, 200)
+        : [parsed];
+      let head = 0;
+      while (head < queue.length && head < 200) {
+        const node = queue[head];
+        head += 1;
+        if (!node || typeof node !== "object") continue;
+        const obj = node as Record<string, unknown>;
+        if (Array.isArray(obj["@graph"]) && queue.length < 200) {
+          queue.push(...(obj["@graph"] as unknown[]).slice(0, 50));
+        }
+        const typeVal = obj["@type"];
+        const isProduct =
+          typeVal === "Product" ||
+          (Array.isArray(typeVal) && typeVal.includes("Product"));
+        if (!isProduct) continue;
+
+        const rawOffers = Array.isArray(obj.offers)
+          ? obj.offers
+          : obj.offers
+            ? [obj.offers]
+            : [];
+        const prices: number[] = [];
+        for (const rawOffer of rawOffers.slice(0, 30)) {
+          if (!rawOffer || typeof rawOffer !== "object") continue;
+          const off = rawOffer as Record<string, unknown>;
+          const cur =
+            typeof off.priceCurrency === "string"
+              ? off.priceCurrency.trim().toUpperCase()
+              : "";
+          if (cur && cur !== "EUR") continue;
+          const avail = String(off.availability ?? "");
+          if (/(outofstock|discontinued|soldout)/i.test(avail)) continue;
+          const p = parseEurPrice(off.price ?? off.lowPrice);
+          if (p !== null) prices.push(p);
+        }
+        if (prices.length > 0) {
+          return Math.min(...prices);
+        }
+      }
+    } catch {
+      // Ignorer JSON-LD malformé
+    }
+  }
+
+  let metaCurrency = "";
+  let metaPrice: number | undefined;
+  for (const m of html.matchAll(/<meta\b[^>]{1,600}>/gi)) {
+    const tag = m[0];
+    const keyMatch = tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/i);
+    const itempropMatch = tag.match(/itemprop\s*=\s*["']([^"']+)["']/i);
+    const contentMatch = tag.match(/content\s*=\s*["']([^"']+)["']/i);
+    const key = (keyMatch?.[1] ?? "").toLowerCase();
+    const itemprop = (itempropMatch?.[1] ?? "").toLowerCase();
+    const content = contentMatch?.[1]?.trim() ?? "";
+    if (!content) continue;
+
+    if (
+      key === "product:price:currency" ||
+      key === "og:price:currency" ||
+      itemprop === "pricecurrency"
+    ) {
+      metaCurrency = content.toUpperCase();
+      if (metaCurrency && metaCurrency !== "EUR") return undefined;
+    }
+    if (
+      metaPrice === undefined &&
+      (key === "product:price:amount" ||
+        key === "og:price:amount" ||
+        itemprop === "price")
+    ) {
+      const p = parseEurPrice(content);
+      if (p !== null) metaPrice = p;
+    }
+  }
+  if (metaPrice !== undefined) return metaPrice;
+
+  const looksLikeAmazon =
+    (url && /(?:^|\.)amazon\.fr\b/i.test(url)) ||
+    /corePriceDisplay_desktop_feature_div|corePrice_feature_div|priceToPay/i.test(
+      html
+    );
+  if (looksLikeAmazon) {
+    const scopeMatch =
+      html.match(
+        /id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,6000}/i
+      ) ??
+      html.match(/id=["']corePrice_feature_div["'][\s\S]{0,6000}/i) ??
+      html.match(/class=["'][^"']*priceToPay[^"']*["'][\s\S]{0,1500}/i);
+    const scope = scopeMatch?.[0] ?? "";
+    const offscreen = scope.match(
+      /<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([^<]{1,40})\s*<\/span>/i
+    );
+    if (offscreen?.[1]) {
+      const p = parseEurPrice(offscreen[1]);
+      if (p !== null) return p;
+    }
+  }
+
+  return undefined;
+}
+
 async function resolveStoreProductUrlViaSerperSearch(
   apiKey: string,
   title: string,
-  domain: string
-): Promise<string | null> {
+  domain: string,
+  expectedPriceEuros: number
+): Promise<{
+  url: string;
+  matchedTitle: string;
+  verifiedPriceEuros?: number;
+} | null> {
   const cleanTitle = sanitizePromptText(title, 90);
   if (!cleanTitle || !domain) return null;
 
@@ -865,25 +1083,98 @@ async function resolveStoreProductUrlViaSerperSearch(
         q: `${cleanTitle} site:${domain}`,
         gl: "fr",
         hl: "fr",
-        num: 3,
+        num: 4,
       }),
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      organic?: Array<{ link?: unknown }>;
+      organic?: Array<{
+        link?: unknown;
+        title?: unknown;
+        snippet?: unknown;
+        price?: unknown;
+        priceRange?: unknown;
+      }>;
     };
+
+    let fallbackUnconfirmed: {
+      url: string;
+      matchedTitle: string;
+    } | null = null;
+
     for (const org of data.organic ?? []) {
       const safe = unwrapDirectMerchantUrl(org?.link);
       if (!safe) continue;
       const parsed = parseSafePublicUrl(safe);
       if (!parsed) continue;
       const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-      if (matchesDomain(host, domain)) {
-        return safe;
+      if (!matchesDomain(host, domain)) continue;
+
+      const orgTitle = sanitizePromptText(org?.title, 180);
+      if (orgTitle && !isResolvedTitleCoherent(cleanTitle, orgTitle)) {
+        continue;
+      }
+
+      const organicPrice =
+        parseEurPrice(org?.price) ??
+        parseEurPrice(org?.priceRange) ??
+        parseEurPrice(
+          typeof org?.snippet === "string"
+            ? org.snippet.match(/\d{1,4}(?:[.,]\d{2})\s*€/)?.[0]
+            : undefined
+        );
+
+      const probe = await safeVerifyPublicProductUrl(safe, 3000);
+      if (probe.definitive404 || probe.outOfStock) {
+        continue;
+      }
+
+      const finalUrl =
+        probe.alive && probe.finalUrl
+          ? (isSafeHttpsProductUrl(probe.finalUrl) ?? safe)
+          : safe;
+      if (isNonProductListingUrl(finalUrl)) {
+        continue;
+      }
+      const finalParsed = parseSafePublicUrl(finalUrl);
+      const finalHost = finalParsed?.hostname.toLowerCase().replace(/^www\./, "");
+      if (!finalHost || !matchesDomain(finalHost, domain)) {
+        continue;
+      }
+
+      if (probe.alive && probe.html) {
+        const livePrice = extractLiveEurPriceFromHtml(probe.html, finalUrl);
+        if (livePrice !== undefined) {
+          return {
+            url: finalUrl,
+            matchedTitle: orgTitle || cleanTitle,
+            verifiedPriceEuros: livePrice,
+          };
+        }
+      }
+
+      if (
+        organicPrice !== null &&
+        expectedPriceEuros > 0 &&
+        Math.abs(organicPrice - expectedPriceEuros) / expectedPriceEuros <= 0.2
+      ) {
+        return {
+          url: finalUrl,
+          matchedTitle: orgTitle || cleanTitle,
+          verifiedPriceEuros: organicPrice,
+        };
+      }
+
+      if (!fallbackUnconfirmed) {
+        fallbackUnconfirmed = {
+          url: finalUrl,
+          matchedTitle: orgTitle || cleanTitle,
+        };
       }
     }
-    return null;
+
+    return fallbackUnconfirmed;
   } catch {
     return null;
   }
@@ -1022,6 +1313,7 @@ export async function searchSerperGoogleShopping(
           : {}),
         inStock: true,
         priceVerified: true,
+        urlResolution: "direct",
         productUrl: directUrl,
         imageUrl,
         ...(typeof item.rating === "number" && Number.isFinite(item.rating)
@@ -1037,23 +1329,38 @@ export async function searchSerperGoogleShopping(
 
     if (out.length < 8 && unresolvedKnownStoreItems.length > 0) {
       const toResolve = unresolvedKnownStoreItems.slice(0, 6);
-      const resolvedUrls = await Promise.all(
+      const resolvedEntries = await Promise.all(
         toResolve.map((pending) =>
           resolveStoreProductUrlViaSerperSearch(
             apiKey,
             pending.title,
-            pending.domain
+            pending.domain,
+            pending.priceEuros
           )
         )
       );
       for (let j = 0; j < toResolve.length; j += 1) {
-        const directUrl = resolvedUrls[j];
+        const resolved = resolvedEntries[j];
         const pending = toResolve[j];
-        if (!directUrl) continue;
-        const merchantInfo = resolveMerchantInfo(directUrl, pending.sourceLabel);
+        if (!resolved) continue;
+        const merchantInfo = resolveMerchantInfo(
+          resolved.url,
+          pending.sourceLabel
+        );
         if (!merchantInfo) continue;
 
-        const rawId = pending.productId || sha256Hex(directUrl).slice(0, 14);
+        const hasVerifiedPrice =
+          typeof resolved.verifiedPriceEuros === "number";
+        const effectivePrice = hasVerifiedPrice
+          ? resolved.verifiedPriceEuros!
+          : pending.priceEuros;
+        const keepPromoOrig =
+          pending.originalPriceEuros !== undefined &&
+          pending.originalPriceEuros > effectivePrice + 0.01 &&
+          (!hasVerifiedPrice ||
+            pending.originalPriceEuros <= effectivePrice * 3);
+
+        const rawId = pending.productId || sha256Hex(resolved.url).slice(0, 14);
         out.push({
           id: `gs-${rawId}-${pending.index}`,
           source: "google_shopping",
@@ -1061,13 +1368,14 @@ export async function searchSerperGoogleShopping(
           merchant: merchantInfo.merchant,
           merchantDomain: merchantInfo.domain,
           merchantTier: merchantInfo.tier,
-          priceEuros: pending.priceEuros,
-          ...(pending.originalPriceEuros !== undefined
+          priceEuros: effectivePrice,
+          ...(keepPromoOrig
             ? { originalPriceEuros: pending.originalPriceEuros }
             : {}),
           inStock: true,
-          priceVerified: true,
-          productUrl: directUrl,
+          priceVerified: hasVerifiedPrice,
+          urlResolution: "search_resolved",
+          productUrl: resolved.url,
           imageUrl: pending.imageUrl,
           ...(pending.rating !== undefined ? { rating: pending.rating } : {}),
           ...(pending.ratingCount !== undefined
@@ -1242,20 +1550,24 @@ async function generateSearchQueriesWithGemini(
 }
 
 function candidatePriorityRank(cand: SourcedProductCandidate): number {
-  const isKnownTier1 = TIER1_FRENCH_STORES.some(
-    (s) => s.domain === cand.merchantDomain
-  );
+  if (!cand.priceVerified) {
+    return cand.merchantTier === 1 ? 5 : 6;
+  }
   if (cand.source === "awin_feed" && cand.merchantTier === 1) return 0;
   if (
-    cand.source === "google_shopping" &&
     cand.merchantTier === 1 &&
-    isKnownTier1 &&
+    cand.urlResolution !== "search_resolved" &&
     cand.merchantDomain !== "cultura.com"
   ) {
     return 1;
   }
   if (cand.merchantTier === 1) return 2;
-  if (cand.source === "amazon_api") return 3;
+  if (
+    cand.merchantTier === 2 &&
+    cand.urlResolution !== "search_resolved"
+  ) {
+    return 3;
+  }
   return 4;
 }
 
@@ -1351,10 +1663,14 @@ function buildGroundedFallbackSuggestions(
     isTopPick: idx < 3,
     imageUrl: cand.imageUrl,
     externalUrl: cand.affiliateUrl || cand.productUrl,
-    priceVerified: true,
+    priceVerified: cand.priceVerified,
     productSource: cand.source,
-    whyIdeal: `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`,
-    stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+    whyIdeal: cand.priceVerified
+      ? `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`
+      : `Disponible chez ${cand.merchant} (prix indicatif : ${cand.priceEuros.toFixed(2).replace(".", ",")} €), adapté pour ${safeName} (${ageText}).`,
+    stockStatus: cand.priceVerified
+      ? `Prix vérifié • En stock ${cand.merchant}`
+      : `Prix indicatif • ${cand.merchant}`,
   }));
 
   const themesLabel =
@@ -1520,12 +1836,14 @@ async function selectAndPersonalizeWithGemini(
         isTopPick: rehydrated.length < 3 && aiScore >= 88,
         imageUrl: cand.imageUrl,
         externalUrl: cand.affiliateUrl || cand.productUrl,
-        priceVerified: true,
+        priceVerified: cand.priceVerified,
         productSource: cand.source,
         whyIdeal:
           sanitizePromptText(pick.whyIdeal, 260) ||
           `Sélectionné chez ${cand.merchant} pour ${profile.childName || "ton enfant"}.`,
-        stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+        stockStatus: cand.priceVerified
+          ? `Prix vérifié • En stock ${cand.merchant}`
+          : `Prix indicatif • ${cand.merchant}`,
       });
     }
 
@@ -1557,10 +1875,14 @@ async function selectAndPersonalizeWithGemini(
           isTopPick: false,
           imageUrl: cand.imageUrl,
           externalUrl: cand.affiliateUrl || cand.productUrl,
-          priceVerified: true,
+          priceVerified: cand.priceVerified,
           productSource: cand.source,
-          whyIdeal: `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`,
-          stockStatus: `Prix vérifié • En stock ${cand.merchant}`,
+          whyIdeal: cand.priceVerified
+            ? `Disponible chez ${cand.merchant} au prix vérifié de ${cand.priceEuros.toFixed(2).replace(".", ",")} €, adapté pour ${safeName} (${ageText}).`
+            : `Disponible chez ${cand.merchant} (prix indicatif : ${cand.priceEuros.toFixed(2).replace(".", ",")} €), adapté pour ${safeName} (${ageText}).`,
+          stockStatus: cand.priceVerified
+            ? `Prix vérifié • En stock ${cand.merchant}`
+            : `Prix indicatif • ${cand.merchant}`,
         });
       }
     }
@@ -1758,6 +2080,7 @@ export async function sourceVerifiedOffersForGift(input: {
   >();
 
   for (const cand of allCandidates) {
+    if (!cand.priceVerified) continue;
     if (
       !isCandidateCoherentWithGift(
         cleanTitle,

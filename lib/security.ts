@@ -780,9 +780,14 @@ function detectOutOfStockHtml(html: string): boolean {
     return true;
   }
 
+  const visibleText = html
+    .slice(0, 150_000)
+    .replace(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi, " ")
+    .replace(/<[^>]+>/g, " ");
+
   if (
-    /\b(?:ce produit n'est plus disponible|victime de son succ[èe]s|temporairement indisponible)\b/i.test(
-      html
+    /\b(?:ce produit n['’]est plus disponible|victime de son succ[èe]s|temporairement indisponible|actuellement indisponible|rupture de stock|en rupture|produit indisponible|indisponible en ligne|plus en stock|bient[ôo]t de retour|article [ée]puis[ée]|stock [ée]puis[ée]|non disponible|currently unavailable|out of stock)\b/i.test(
+      visibleText
     )
   ) {
     return true;
@@ -853,6 +858,24 @@ const NON_PRODUCT_AGGREGATORS = [
   "amazon.es",
   "amazon.it",
   "be.shop-orchestra.com",
+  "pokemon.com",
+  "lsa-conso.fr",
+  "dealabs.com",
+  "jeuxvideo.com",
+  "numerama.com",
+  "journaldugeek.com",
+  "hothbricks.com",
+  "avenuedelabrique.com",
+  "king-jouet.lu",
+  "king-jouet.ch",
+  "king-jouet.be",
+  "decathlon.be",
+  "fnac.be",
+  "fnac.ch",
+  "hornbach.lu",
+  "inno.be",
+  "planethappy.be",
+  "monjouet.ma",
 ];
 
 /**
@@ -904,10 +927,10 @@ export function isNonProductListingUrl(rawUrl: string): boolean {
     return !/\/p\//i.test(path);
   }
   if (host === "lego.com" || host.endsWith(".lego.com")) {
-    return !/\/product\//i.test(path);
+    return !/^\/fr-fr\/product\//i.test(path);
   }
   if (host === "smythstoys.com" || host.endsWith(".smythstoys.com")) {
-    return !/\/p\//i.test(path);
+    return !(/^\/fr\/fr-fr\//i.test(path) && /\/p\//i.test(path));
   }
   if (
     host === "lagranderecre.fr" ||
