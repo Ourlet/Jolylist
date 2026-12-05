@@ -57,6 +57,10 @@ create index if not exists idx_affiliate_products_last_synced
 
 alter table public.affiliate_products enable row level security;
 
+revoke insert, update, delete, truncate, references, trigger
+  on table public.affiliate_products from public, anon, authenticated;
+grant select on table public.affiliate_products to anon, authenticated;
+
 drop policy if exists "affiliate_products_read_in_stock" on public.affiliate_products;
 create policy "affiliate_products_read_in_stock"
   on public.affiliate_products
@@ -100,10 +104,10 @@ set search_path = public, pg_temp
 as $$
   with q as (
     select
-      nullif(btrim(coalesce(p_query, '')), '') as raw_query,
-      nullif(btrim(coalesce(p_ean, '')), '') as clean_ean,
+      nullif(left(btrim(coalesce(p_query, '')), 150), '') as raw_query,
+      nullif(left(btrim(coalesce(p_ean, '')), 32), '') as clean_ean,
       nullif(
-        websearch_to_tsquery('french', coalesce(nullif(btrim(coalesce(p_query, '')), ''), '')),
+        websearch_to_tsquery('french', coalesce(nullif(left(btrim(coalesce(p_query, '')), 150), ''), '')),
         ''::tsquery
       ) as tsq
   )

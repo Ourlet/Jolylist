@@ -90,6 +90,13 @@ function resolveAwinMerchantId(host: string): string | null {
   return null;
 }
 
+function isKnownAwinMerchantDomain(host: string): boolean {
+  const cleanHost = host.toLowerCase().replace(/^www\./, "");
+  return AWIN_MERCHANT_ENV_BY_DOMAIN.some((entry) =>
+    entry.domains.some((domain) => matchesDomain(cleanHost, domain))
+  );
+}
+
 function isAlreadyAffiliatedUrl(parsed: URL): boolean {
   const host = parsed.hostname.toLowerCase();
   if (
@@ -104,7 +111,7 @@ function isAlreadyAffiliatedUrl(parsed: URL): boolean {
 
   const utm = parsed.searchParams.get("utm_source")?.toLowerCase();
   return (
-    parsed.searchParams.has("awc") ||
+    (parsed.searchParams.has("awc") && isKnownAwinMerchantDomain(host)) ||
     parsed.searchParams.has("aff_id") ||
     parsed.searchParams.has("eff_cpt") ||
     utm === "cadeaubot" ||
@@ -151,7 +158,10 @@ export function buildAffiliateUrl(
   }
 
   // 2. Liens déjà affiliés (catalogue éditorial ou réseau partenaire explicite)
-  if (host === "awin1.com" || parsed.searchParams.has("awc")) {
+  if (
+    host === "awin1.com" ||
+    (parsed.searchParams.has("awc") && isKnownAwinMerchantDomain(host))
+  ) {
     return { url: parsed.toString(), network: "awin" };
   }
   if (isAlreadyAffiliatedUrl(parsed)) {
