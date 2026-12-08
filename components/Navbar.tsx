@@ -63,10 +63,12 @@ export function Navbar() {
     ? [
         { href: "/", label: "Accueil" },
         { href: "/dashboard", label: "Mes listes" },
+        { href: "/idees-cadeaux", label: "Idées cadeaux" },
       ]
     : [
         { href: "/", label: "Accueil" },
         { href: "/liste/demo", label: "Voir un exemple" },
+        { href: "/idees-cadeaux", label: "Idées cadeaux" },
       ];
 
   const showPromoBanner =

@@ -70,6 +70,10 @@ export function SiteFooter() {
               Créer la mienne gratuitement →
             </Link>
           </div>
+          <p className="w-full text-[11px] text-muted/80">
+            En tant que Partenaire Amazon, je réalise un bénéfice sur les achats
+            remplissant les conditions requises.
+          </p>
         </div>
       </footer>
     );
@@ -107,7 +111,13 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
-          <p>© 2026 Jolylist — Des listes de cadeaux simples, jolies et sans doublon.</p>
+          <div className="space-y-1">
+            <p>© 2026 Jolylist — Des listes de cadeaux simples, jolies et sans doublon.</p>
+            <p className="text-[11px] text-muted/80">
+              En tant que Partenaire Amazon, je réalise un bénéfice sur les
+              achats remplissant les conditions requises.
+            </p>
+          </div>
           <div className="flex flex-wrap gap-5">
             <Link href="/" className="hover:text-ink">
               Accueil
@@ -137,6 +147,9 @@ export function SiteFooter() {
                 </Link>
               </>
             )}
+            <Link href="/idees-cadeaux" className="hover:text-ink">
+              Idées cadeaux
+            </Link>
             <Link href="/cgv" className="hover:text-ink">
               CGV
             </Link>

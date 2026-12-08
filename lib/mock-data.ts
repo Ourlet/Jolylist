@@ -50,6 +50,7 @@ export interface GiftSuggestion {
   whyIdeal: string;
   stockStatus: string;
   externalUrl?: string;
+  ean?: string | null;
   priceVerified?: boolean;
   productSource?:
     | "awin_feed"

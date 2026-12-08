@@ -93,6 +93,7 @@ export default function NouvelleListePage() {
   );
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedGifts, setSelectedGifts] = useState<GiftSuggestion[]>([]);
+  const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
 
   // Modale compacte d'ajout manuel ou par URL à l'étape 2
   const [showUrlModal, setShowUrlModal] = useState(false);
@@ -212,11 +213,86 @@ export default function NouvelleListePage() {
 
   const hasPublishedRef = useRef(false);
   const seenSuggestionTitlesRef = useRef<Set<string>>(new Set());
+  const prefillAppliedRef = useRef(false);
   const [wizardQuota, setWizardQuota] = useState<{
     used: number;
     limit: number;
     remaining: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (prefillAppliedRef.current || typeof window === "undefined") return;
+    const qs = new URLSearchParams(window.location.search);
+    const rawTitle = qs.get("prefillTitle")?.trim() ?? "";
+    const rawAge = qs.get("prefillAge")?.trim() ?? "";
+    const rawOccasion = qs.get("prefillOccasion")?.trim() ?? "";
+    const rawPrice = qs.get("prefillPrice")?.trim() ?? "";
+    const rawCategory = qs.get("prefillCategory")?.trim() ?? "";
+
+    if (!rawTitle && !rawAge && !rawOccasion) return;
+    prefillAppliedRef.current = true;
+
+    const parsedAge = Number.parseInt(rawAge, 10);
+    const safeAge =
+      Number.isFinite(parsedAge) && parsedAge >= 0 && parsedAge <= 18
+        ? parsedAge
+        : undefined;
+    const safeOccasion =
+      rawOccasion === "Noël" ||
+      rawOccasion === "Anniversaire" ||
+      rawOccasion === "Naissance"
+        ? rawOccasion
+        : undefined;
+
+    queueMicrotask(() => {
+      setProfile((prev) => ({
+        ...prev,
+        ...(safeAge !== undefined ? { age: safeAge } : {}),
+        ...(safeOccasion ? { occasion: safeOccasion } : {}),
+        ...(rawTitle && !prev.description.trim()
+          ? { description: rawTitle.slice(0, 200) }
+          : {}),
+      }));
+
+      if (rawTitle) {
+        const parsedPrice = Number.parseFloat(rawPrice.replace(",", "."));
+        const safePrice =
+          Number.isFinite(parsedPrice) && parsedPrice >= 1 && parsedPrice <= 5000
+            ? Math.round(parsedPrice * 100) / 100
+            : 25;
+        const cleanTitle = rawTitle.slice(0, 140);
+        const cleanCategory = rawCategory.slice(0, 60) || "Sélection guide";
+
+        setSelectedGifts((prev) => {
+          if (prev.some((g) => g.title.toLowerCase() === cleanTitle.toLowerCase())) {
+            return prev;
+          }
+          return [
+            ...prev,
+            {
+              id: `seo-prefill-${Date.now()}`,
+              title: cleanTitle,
+              category: cleanCategory,
+              passions: [],
+              price: safePrice,
+              originalPrice: safePrice,
+              merchant: "Sélection Jolylist",
+              aiScore: 95,
+              isTopPick: true,
+              imageUrl: EDITORIAL_IMAGES.heroGiftBox,
+              whyIdeal:
+                "Idée ajoutée depuis le guide éditorial Jolylist (prix indicatif).",
+              stockStatus: "Prix indicatif • Depuis le guide",
+              priceVerified: false,
+            },
+          ];
+        });
+        setPrefillNotice(
+          `« ${cleanTitle} » a été pré-ajouté à ta liste. Tu peux générer d'autres idées ou passer directement à la sélection.`
+        );
+      }
+    });
+  }, []);
   useEffect(() => {
     hasPublishedRef.current = Boolean(publishedSlug);
   }, [publishedSlug]);
@@ -925,6 +1001,22 @@ export default function NouvelleListePage() {
           </span>
         </Link>
       </div>
+
+      {prefillNotice && !publishedSlug && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/50 px-4 py-3 text-xs text-forest-ink">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Sparkles className="h-4 w-4 shrink-0 text-forest" />
+            {prefillNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => goToStep(2)}
+            className="font-bold underline hover:opacity-80"
+          >
+            Voir ma sélection →
+          </button>
+        </div>
+      )}
 
       {/* ÉCRAN DE SUCCÈS POST-PUBLICATION */}
       {publishedSlug && pendingEmailConfirm ? (

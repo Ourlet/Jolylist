@@ -50,6 +50,7 @@ interface PendingGiftInput {
   price?: number;
   merchant?: string;
   externalUrl?: string | null;
+  ean?: string | null;
   imageUrl?: string | null;
   whyIdeal?: string | null;
 }
@@ -224,6 +225,7 @@ export async function POST(request: Request) {
       price_cents: number;
       merchant: string;
       external_url: string | null;
+      ean?: string | null;
       image_url: string;
       why_ideal: string;
       status: "available";
@@ -262,6 +264,10 @@ export async function POST(request: Request) {
         merchant:
           sanitizePromptText(gift.merchant, 80) || "Boutique partenaire",
         external_url: toSafeHttpsUrl(gift.externalUrl),
+        ean:
+          typeof gift.ean === "string" && /^\d{8,14}$/.test(gift.ean.trim())
+            ? gift.ean.trim()
+            : null,
         image_url:
           toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
         why_ideal:
@@ -587,9 +593,22 @@ export async function POST(request: Request) {
       ...g,
     }));
 
-    const { error: giftsErr } = await supabaseAdmin
+    let { error: giftsErr } = await supabaseAdmin
       .from("gifts")
       .insert(giftRows);
+
+    if (
+      giftsErr &&
+      (giftsErr.code === "42703" ||
+        /does not exist|column/i.test(giftsErr.message))
+    ) {
+      const legacyGiftRows = giftRows.map(({ ean: _ignoredEan, ...rest }) => {
+        void _ignoredEan;
+        return rest;
+      });
+      const retry = await supabaseAdmin.from("gifts").insert(legacyGiftRows);
+      giftsErr = retry.error;
+    }
 
     if (giftsErr) {
       await supabaseAdmin.from("lists").delete().eq("id", insertedList.id);

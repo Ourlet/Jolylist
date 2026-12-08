@@ -444,6 +444,9 @@ export function GiftDetailDrawer({
                 <div className="mt-3 space-y-2">
                   {visibleOffers.map((offer, idx) => {
                     const isOfferVerified = offer.priceVerified === true;
+                    const offerVerifiedDate = formatIsoDateFr(
+                      offer.verifiedAt ?? gift.offersUpdatedAt
+                    );
                     const isCheapestVerified =
                       isOfferVerified &&
                       offer.inStock !== false &&
@@ -480,10 +483,15 @@ export function GiftDetailDrawer({
                           {isOfferVerified ? (
                             <span className="font-bold tabular-nums text-forest">
                               {formatEuro(offer.priceEuros)}
+                              {offerVerifiedDate && (
+                                <span className="ml-1.5 text-[10px] font-normal text-muted">
+                                  (vérifié le {offerVerifiedDate})
+                                </span>
+                              )}
                             </span>
                           ) : (
                             <span className="text-[11px] font-medium text-muted">
-                              Voir le prix sur la boutique
+                              Voir le prix sur {offer.merchant}
                             </span>
                           )}
                           <a

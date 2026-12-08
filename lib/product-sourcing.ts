@@ -942,10 +942,20 @@ function isResolvedTitleCoherent(
   return shared >= Math.min(2, expectedTokens.length);
 }
 
+function isAmazonDomainHost(rawHostOrUrl: string): boolean {
+  return /(?:^|\.|\/\/)(?:www\.)?amazon\.[a-z.]{2,6}(?:\/|$|:)/i.test(
+    rawHostOrUrl
+  );
+}
+
 function extractLiveEurPriceFromHtml(
   html: string,
   url?: string
-): number | undefined {
+): { priceEuros: number; jsonLdInStock: boolean } | undefined {
+  if (url && isAmazonDomainHost(url)) {
+    return undefined;
+  }
+
   const lower = html.toLowerCase();
   let pos = 0;
 
@@ -987,7 +997,7 @@ function extractLiveEurPriceFromHtml(
           : obj.offers
             ? [obj.offers]
             : [];
-        const prices: number[] = [];
+        const inStockPrices: number[] = [];
         for (const rawOffer of rawOffers.slice(0, 30)) {
           if (!rawOffer || typeof rawOffer !== "object") continue;
           const off = rawOffer as Record<string, unknown>;
@@ -998,11 +1008,15 @@ function extractLiveEurPriceFromHtml(
           if (cur && cur !== "EUR") continue;
           const avail = String(off.availability ?? "");
           if (/(outofstock|discontinued|soldout)/i.test(avail)) continue;
+          if (!/instock/i.test(avail)) continue;
           const p = parseEurPrice(off.price ?? off.lowPrice);
-          if (p !== null) prices.push(p);
+          if (p !== null) inStockPrices.push(p);
         }
-        if (prices.length > 0) {
-          return Math.min(...prices);
+        if (inStockPrices.length > 0) {
+          return {
+            priceEuros: Math.min(...inStockPrices),
+            jsonLdInStock: true,
+          };
         }
       }
     } catch {
@@ -1040,28 +1054,8 @@ function extractLiveEurPriceFromHtml(
       if (p !== null) metaPrice = p;
     }
   }
-  if (metaPrice !== undefined) return metaPrice;
-
-  const looksLikeAmazon =
-    (url && /(?:^|\.)amazon\.fr\b/i.test(url)) ||
-    /corePriceDisplay_desktop_feature_div|corePrice_feature_div|priceToPay/i.test(
-      html
-    );
-  if (looksLikeAmazon) {
-    const scopeMatch =
-      html.match(
-        /id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,6000}/i
-      ) ??
-      html.match(/id=["']corePrice_feature_div["'][\s\S]{0,6000}/i) ??
-      html.match(/class=["'][^"']*priceToPay[^"']*["'][\s\S]{0,1500}/i);
-    const scope = scopeMatch?.[0] ?? "";
-    const offscreen = scope.match(
-      /<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([^<]{1,40})\s*<\/span>/i
-    );
-    if (offscreen?.[1]) {
-      const p = parseEurPrice(offscreen[1]);
-      if (p !== null) return p;
-    }
+  if (metaPrice !== undefined) {
+    return { priceEuros: metaPrice, jsonLdInStock: false };
   }
 
   return undefined;
@@ -1125,14 +1119,19 @@ async function resolveStoreProductUrlViaSerperSearch(
         continue;
       }
 
-      const organicPrice =
-        parseEurPrice(org?.price) ??
-        parseEurPrice(org?.priceRange) ??
-        parseEurPrice(
-          typeof org?.snippet === "string"
-            ? org.snippet.match(/\d{1,4}(?:[.,]\d{2})\s*€/)?.[0]
-            : undefined
-        );
+      if (isAmazonDomainHost(host) || isNonProductListingUrl(safe)) {
+        if (
+          isAmazonDomainHost(host) &&
+          !isNonProductListingUrl(safe) &&
+          !fallbackUnconfirmed
+        ) {
+          fallbackUnconfirmed = {
+            url: safe,
+            matchedTitle: orgTitle || cleanTitle,
+          };
+        }
+        continue;
+      }
 
       if (probesDone >= 2) break;
       probesDone += 1;
@@ -1154,27 +1153,15 @@ async function resolveStoreProductUrlViaSerperSearch(
         continue;
       }
 
-      if (probe.alive && probe.html) {
+      if (probe.alive && probe.html && !isAmazonDomainHost(finalHost)) {
         const livePrice = extractLiveEurPriceFromHtml(probe.html, finalUrl);
-        if (livePrice !== undefined) {
+        if (livePrice && livePrice.jsonLdInStock) {
           return {
             url: finalUrl,
             matchedTitle: orgTitle || cleanTitle,
-            verifiedPriceEuros: livePrice,
+            verifiedPriceEuros: livePrice.priceEuros,
           };
         }
-      }
-
-      if (
-        organicPrice !== null &&
-        expectedPriceEuros > 0 &&
-        Math.abs(organicPrice - expectedPriceEuros) / expectedPriceEuros <= 0.2
-      ) {
-        return {
-          url: finalUrl,
-          matchedTitle: orgTitle || cleanTitle,
-          verifiedPriceEuros: organicPrice,
-        };
       }
 
       if (!fallbackUnconfirmed) {
@@ -1183,6 +1170,7 @@ async function resolveStoreProductUrlViaSerperSearch(
           matchedTitle: orgTitle || cleanTitle,
         };
       }
+      void expectedPriceEuros;
     }
 
     return fallbackUnconfirmed;
@@ -1327,7 +1315,8 @@ export async function searchSerperGoogleShopping(
           ? { originalPriceEuros: parsedPrice.originalPriceEuros }
           : {}),
         inStock: true,
-        priceVerified: true,
+        // Mode transition : un prix issu de Google Shopping seul reste indicatif tant qu'il n'est pas certifié par le catalogue ou un JSON-LD Product InStock
+        priceVerified: false,
         urlResolution: "direct",
         productUrl: directUrl,
         imageUrl,
@@ -2381,8 +2370,11 @@ export async function sourceVerifiedOffersForGift(input: {
   >();
 
   for (const cand of allCandidates) {
-    if (!cand.priceVerified) continue;
+    const isAmazonDirect = isAmazonDomainHost(cand.productUrl);
+    const effectivePrice =
+      isAmazonDirect && cand.source !== "amazon_api" ? 0 : cand.priceEuros;
     if (
+      !isAmazonDirect &&
       !isCandidateCoherentWithGift(
         cleanTitle,
         cand.title,
@@ -2398,33 +2390,49 @@ export async function sourceVerifiedOffersForGift(input: {
     const existing = bestByMerchant.get(key);
     if (
       !existing ||
-      cand.priceEuros < existing.candidate.priceEuros - 0.01 ||
-      (Math.abs(cand.priceEuros - existing.candidate.priceEuros) <= 0.01 &&
-        sRank < existing.sourceRank)
+      (cand.priceVerified && !existing.candidate.priceVerified) ||
+      (cand.priceVerified === existing.candidate.priceVerified &&
+        (effectivePrice < existing.candidate.priceEuros - 0.01 ||
+          (Math.abs(effectivePrice - existing.candidate.priceEuros) <= 0.01 &&
+            sRank < existing.sourceRank)))
     ) {
-      bestByMerchant.set(key, { candidate: cand, sourceRank: sRank });
+      bestByMerchant.set(key, {
+        candidate: {
+          ...cand,
+          priceEuros: effectivePrice,
+          ...(isAmazonDirect && cand.source !== "amazon_api"
+            ? { priceVerified: false }
+            : {}),
+        },
+        sourceRank: sRank,
+      });
     }
   }
 
   const picked = Array.from(bestByMerchant.values())
     .map((entry) => entry.candidate)
-    .sort(
-      (a, b) =>
-        a.priceEuros - b.priceEuros || a.merchantTier - b.merchantTier
-    )
+    .sort((a, b) => {
+      if (a.priceVerified !== b.priceVerified) {
+        return a.priceVerified ? -1 : 1;
+      }
+      return a.priceEuros - b.priceEuros || a.merchantTier - b.merchantTier;
+    })
     .slice(0, 8);
 
   const nowIso = new Date().toISOString();
-  const offers: ComparedOffer[] = picked.map((cand, idx) => {
+  let recommendedAssigned = false;
+  const offers: ComparedOffer[] = picked.map((cand) => {
     sourcesSet.add(cand.source);
+    const markRecommended = !recommendedAssigned && cand.priceVerified;
+    if (markRecommended) recommendedAssigned = true;
     return {
       merchant: cand.merchant,
       priceEuros: cand.priceEuros,
       url: cand.affiliateUrl || cand.productUrl,
       inStock: true,
-      priceVerified: true,
-      verifiedAt: cand.verifiedAt || nowIso,
-      ...(idx === 0 ? { isRecommended: true } : {}),
+      priceVerified: cand.priceVerified,
+      verifiedAt: cand.priceVerified ? cand.verifiedAt || nowIso : null,
+      ...(markRecommended ? { isRecommended: true } : {}),
     };
   });
 

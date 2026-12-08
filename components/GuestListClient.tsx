@@ -295,11 +295,11 @@ export function GuestListClient({
         if (active) {
           setIsOwnerPreview(
             !ownedErr &&
-              Boolean(
-                owned &&
-                  owned.id === initialList.id &&
-                  owned.parent_id === userRes.user.id
-              )
+            Boolean(
+              owned &&
+              owned.id === initialList.id &&
+              owned.parent_id === userRes.user.id
+            )
           );
         }
       } catch {
@@ -757,8 +757,8 @@ export function GuestListClient({
     : null;
   const drawerSavingsEuros =
     drawerGift &&
-    drawerBestPrice !== null &&
-    drawerBestPrice < drawerGift.price - 0.01
+      drawerBestPrice !== null &&
+      drawerBestPrice < drawerGift.price - 0.01
       ? Math.round((drawerGift.price - drawerBestPrice) * 100) / 100
       : 0;
 
@@ -1193,43 +1193,43 @@ export function GuestListClient({
       const demoInstructions: DirectPaymentInstructions = {
         ...(initialList.hasBankTransfer
           ? {
-              bankTransfer: {
-                beneficiary: `${initialList.parentName} (Démo)`,
-                iban: "FR7630006000011234567890189",
-                ibanFormatted: "FR76 3000 6000 0112 3456 7890 189",
-                bic: "AGRIFRPPXXX",
-                sepaQrPayload: demoBankQr.payload ?? "",
-                qrFormat: demoBankQr.format,
-                qrRecommended: demoBankQr.recommendedByDefault,
-                ibanCountry: demoBankQr.countryCode,
-                qrMissingReason: demoBankQr.missingReason ?? null,
-              },
-            }
+            bankTransfer: {
+              beneficiary: `${initialList.parentName} (Démo)`,
+              iban: "FR7630006000011234567890189",
+              ibanFormatted: "FR76 3000 6000 0112 3456 7890 189",
+              bic: "AGRIFRPPXXX",
+              sepaQrPayload: demoBankQr.payload ?? "",
+              qrFormat: demoBankQr.format,
+              qrRecommended: demoBankQr.recommendedByDefault,
+              ibanCountry: demoBankQr.countryCode,
+              qrMissingReason: demoBankQr.missingReason ?? null,
+            },
+          }
           : {}),
         ...(initialList.hasTwintWero
           ? {
-              twintPhone: "+41 79 000 00 00 (Démo)",
-              weroContact: "+33 6 00 00 00 00 (Démo)",
-            }
+            twintPhone: "+41 79 000 00 00 (Démo)",
+            weroContact: "+33 6 00 00 00 00 (Démo)",
+          }
           : {}),
         ...(initialList.hasExternalPot
           ? {
-              externalPot: {
-                url: "https://paypal.me/",
-                label: initialList.externalPotLabel || "Cagnotte PayPal (Démo)",
-              },
-            }
+            externalPot: {
+              url: "https://paypal.me/",
+              label: initialList.externalPotLabel || "Cagnotte PayPal (Démo)",
+            },
+          }
           : {}),
         ...(drawerEffectiveTab === "full" && initialList.shareShippingOnReserve
           ? {
-              shippingAddress: {
-                fullName: "Famille de Léo",
-                street: "12 rue des Lilas",
-                postalCode: "69003",
-                city: "Lyon",
-                country: "France",
-              },
-            }
+            shippingAddress: {
+              fullName: "Famille de Léo",
+              street: "12 rue des Lilas",
+              postalCode: "69003",
+              city: "Lyon",
+              country: "France",
+            },
+          }
           : {}),
       };
 
@@ -1319,15 +1319,15 @@ export function GuestListClient({
           : "/api/participations";
         const payload = drawerMyParticipation.isLegacyReservation
           ? {
-              giftId: drawerGift.id,
-              action: action === "purchased" ? "mark_purchased" : "cancel",
-              cancelToken: drawerMyParticipation.cancelToken,
-            }
+            giftId: drawerGift.id,
+            action: action === "purchased" ? "mark_purchased" : "cancel",
+            cancelToken: drawerMyParticipation.cancelToken,
+          }
           : {
-              participationId: drawerMyParticipation.participationId,
-              status: action === "purchased" ? "purchased" : "cancelled",
-              cancelToken: drawerMyParticipation.cancelToken,
-            };
+            participationId: drawerMyParticipation.participationId,
+            status: action === "purchased" ? "purchased" : "cancelled",
+            cancelToken: drawerMyParticipation.cancelToken,
+          };
 
         const res = await fetch(endpoint, {
           method: "PATCH",
@@ -1356,12 +1356,12 @@ export function GuestListClient({
           Array.isArray(data.updatedGifts) && data.updatedGifts.length > 0
             ? data.updatedGifts
             : [
-                {
-                  giftId: drawerGift.id,
-                  giftStatus: data.giftStatus,
-                  giftFundedCents: data.giftFundedCents,
-                },
-              ];
+              {
+                giftId: drawerGift.id,
+                giftStatus: data.giftStatus,
+                giftFundedCents: data.giftFundedCents,
+              },
+            ];
 
         setFundedCentsOverrides((prev) => {
           const next = { ...prev };
@@ -1489,9 +1489,9 @@ export function GuestListClient({
   const parsedPledge = Number(pledgeAmountStr);
   const draftOverflowEuros =
     drawerEffectiveTab === "partial" &&
-    Number.isFinite(parsedPledge) &&
-    parsedPledge > drawerRemainingEuros &&
-    drawerRemainingEuros > 0
+      Number.isFinite(parsedPledge) &&
+      parsedPledge > drawerRemainingEuros &&
+      drawerRemainingEuros > 0
       ? Math.round((parsedPledge - drawerRemainingEuros) * 100) / 100
       : 0;
 
@@ -1505,13 +1505,13 @@ export function GuestListClient({
   const eventHeaderMeta = initialList.rsvpEnabled
     ? initialList.occasion
     : [
-        initialList.occasion,
-        initialList.eventDateLabel,
-        formattedEventTime,
-        initialList.eventLocation,
-      ]
-        .filter(Boolean)
-        .join(" • ");
+      initialList.occasion,
+      initialList.eventDateLabel,
+      formattedEventTime,
+      initialList.eventLocation,
+    ]
+      .filter(Boolean)
+      .join(" • ");
 
   return (
     <div
@@ -1697,27 +1697,27 @@ export function GuestListClient({
                     {(initialList.eventDateLabel ||
                       formattedEventTime ||
                       initialList.eventLocation) && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink">
-                        {initialList.eventDateLabel && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
-                            <CalendarHeart className="h-3 w-3 text-forest" />
-                            {initialList.eventDateLabel}
-                          </span>
-                        )}
-                        {formattedEventTime && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
-                            <Clock className="h-3 w-3 text-forest" />
-                            {formattedEventTime}
-                          </span>
-                        )}
-                        {initialList.eventLocation && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
-                            <MapPin className="h-3 w-3 text-forest" />
-                            {initialList.eventLocation}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink">
+                          {initialList.eventDateLabel && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                              <CalendarHeart className="h-3 w-3 text-forest" />
+                              {initialList.eventDateLabel}
+                            </span>
+                          )}
+                          {formattedEventTime && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                              <Clock className="h-3 w-3 text-forest" />
+                              {formattedEventTime}
+                            </span>
+                          )}
+                          {initialList.eventLocation && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5">
+                              <MapPin className="h-3 w-3 text-forest" />
+                              {initialList.eventLocation}
+                            </span>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
 
@@ -1756,157 +1756,157 @@ export function GuestListClient({
                   className="mt-4 grid gap-3 border-t border-cream-dark pt-4 text-xs text-ink sm:grid-cols-2"
                 >
 
-              <div>
-                <label
-                  htmlFor="rsvp-name"
-                  className="mb-1 block font-semibold text-ink"
-                >
-                  Ton prénom / nom *
-                </label>
-                <input
-                  id="rsvp-name"
-                  name="rsvpGuestName"
-                  type="text"
-                  required
-                  maxLength={80}
-                  value={rsvpGuestName}
-                  onChange={(e) => setRsvpGuestName(e.target.value)}
-                  placeholder="Ex : Tata Sophie"
-                  className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="rsvp-email"
-                  className="mb-1 block font-semibold text-ink"
-                >
-                  E-mail (facultatif)
-                </label>
-                <input
-                  id="rsvp-email"
-                  name="rsvpGuestEmail"
-                  type="email"
-                  maxLength={120}
-                  value={rsvpGuestEmail}
-                  onChange={(e) => setRsvpGuestEmail(e.target.value)}
-                  placeholder="sophie@exemple.com"
-                  className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-2 sm:col-span-2">
-                <button
-                  type="button"
-                  onClick={() => setRsvpAttending(true)}
-                  className={cn(
-                    "rounded-lg border px-3 py-2 font-semibold transition",
-                    rsvpAttending
-                      ? "border-forest bg-forest-soft text-forest-ink"
-                      : "border-cream-dark bg-white text-muted"
-                  )}
-                >
-                  ✓ Oui, on sera là !
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRsvpAttending(false)}
-                  className={cn(
-                    "rounded-lg border px-3 py-2 font-semibold transition",
-                    !rsvpAttending
-                      ? "border-terracotta bg-terracotta-soft text-terracotta-ink"
-                      : "border-cream-dark bg-white text-muted"
-                  )}
-                >
-                  ✗ Dommage, on ne pourra pas venir
-                </button>
-              </div>
-
-              {rsvpAttending && (
-                <>
                   <div>
                     <label
-                      htmlFor="rsvp-adults"
+                      htmlFor="rsvp-name"
                       className="mb-1 block font-semibold text-ink"
                     >
-                      Nombre d&apos;adultes
+                      Ton prénom / nom *
                     </label>
                     <input
-                      id="rsvp-adults"
-                      name="rsvpAdults"
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={rsvpAdults}
-                      onChange={(e) =>
-                        setRsvpAdults(
-                          Math.max(0, Math.min(20, Number(e.target.value) || 0))
-                        )
-                      }
-                      className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="rsvp-children"
-                      className="mb-1 block font-semibold text-ink"
-                    >
-                      Nombre d&apos;enfants
-                    </label>
-                    <input
-                      id="rsvp-children"
-                      name="rsvpChildren"
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={rsvpChildren}
-                      onChange={(e) =>
-                        setRsvpChildren(
-                          Math.max(0, Math.min(20, Number(e.target.value) || 0))
-                        )
-                      }
-                      className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label
-                      htmlFor="rsvp-allergies"
-                      className="mb-1 block font-semibold text-ink"
-                    >
-                      Allergies ou régimes alimentaires (facultatif)
-                    </label>
-                    <input
-                      id="rsvp-allergies"
-                      name="rsvpAllergies"
+                      id="rsvp-name"
+                      name="rsvpGuestName"
                       type="text"
-                      maxLength={500}
-                      value={rsvpAllergies}
-                      onChange={(e) => setRsvpAllergies(e.target.value)}
-                      placeholder="Ex : sans arachides, intolérance lactose…"
+                      required
+                      maxLength={80}
+                      value={rsvpGuestName}
+                      onChange={(e) => setRsvpGuestName(e.target.value)}
+                      placeholder="Ex : Tata Sophie"
                       className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
                     />
                   </div>
-                </>
-              )}
+                  <div>
+                    <label
+                      htmlFor="rsvp-email"
+                      className="mb-1 block font-semibold text-ink"
+                    >
+                      E-mail (facultatif)
+                    </label>
+                    <input
+                      id="rsvp-email"
+                      name="rsvpGuestEmail"
+                      type="email"
+                      maxLength={120}
+                      value={rsvpGuestEmail}
+                      onChange={(e) => setRsvpGuestEmail(e.target.value)}
+                      placeholder="sophie@exemple.com"
+                      className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
+                    />
+                  </div>
 
-              {rsvpError && (
-                <p className="rounded-lg bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink sm:col-span-2">
-                  {rsvpError}
-                </p>
-              )}
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => setRsvpAttending(true)}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 font-semibold transition",
+                        rsvpAttending
+                          ? "border-forest bg-forest-soft text-forest-ink"
+                          : "border-cream-dark bg-white text-muted"
+                      )}
+                    >
+                      ✓ Oui, on sera là !
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRsvpAttending(false)}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 font-semibold transition",
+                        !rsvpAttending
+                          ? "border-terracotta bg-terracotta-soft text-terracotta-ink"
+                          : "border-cream-dark bg-white text-muted"
+                      )}
+                    >
+                      ✗ Dommage, on ne pourra pas venir
+                    </button>
+                  </div>
 
-              <div className="flex justify-end sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={rsvpSubmitting}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-5 py-2.5 font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  {rsvpSubmitting
-                    ? "Envoi..."
-                    : "Envoyer ma réponse aux parents"}
-                </button>
-              </div>
-            </form>
+                  {rsvpAttending && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="rsvp-adults"
+                          className="mb-1 block font-semibold text-ink"
+                        >
+                          Nombre d&apos;adultes
+                        </label>
+                        <input
+                          id="rsvp-adults"
+                          name="rsvpAdults"
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={rsvpAdults}
+                          onChange={(e) =>
+                            setRsvpAdults(
+                              Math.max(0, Math.min(20, Number(e.target.value) || 0))
+                            )
+                          }
+                          className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="rsvp-children"
+                          className="mb-1 block font-semibold text-ink"
+                        >
+                          Nombre d&apos;enfants
+                        </label>
+                        <input
+                          id="rsvp-children"
+                          name="rsvpChildren"
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={rsvpChildren}
+                          onChange={(e) =>
+                            setRsvpChildren(
+                              Math.max(0, Math.min(20, Number(e.target.value) || 0))
+                            )
+                          }
+                          className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="rsvp-allergies"
+                          className="mb-1 block font-semibold text-ink"
+                        >
+                          Allergies ou régimes alimentaires (facultatif)
+                        </label>
+                        <input
+                          id="rsvp-allergies"
+                          name="rsvpAllergies"
+                          type="text"
+                          maxLength={500}
+                          value={rsvpAllergies}
+                          onChange={(e) => setRsvpAllergies(e.target.value)}
+                          placeholder="Ex : sans arachides, intolérance lactose…"
+                          className="w-full rounded-lg border border-cream-dark px-3 py-2 text-xs outline-none focus:border-forest"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {rsvpError && (
+                    <p className="rounded-lg bg-terracotta-soft px-3 py-2 text-xs font-semibold text-terracotta-ink sm:col-span-2">
+                      {rsvpError}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={rsvpSubmitting}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-5 py-2.5 font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      {rsvpSubmitting
+                        ? "Envoi..."
+                        : "Envoyer ma réponse aux parents"}
+                    </button>
+                  </div>
+                </form>
               )}
             </div>
           )}
@@ -2069,9 +2069,9 @@ export function GuestListClient({
                     const gPct =
                       gPriceCents > 0
                         ? Math.min(
-                            100,
-                            Math.round((gFundedCents / gPriceCents) * 100)
-                          )
+                          100,
+                          Math.round((gFundedCents / gPriceCents) * 100)
+                        )
                         : 0;
                     const gOffers = buildDisplayOffers(gift);
                     const gBest =
@@ -2161,23 +2161,23 @@ export function GuestListClient({
                             {(gStatus === "funding" || gStatus === "funded") &&
                               gFundedCents > 0 && (
                                 <div className="space-y-1">
-                                <div className="flex items-center justify-between text-[11px]">
-                                  <span className="font-semibold text-forest-ink">
-                                    {formatEuro(gFundedEuros)} /{" "}
-                                    {formatEuro(gift.price)}
-                                  </span>
-                                  <span className="font-bold tabular-nums text-forest">
-                                    {gPct} %
-                                  </span>
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-semibold text-forest-ink">
+                                      {formatEuro(gFundedEuros)} /{" "}
+                                      {formatEuro(gift.price)}
+                                    </span>
+                                    <span className="font-bold tabular-nums text-forest">
+                                      {gPct} %
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
+                                    <div
+                                      className="h-full rounded-full bg-forest transition-all"
+                                      style={{ width: `${gPct}%` }}
+                                    />
+                                  </div>
                                 </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                                  <div
-                                    className="h-full rounded-full bg-forest transition-all"
-                                    style={{ width: `${gPct}%` }}
-                                  />
-                                </div>
-                              </div>
-                            )}
+                              )}
 
                             <div className="flex items-center justify-between gap-2 border-t border-cream-dark pt-3">
                               <div className="flex items-baseline gap-1.5 tabular-nums">
@@ -2314,28 +2314,28 @@ export function GuestListClient({
                 {(drawerStatus === "funding" || drawerStatus === "funded") &&
                   drawerFundedCents > 0 &&
                   drawerMyParticipation?.participationType !==
-                    "full_reservation" && (
+                  "full_reservation" && (
                     <div className="rounded-lg border border-forest/20 bg-white p-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-forest-ink">
-                        Déjà réuni :{" "}
-                        {formatEuro(drawerFundedEuros)} /{" "}
-                        {formatEuro(drawerGift.price)}
-                      </span>
-                      <span className="font-bold tabular-nums text-forest">
-                        {drawerRemainingEuros > 0
-                          ? `Reste ${formatEuro(drawerRemainingEuros)}`
-                          : "Objectif atteint ✓"}
-                      </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-forest-ink">
+                          Déjà réuni :{" "}
+                          {formatEuro(drawerFundedEuros)} /{" "}
+                          {formatEuro(drawerGift.price)}
+                        </span>
+                        <span className="font-bold tabular-nums text-forest">
+                          {drawerRemainingEuros > 0
+                            ? `Reste ${formatEuro(drawerRemainingEuros)}`
+                            : "Objectif atteint ✓"}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
+                        <div
+                          className="h-full rounded-full bg-forest transition-all duration-300"
+                          style={{ width: `${drawerFundedPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cream-dark">
-                      <div
-                        className="h-full rounded-full bg-forest transition-all duration-300"
-                        style={{ width: `${drawerFundedPct}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
+                  )}
 
                 {/* Aperçu indicatif du meilleur prix IA en Temps 1 (sans lien sortant) */}
                 {(!drawerMyParticipation || drawerIsAddingAnother) &&
@@ -2345,7 +2345,7 @@ export function GuestListClient({
                       <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-terracotta" />
                       <span>
                         {drawerOffers.filter((o) => o.priceVerified === true).length > 0 &&
-                        drawerBestPrice !== null ? (
+                          drawerBestPrice !== null ? (
                           <>
                             Meilleur prix vérifié :{" "}
                             <strong className="text-ink">
@@ -2377,7 +2377,7 @@ export function GuestListClient({
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-3 py-1 text-xs font-bold text-forest-ink">
                       <CheckCircle2 className="h-3.5 w-3.5 text-forest" />
                       {drawerMyParticipation.participationType ===
-                      "full_reservation"
+                        "full_reservation"
                         ? drawerStatus === "purchased"
                           ? "Achat confirmé — merci !"
                           : "Réservé par toi — zéro doublon"
@@ -2385,7 +2385,7 @@ export function GuestListClient({
                     </span>
                     <h3 className="mt-2.5 font-serif text-xl font-bold text-ink">
                       {drawerMyParticipation.participationType ===
-                      "full_reservation"
+                        "full_reservation"
                         ? drawerStatus === "purchased"
                           ? "Merci pour ton cadeau ✓"
                           : "Cadeau bloqué pour toi !"
@@ -2400,7 +2400,7 @@ export function GuestListClient({
                   </div>
 
                   {drawerMyParticipation.participationType ===
-                  "full_reservation" ? (
+                    "full_reservation" ? (
                     <>
                       {/* Bloc mis en avant en Temps 2 : Où acheter ce cadeau au meilleur prix */}
                       <div className="rounded-xl border border-forest/30 bg-forest-soft/35 p-4">
@@ -2420,6 +2420,9 @@ export function GuestListClient({
                           {drawerOffers.map((offer, idx) => {
                             const href = buildOfferHref(drawerGift, offer, idx);
                             const isOfferVerified = offer.priceVerified === true;
+                            const offerVerifiedDate = formatOfferDateFr(
+                              offer.verifiedAt ?? drawerGift.offersUpdatedAt
+                            );
                             const verifiedCount = drawerOffers.filter(
                               (o) =>
                                 o.priceVerified === true && o.inStock !== false
@@ -2430,7 +2433,7 @@ export function GuestListClient({
                               verifiedCount > 1 &&
                               drawerBestPrice !== null &&
                               Math.abs(offer.priceEuros - drawerBestPrice) <
-                                0.01;
+                              0.01;
                             return (
                               <div
                                 key={`${offer.merchant}-${idx}`}
@@ -2460,10 +2463,15 @@ export function GuestListClient({
                                   {isOfferVerified ? (
                                     <p className="mt-0.5 font-semibold tabular-nums text-forest">
                                       {formatEuro(offer.priceEuros)}
+                                      {offerVerifiedDate && (
+                                        <span className="ml-1.5 text-[10px] font-normal text-muted">
+                                          (vérifié le {offerVerifiedDate})
+                                        </span>
+                                      )}
                                     </p>
                                   ) : (
                                     <p className="mt-0.5 text-[11px] font-medium text-muted">
-                                      Voir le prix sur la boutique
+                                      Voir le prix sur {offer.merchant}
                                     </p>
                                   )}
                                 </div>
@@ -2513,116 +2521,116 @@ export function GuestListClient({
                       {/* Adresse postale conditionnelle (si activée par les parents) */}
                       {drawerMyParticipation.directPaymentInstructions
                         ?.shippingAddress && (
-                        <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
-                              <MapPin className="h-3.5 w-3.5 text-forest" />
-                              Adresse de livraison des parents
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyAddress(
-                                  drawerMyParticipation
-                                    .directPaymentInstructions!.shippingAddress!
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-forest/30 bg-white px-2 py-1 text-[11px] font-semibold text-forest-ink hover:bg-forest-soft"
-                            >
-                              {copiedField === "address" ? (
-                                <>
-                                  <Check className="h-3 w-3" />
-                                  Copiée
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  Copier
-                                </>
-                              )}
-                            </button>
-                          </div>
-                          <p className="mt-2 leading-relaxed text-ink">
-                            {drawerMyParticipation.directPaymentInstructions
-                              .shippingAddress.fullName && (
-                              <>
-                                <strong>
-                                  {
+                          <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-forest-ink">
+                                <MapPin className="h-3.5 w-3.5 text-forest" />
+                                Adresse de livraison des parents
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyAddress(
                                     drawerMyParticipation
-                                      .directPaymentInstructions.shippingAddress
-                                      .fullName
-                                  }
-                                </strong>
-                                <br />
-                              </>
-                            )}
-                            {drawerMyParticipation.directPaymentInstructions
-                              .shippingAddress.street && (
-                              <>
-                                {
-                                  drawerMyParticipation
-                                    .directPaymentInstructions.shippingAddress
-                                    .street
+                                      .directPaymentInstructions!.shippingAddress!
+                                  )
                                 }
-                                <br />
-                              </>
-                            )}
-                            {[
-                              drawerMyParticipation.directPaymentInstructions
-                                .shippingAddress.postalCode,
-                              drawerMyParticipation.directPaymentInstructions
-                                .shippingAddress.city,
-                            ]
-                              .filter(Boolean)
-                              .join(" ")}{" "}
-                            {
-                              drawerMyParticipation.directPaymentInstructions
-                                .shippingAddress.country
-                            }
-                            {drawerMyParticipation.directPaymentInstructions
-                              .shippingAddress.phone && (
-                              <>
-                                <br />
-                                Tél :{" "}
-                                {
-                                  drawerMyParticipation
-                                    .directPaymentInstructions.shippingAddress
-                                    .phone
-                                }
-                              </>
-                            )}
-                          </p>
-                        </div>
-                      )}
+                                className="inline-flex items-center gap-1 rounded-md border border-forest/30 bg-white px-2 py-1 text-[11px] font-semibold text-forest-ink hover:bg-forest-soft"
+                              >
+                                {copiedField === "address" ? (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    Copiée
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    Copier
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <p className="mt-2 leading-relaxed text-ink">
+                              {drawerMyParticipation.directPaymentInstructions
+                                .shippingAddress.fullName && (
+                                  <>
+                                    <strong>
+                                      {
+                                        drawerMyParticipation
+                                          .directPaymentInstructions.shippingAddress
+                                          .fullName
+                                      }
+                                    </strong>
+                                    <br />
+                                  </>
+                                )}
+                              {drawerMyParticipation.directPaymentInstructions
+                                .shippingAddress.street && (
+                                  <>
+                                    {
+                                      drawerMyParticipation
+                                        .directPaymentInstructions.shippingAddress
+                                        .street
+                                    }
+                                    <br />
+                                  </>
+                                )}
+                              {[
+                                drawerMyParticipation.directPaymentInstructions
+                                  .shippingAddress.postalCode,
+                                drawerMyParticipation.directPaymentInstructions
+                                  .shippingAddress.city,
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}{" "}
+                              {
+                                drawerMyParticipation.directPaymentInstructions
+                                  .shippingAddress.country
+                              }
+                              {drawerMyParticipation.directPaymentInstructions
+                                .shippingAddress.phone && (
+                                  <>
+                                    <br />
+                                    Tél :{" "}
+                                    {
+                                      drawerMyParticipation
+                                        .directPaymentInstructions.shippingAddress
+                                        .phone
+                                    }
+                                  </>
+                                )}
+                            </p>
+                          </div>
+                        )}
                     </>
                   ) : (
                     /* INSTRUCTIONS PAIEMENT DIRECT POUR PARTICIPATION PARTIELLE */
                     <div className="space-y-3">
                       {((drawerMyParticipation.allocations?.length ?? 0) > 1 ||
                         (drawerMyParticipation.overflowCents ?? 0) > 0) && (
-                        <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3 text-xs text-forest-ink">
-                          <p className="font-bold">
-                            Répartition de ta participation :
-                          </p>
-                          <ul className="mt-1 space-y-0.5">
-                            {(drawerMyParticipation.allocations ?? []).map(
-                              (alloc) => (
-                                <li
-                                  key={`${alloc.giftId}-${alloc.participationId}`}
-                                  className="flex items-center justify-between gap-2"
-                                >
-                                  <span className="truncate">
-                                    • {alloc.giftTitle}
-                                  </span>
-                                  <strong className="tabular-nums">
-                                    {formatEuro(alloc.allocatedEuros)}
-                                  </strong>
-                                </li>
-                              )
-                            )}
-                          </ul>
-                        </div>
-                      )}
+                          <div className="rounded-xl border border-forest/25 bg-forest-soft/45 p-3 text-xs text-forest-ink">
+                            <p className="font-bold">
+                              Répartition de ta participation :
+                            </p>
+                            <ul className="mt-1 space-y-0.5">
+                              {(drawerMyParticipation.allocations ?? []).map(
+                                (alloc) => (
+                                  <li
+                                    key={`${alloc.giftId}-${alloc.participationId}`}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span className="truncate">
+                                      • {alloc.giftTitle}
+                                    </span>
+                                    <strong className="tabular-nums">
+                                      {formatEuro(alloc.allocatedEuros)}
+                                    </strong>
+                                  </li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+                        )}
 
                       {drawerMyParticipation.directPaymentInstructions
                         ?.bankTransfer &&
@@ -2794,7 +2802,7 @@ export function GuestListClient({
                               </div>
 
                               {resolvedQrFormat === "swiss_qr_bill" &&
-                              payload ? (
+                                payload ? (
                                 <div className="flex flex-col items-center rounded-lg border border-cream-dark bg-white p-3.5 text-center">
                                   <QrCodeSvg
                                     value={payload}
@@ -2862,7 +2870,7 @@ export function GuestListClient({
                                 </div>
                               ) : resolvedQrFormat === "none" &&
                                 bt.qrMissingReason ===
-                                  "missing_creditor_address" ? (
+                                "missing_creditor_address" ? (
                                 <div className="rounded-lg border border-cream-dark bg-white p-3 text-[11px] leading-relaxed text-muted">
                                   Copie simplement l&apos;IBAN, le montant et la
                                   référence ci-dessus dans ton appli bancaire
@@ -2884,73 +2892,73 @@ export function GuestListClient({
                         ?.twintPhone ||
                         drawerMyParticipation.directPaymentInstructions
                           ?.weroContact) && (
-                        <div className="space-y-2 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
-                          <p className="font-bold text-ink">
-                            Paiement instantané TWINT / Wero
-                          </p>
-                          {drawerMyParticipation.directPaymentInstructions
-                            .twintPhone && (
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
-                              <span>
-                                TWINT :{" "}
-                                <strong className="font-mono text-ink">
-                                  {
-                                    drawerMyParticipation
-                                      .directPaymentInstructions.twintPhone
-                                  }
-                                </strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyValue(
-                                    "twint",
-                                    drawerMyParticipation
-                                      .directPaymentInstructions!.twintPhone!
-                                  )
-                                }
-                                className="font-semibold text-forest hover:underline"
-                              >
-                                {copiedField === "twint" ? "Copié ✓" : "Copier"}
-                              </button>
-                            </div>
-                          )}
-                          {drawerMyParticipation.directPaymentInstructions
-                            .weroContact && (
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
-                              <span>
-                                Wero :{" "}
-                                <strong className="font-mono text-ink">
-                                  {
-                                    drawerMyParticipation
-                                      .directPaymentInstructions.weroContact
-                                  }
-                                </strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyValue(
-                                    "wero",
-                                    drawerMyParticipation
-                                      .directPaymentInstructions!.weroContact!
-                                  )
-                                }
-                                className="font-semibold text-forest hover:underline"
-                              >
-                                {copiedField === "wero" ? "Copié ✓" : "Copier"}
-                              </button>
-                            </div>
-                          )}
-                          <p className="text-[11px] text-muted">
-                            Pense à glisser la référence{" "}
-                            <strong className="font-mono text-ink">
-                              {drawerMyParticipation.paymentReference}
-                            </strong>{" "}
-                            dans le message du transfert.
-                          </p>
-                        </div>
-                      )}
+                          <div className="space-y-2 rounded-xl border border-cream-dark bg-cream/45 p-3.5 text-xs">
+                            <p className="font-bold text-ink">
+                              Paiement instantané TWINT / Wero
+                            </p>
+                            {drawerMyParticipation.directPaymentInstructions
+                              .twintPhone && (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
+                                  <span>
+                                    TWINT :{" "}
+                                    <strong className="font-mono text-ink">
+                                      {
+                                        drawerMyParticipation
+                                          .directPaymentInstructions.twintPhone
+                                      }
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "twint",
+                                        drawerMyParticipation
+                                          .directPaymentInstructions!.twintPhone!
+                                      )
+                                    }
+                                    className="font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "twint" ? "Copié ✓" : "Copier"}
+                                  </button>
+                                </div>
+                              )}
+                            {drawerMyParticipation.directPaymentInstructions
+                              .weroContact && (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-cream-dark bg-white px-3 py-2">
+                                  <span>
+                                    Wero :{" "}
+                                    <strong className="font-mono text-ink">
+                                      {
+                                        drawerMyParticipation
+                                          .directPaymentInstructions.weroContact
+                                      }
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyValue(
+                                        "wero",
+                                        drawerMyParticipation
+                                          .directPaymentInstructions!.weroContact!
+                                      )
+                                    }
+                                    className="font-semibold text-forest hover:underline"
+                                  >
+                                    {copiedField === "wero" ? "Copié ✓" : "Copier"}
+                                  </button>
+                                </div>
+                              )}
+                            <p className="text-[11px] text-muted">
+                              Pense à glisser la référence{" "}
+                              <strong className="font-mono text-ink">
+                                {drawerMyParticipation.paymentReference}
+                              </strong>{" "}
+                              dans le message du transfert.
+                            </p>
+                          </div>
+                        )}
 
                       {(() => {
                         const pot =
@@ -3031,7 +3039,7 @@ export function GuestListClient({
                     >
                       <Undo2 className="h-3.5 w-3.5" />
                       {drawerMyParticipation.participationType ===
-                      "full_reservation"
+                        "full_reservation"
                         ? "Annuler ma réservation (libérer pour un autre proche)"
                         : "Annuler ma participation"}
                     </button>
@@ -3238,7 +3246,7 @@ export function GuestListClient({
                                   : method === "twint_wero"
                                     ? "TWINT / Wero (paiement instantané)"
                                     : initialList.externalPotLabel ||
-                                      "Cagnotte externe des parents";
+                                    "Cagnotte externe des parents";
                               return (
                                 <label
                                   key={method}

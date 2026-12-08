@@ -1,0 +1,14 @@
+{
+  "name": "jolylist-awin-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Synchronisation nocturne en streaming des flux produits Awin vers Supabase public.merchant_offers",
+  "scripts": {
+    "sync": "node sync-awin.mjs",
+    "dry-run": "node sync-awin.mjs --file=./sample-awin.csv --dry-run"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.0"
+  }
+}

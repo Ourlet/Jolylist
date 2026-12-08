@@ -105,12 +105,28 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: giftRow, error: giftErr } = await auth.supabaseAdmin
+    let { data: giftRow, error: giftErr } = await auth.supabaseAdmin
       .from("gifts")
-      .select("id, list_id, title, merchant, price_cents, external_url, status")
+      .select("id, list_id, title, merchant, price_cents, external_url, status, ean")
       .eq("id", giftId)
       .eq("list_id", listId)
       .maybeSingle();
+
+    if (
+      giftErr &&
+      (giftErr.code === "42703" || /does not exist|column/i.test(giftErr.message))
+    ) {
+      const legacyGift = await auth.supabaseAdmin
+        .from("gifts")
+        .select("id, list_id, title, merchant, price_cents, external_url, status")
+        .eq("id", giftId)
+        .eq("list_id", listId)
+        .maybeSingle();
+      giftRow = legacyGift.data
+        ? { ...legacyGift.data, ean: null }
+        : null;
+      giftErr = legacyGift.error;
+    }
 
     if (giftErr || !giftRow) {
       return jsonUtf8({ ok: false, error: "Cadeau introuvable." }, 404);
@@ -130,6 +146,10 @@ export async function POST(request: Request) {
       sanitizePromptText(giftRow.merchant, 80) || "Boutique partenaire";
     const priceCents = Math.max(100, Number(giftRow.price_cents ?? 100));
     const externalUrl = isSafeHttpsProductUrl(giftRow.external_url) ?? null;
+    const ean =
+      typeof (giftRow as { ean?: unknown }).ean === "string"
+        ? (giftRow as { ean: string }).ean
+        : null;
 
     const result = await compareGiftPricesWithCache(auth.supabaseAdmin, {
       listId,
@@ -139,6 +159,7 @@ export async function POST(request: Request) {
       merchant,
       priceCents,
       externalUrl,
+      ean,
     });
 
     return jsonUtf8({

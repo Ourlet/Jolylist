@@ -279,28 +279,44 @@ export async function savePublishedList(
         };
       }
 
-      const giftRows = payload.gifts.map((gift, index) => ({
+      const baseGiftRows = payload.gifts.map((g, index) => ({
         list_id: insertedList.id,
         position: index,
         source:
-          gift.id.startsWith("url-") ||
-          gift.category === "Lien choisi par le parent"
+          g.id.startsWith("url-") ||
+          g.category === "Lien choisi par le parent"
             ? "parent_url"
             : "ai_curated",
-        title: gift.title,
-        category: gift.category,
-        price_cents: Math.round(gift.price * 100),
-        merchant: gift.merchant,
-        external_url: toSafeHttpsUrl(gift.externalUrl),
+        title: g.title,
+        category: g.category,
+        price_cents: Math.round(g.price * 100),
+        merchant: g.merchant,
+        external_url: toSafeHttpsUrl(g.externalUrl),
         image_url:
-          toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
-        why_ideal: gift.whyIdeal,
+          toSafeImageSrc(g.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox,
+        why_ideal: g.whyIdeal,
         status: "available",
       }));
 
-      const { error: giftsError } = await client
+      const extendedGiftRows = payload.gifts.map((g, index) => ({
+        ...baseGiftRows[index],
+        ean:
+          typeof g.ean === "string" && /^\d{8,14}$/.test(g.ean.trim())
+            ? g.ean.trim()
+            : null,
+      }));
+
+      let { error: giftsError } = await client
         .from("gifts")
-        .insert(giftRows);
+        .insert(extendedGiftRows);
+      if (
+        giftsError &&
+        (giftsError.code === "42703" ||
+          /does not exist|column/i.test(giftsError.message))
+      ) {
+        const retry = await client.from("gifts").insert(baseGiftRows);
+        giftsError = retry.error;
+      }
       if (giftsError) {
         console.error("savePublishedList gifts insert error:", giftsError.message);
         return {
@@ -1418,6 +1434,7 @@ export async function addGiftToSupabaseList(
     price: number;
     imageUrl: string;
     externalUrl?: string;
+    ean?: string | null;
     category?: string;
     whyIdeal?: string;
     position?: number;
@@ -1430,7 +1447,7 @@ export async function addGiftToSupabaseList(
   const trimmedUrl = toSafeHttpsUrl(gift.externalUrl);
   const safeImageUrl =
     toSafeImageSrc(gift.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox;
-  const { error } = await client.from("gifts").insert({
+  const baseGiftInsert = {
     list_id: listId,
     position: gift.position ?? 0,
     source: gift.source ?? (trimmedUrl ? "parent_url" : "ai_curated"),
@@ -1448,7 +1465,22 @@ export async function addGiftToSupabaseList(
         ? "Cadeau identifié directement par le parent."
         : "Cadeau ajouté depuis le tableau de bord parent."),
     status: "available",
-  });
+  };
+  const cleanEan =
+    typeof gift.ean === "string" && /^\d{8,14}$/.test(gift.ean.trim())
+      ? gift.ean.trim()
+      : null;
+
+  let { error } = await client
+    .from("gifts")
+    .insert({ ...baseGiftInsert, ean: cleanEan });
+  if (
+    error &&
+    (error.code === "42703" || /does not exist|column/i.test(error.message))
+  ) {
+    const retry = await client.from("gifts").insert(baseGiftInsert);
+    error = retry.error;
+  }
 
   if (error) return { ok: false, error: error.message };
   return { ok: true };

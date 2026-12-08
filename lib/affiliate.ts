@@ -104,6 +104,7 @@ function isAlreadyAffiliatedUrl(parsed: URL): boolean {
     host.endsWith(".skimresources.com") ||
     host === "www.awin1.com" ||
     host === "awin1.com" ||
+    host.endsWith(".awin1.com") ||
     host === "track.effiliation.com"
   ) {
     return true;
@@ -160,6 +161,7 @@ export function buildAffiliateUrl(
   // 2. Liens déjà affiliés (catalogue éditorial ou réseau partenaire explicite)
   if (
     host === "awin1.com" ||
+    host.endsWith(".awin1.com") ||
     (parsed.searchParams.has("awc") && isKnownAwinMerchantDomain(host))
   ) {
     return { url: parsed.toString(), network: "awin" };

@@ -1,21 +1,40 @@
 import type { MetadataRoute } from "next";
 import { LEGAL_CONFIG } from "@/lib/legal-config";
+import { fetchPublishedSeoGuideSlugs } from "@/lib/seo-guides";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date("2026-12-01T00:00:00.000Z");
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const staticDate = new Date("2026-12-01T00:00:00.000Z");
+  const guideSlugs = await fetchPublishedSeoGuideSlugs();
+
+  const guideEntries: MetadataRoute.Sitemap = guideSlugs.map((item) => {
+    const parsed = new Date(item.updatedAt);
+    return {
+      url: `${LEGAL_CONFIG.appUrl}/idees-cadeaux/${encodeURIComponent(item.slug)}`,
+      lastModified: Number.isNaN(parsed.getTime()) ? staticDate : parsed,
+      changeFrequency: "weekly",
+      priority: 0.8,
+    };
+  });
 
   return [
     {
       url: `${LEGAL_CONFIG.appUrl}/`,
-      lastModified,
+      lastModified: staticDate,
       changeFrequency: "weekly",
       priority: 1,
     },
     {
       url: `${LEGAL_CONFIG.appUrl}/liste/demo`,
-      lastModified,
+      lastModified: staticDate,
       changeFrequency: "monthly",
       priority: 0.7,
     },
+    {
+      url: `${LEGAL_CONFIG.appUrl}/idees-cadeaux`,
+      lastModified: new Date(),
+      changeFrequency: "weekly",
+      priority: 0.9,
+    },
+    ...guideEntries,
   ];
 }

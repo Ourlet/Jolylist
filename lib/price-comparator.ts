@@ -5,6 +5,7 @@ import {
   type ComparedOffer,
   type PurchaseProposal,
 } from "@/lib/concierge";
+import { findComparableOffers } from "@/lib/merchant-catalog";
 import { sourceVerifiedOffersForGift } from "@/lib/product-sourcing";
 import {
   isSafeHttpsProductUrl,
@@ -22,6 +23,12 @@ export interface CompareGiftInput {
   merchant: string;
   priceCents: number;
   externalUrl?: string | null;
+  ean?: string | null;
+}
+
+function isAmazonDomainUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  return /(?:^|\.|\/\/)(?:www\.)?amazon\.[a-z.]{2,6}(?:\/|$|:)/i.test(rawUrl);
 }
 
 export interface CompareGiftResult {
@@ -200,6 +207,7 @@ function extractOfferPriceFromNode(offerNode: unknown): number | undefined {
 function extractProductFromJsonLd(html: string): {
   title?: string;
   price?: number;
+  inStockConfirmed: boolean;
 } {
   const lowerHtml = html.toLowerCase();
   let searchPos = 0;
@@ -252,34 +260,46 @@ function extractProductFromJsonLd(html: string): {
             : [];
 
         const inStockPrices: number[] = [];
-        const allPrices: number[] = [];
+        const otherAvailablePrices: number[] = [];
         for (const o of rawOffers.slice(0, 50)) {
           const p = extractOfferPriceFromNode(o);
           if (p === undefined) continue;
-          allPrices.push(p);
           const avail =
             o && typeof o === "object"
               ? String((o as Record<string, unknown>).availability ?? "")
               : "";
-          if (!avail || /instock/i.test(avail)) {
+          if (/(outofstock|discontinued|soldout)/i.test(avail)) {
+            continue;
+          }
+          if (/instock/i.test(avail)) {
             inStockPrices.push(p);
+          } else if (!avail) {
+            otherAvailablePrices.push(p);
           }
         }
 
-        const chosenPrice =
-          inStockPrices.length > 0
-            ? Math.min(...inStockPrices)
-            : allPrices.length > 0
-              ? Math.min(...allPrices)
-              : undefined;
+        if (inStockPrices.length > 0) {
+          return {
+            title,
+            price: Math.min(...inStockPrices),
+            inStockConfirmed: true,
+          };
+        }
+        if (otherAvailablePrices.length > 0) {
+          return {
+            title,
+            price: Math.min(...otherAvailablePrices),
+            inStockConfirmed: false,
+          };
+        }
 
-        return { title, price: chosenPrice };
+        return { title, inStockConfirmed: false };
       }
     } catch {
       // Ignorer un bloc JSON-LD malformé
     }
   }
-  return {};
+  return { inStockConfirmed: false };
 }
 
 function readMetaAttribute(tag: string, attrName: string): string | null {
@@ -351,53 +371,41 @@ function extractHtmlTitle(html: string): string | null {
   return clean || null;
 }
 
-function extractAmazonPrimaryPrice(html: string): number | undefined {
-  const scopeMatch =
-    html.match(
-      /id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,6000}/i
-    ) ??
-    html.match(/id=["']corePrice_feature_div["'][\s\S]{0,6000}/i) ??
-    html.match(/class=["'][^"']*priceToPay[^"']*["'][\s\S]{0,1500}/i);
-
-  const scope = scopeMatch?.[0] ?? "";
-  if (!scope) return undefined;
-
-  const offscreen = scope.match(
-    /<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([^<]{1,40})\s*<\/span>/i
-  );
-  if (offscreen?.[1] && !/[$£]/.test(offscreen[1])) {
-    const parsed = parsePriceNumber(offscreen[1]);
-    if (parsed !== undefined && parsed >= 1 && parsed < 50_000) {
-      return parsed;
-    }
+/**
+ * Extrait le prix réel en EUR depuis un bloc JSON-LD `schema.org/Product` confirmé `InStock`
+ * sur une page non-Amazon.
+ */
+export function extractVerifiedJsonLdPriceFromHtml(
+  html: string,
+  url?: string
+): number | undefined {
+  if (url && isAmazonDomainUrl(url)) {
+    return undefined;
   }
-
-  const whole = scope.match(
-    /<span[^>]*class=["'][^"']*a-price-whole[^"']*["'][^>]*>\s*(\d[\d\s\u00A0]*)/i
-  );
-  if (whole?.[1]) {
-    const fraction = scope.match(
-      /<span[^>]*class=["'][^"']*a-price-fraction[^"']*["'][^>]*>\s*(\d{1,2})/i
-    );
-    const wholeDigits = whole[1].replace(/[^\d]/g, "");
-    const fracDigits = (fraction?.[1] ?? "00").padEnd(2, "0").slice(0, 2);
-    const val = Number.parseFloat(`${wholeDigits}.${fracDigits}`);
-    if (Number.isFinite(val) && val >= 1 && val < 50_000) {
-      return Math.round(val * 100) / 100;
-    }
+  const ld = extractProductFromJsonLd(html);
+  if (
+    ld.inStockConfirmed &&
+    ld.price !== undefined &&
+    Number.isFinite(ld.price) &&
+    ld.price > 0 &&
+    ld.price < 50_000
+  ) {
+    return ld.price;
   }
-
   return undefined;
 }
 
 /**
- * Extrait le prix réel en EUR depuis les données structurées d'une page produit
- * (JSON-LD `schema.org/Product`, balises meta, puis `corePrice` / `a-offscreen` Amazon).
+ * Extrait le prix réel en EUR depuis les données structurées d'une page produit non-Amazon
+ * (JSON-LD `schema.org/Product` puis balises meta). Ne scrape jamais Amazon.
  */
 export function extractStructuredPriceFromHtml(
   html: string,
   url?: string
 ): number | undefined {
+  if (url && isAmazonDomainUrl(url)) {
+    return undefined;
+  }
   const ldPrice = extractProductFromJsonLd(html).price;
   if (ldPrice !== undefined && Number.isFinite(ldPrice) && ldPrice > 0 && ldPrice < 50_000) {
     return ldPrice;
@@ -405,14 +413,6 @@ export function extractStructuredPriceFromHtml(
   const metaPrice = extractMetaTagPrice(html);
   if (metaPrice !== undefined && Number.isFinite(metaPrice) && metaPrice > 0 && metaPrice < 50_000) {
     return metaPrice;
-  }
-  const looksLikeAmazon =
-    (url && /(?:^|\.)amazon\.fr\b/i.test(url)) ||
-    /corePriceDisplay_desktop_feature_div|corePrice_feature_div|priceToPay/i.test(
-      html
-    );
-  if (looksLikeAmazon) {
-    return extractAmazonPrimaryPrice(html);
   }
   return undefined;
 }
@@ -471,11 +471,23 @@ async function verifyOfferOnTargetPage(
   targetPriceEuros: number
 ): Promise<ComparedOffer | null> {
   if (!offer.url) {
-    if (offer.priceEuros < targetPriceEuros * 0.45) {
+    if (offer.priceEuros > 0 && offer.priceEuros < targetPriceEuros * 0.45) {
       return null;
     }
     return {
       ...offer,
+      priceVerified: false,
+      verifiedAt: null,
+    };
+  }
+
+  // Conformité Amazon Partenaires : ne jamais scraper amazon.* pour en extraire un prix
+  if (isAmazonDomainUrl(offer.url)) {
+    return {
+      merchant: offer.merchant || "Amazon",
+      priceEuros: 0,
+      url: offer.url,
+      inStock: true,
       priceVerified: false,
       verifiedAt: null,
     };
@@ -493,10 +505,12 @@ async function verifyOfferOnTargetPage(
         BOT_WALL_PATTERNS.some((pat) => pat.test(pageTitle!));
 
       if (!isBotWall) {
-        const structuredPrice = extractStructuredPriceFromHtml(
-          fetched.html,
-          fetched.finalUrl || offer.url
-        );
+        const structuredPrice =
+          ld.price ??
+          extractStructuredPriceFromHtml(
+            fetched.html,
+            fetched.finalUrl || offer.url
+          );
         if (
           !isPageCoherentWithGift(
             giftTitle,
@@ -509,18 +523,19 @@ async function verifyOfferOnTargetPage(
         }
 
         if (
-          structuredPrice !== undefined &&
-          Number.isFinite(structuredPrice) &&
-          structuredPrice > 0 &&
-          structuredPrice < 50_000
+          ld.inStockConfirmed &&
+          ld.price !== undefined &&
+          Number.isFinite(ld.price) &&
+          ld.price > 0 &&
+          ld.price < 50_000
         ) {
-          if (targetPriceEuros > 1 && structuredPrice < targetPriceEuros * 0.25) {
+          if (targetPriceEuros > 1 && ld.price < targetPriceEuros * 0.25) {
             return null;
           }
           const verifiedAt = new Date().toISOString();
           return {
             ...offer,
-            priceEuros: structuredPrice,
+            priceEuros: ld.price,
             priceVerified: true,
             verifiedAt,
           };
@@ -531,7 +546,7 @@ async function verifyOfferOnTargetPage(
     // Basculer en mode lien non vérifié ci-dessous
   }
 
-  if (offer.priceEuros < targetPriceEuros * 0.45) {
+  if (offer.priceEuros > 0 && offer.priceEuros < targetPriceEuros * 0.45) {
     return null;
   }
 
@@ -577,16 +592,21 @@ function normalizeCachedOffers(rawOffers: unknown): {
     }
     const merchant = sanitizePromptText(raw.merchant, 60);
     const priceEuros = Number(raw.priceEuros);
-    if (!merchant || !Number.isFinite(priceEuros) || priceEuros <= 0) continue;
+    const isVerified = raw.priceVerified === true;
+    if (
+      !merchant ||
+      !Number.isFinite(priceEuros) ||
+      (isVerified ? priceEuros <= 0 : priceEuros < 0)
+    ) {
+      continue;
+    }
     clean.push({
       merchant,
       priceEuros: Math.round(priceEuros * 100) / 100,
       url: isSafeHttpsProductUrl(raw.url) ?? null,
       inStock: raw.inStock !== false,
-      ...(raw.isRecommended && raw.priceVerified === true
-        ? { isRecommended: true }
-        : {}),
-      priceVerified: raw.priceVerified === true,
+      ...(raw.isRecommended && isVerified ? { isRecommended: true } : {}),
+      priceVerified: isVerified,
       verifiedAt: typeof raw.verifiedAt === "string" ? raw.verifiedAt : null,
     });
   }
@@ -648,7 +668,10 @@ export async function compareGiftPricesWithCache(
   const { offers: rawNormalizedCached, hasLegacyUnverifiedSchema } =
     normalizeCachedOffers(rawCachedOffers);
   const cachedOffers = rawNormalizedCached.filter(
-    (o) => priceEuros <= 1 || o.priceEuros >= priceEuros * 0.25
+    (o) =>
+      o.priceVerified !== true ||
+      priceEuros <= 1 ||
+      o.priceEuros >= priceEuros * 0.25
   );
   const hasVerifiedCachedOffer = cachedOffers.some(
     (o) => o.priceVerified === true && o.inStock !== false && o.priceEuros > 0
@@ -727,20 +750,16 @@ export async function compareGiftPricesWithCache(
     };
   }
 
-  // 2. Cache miss : sourcing unifié en temps réel (affiliate_products Awin/Amazon + Google Shopping + Amazon PA-API)
+  // 2. Cache miss : Option B (`public.merchant_offers` Awin par EAN ou titre strict) puis repli unifié/n8n
   let source = "concierge-fallback";
   let n8nData: N8nPurchaseAgentResponse | null = null;
 
-  const unified = await sourceVerifiedOffersForGift({
-    giftTitle: input.giftTitle,
-    targetPriceEuros: priceEuros,
-    supabaseClient: supabaseAdmin,
+  const catalogOffers = await findComparableOffers({
+    ean: input.ean ?? null,
+    title: input.giftTitle,
+    referencePriceCents: safePriceCents,
+    currency: "EUR",
   });
-
-  const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
-  const hasN8nWebhook = Boolean(
-    webhookUrl && !webhookUrl.includes("votre-instance-n8n")
-  );
 
   const nowIso = new Date().toISOString();
   const safeCallerUrl = isSafeHttpsProductUrl(input.externalUrl) ?? null;
@@ -748,19 +767,16 @@ export async function compareGiftPricesWithCache(
   let finalOffers: ComparedOffer[] = [];
   let rawProposal: PurchaseProposal;
 
-  if (
-    unified.offers.length >= 2 ||
-    (unified.offers.length >= 1 && !hasN8nWebhook)
-  ) {
-    source = "unified-sourcing";
-    const mergedOffers: ComparedOffer[] = [...unified.offers];
-    const hasParentMerchant = mergedOffers.some(
+  if (catalogOffers.length > 0) {
+    source = "merchant-catalog";
+    const mergedOffers: ComparedOffer[] = [...catalogOffers];
+    const hasCallerMerchant = mergedOffers.some(
       (o) => o.merchant.toLowerCase() === input.merchant.trim().toLowerCase()
     );
-    if (!hasParentMerchant && input.merchant.trim()) {
+    if (!hasCallerMerchant && safeCallerUrl && input.merchant.trim()) {
       mergedOffers.push({
         merchant: input.merchant,
-        priceEuros,
+        priceEuros: isAmazonDomainUrl(safeCallerUrl) ? 0 : priceEuros,
         url: safeCallerUrl,
         inStock: true,
         priceVerified: false,
@@ -771,112 +787,181 @@ export async function compareGiftPricesWithCache(
       ...o,
       isRecommended: false,
     }));
-    const bestUnified = unified.offers[0];
+    const bestCatalog = catalogOffers[0];
     rawProposal = {
       checkedAt: nowIso,
       source,
-      recommendedMerchant: bestUnified.merchant,
-      recommendedPriceEuros: bestUnified.priceEuros,
-      recommendedUrl: bestUnified.url,
+      recommendedMerchant: bestCatalog.merchant,
+      recommendedPriceEuros: bestCatalog.priceEuros,
+      recommendedUrl: bestCatalog.url,
       savingsEuros: 0,
       stockConfirmed: true,
       badge: "Prix vérifiés",
-      agentLogDetail: `Offres vérifiées en temps réel (${unified.offers.length} boutique(s) en stock) pour « ${input.giftTitle} ».`,
+      agentLogDetail: `Offres certifiées catalogue Awin (${catalogOffers.length} boutique(s) en stock) pour « ${input.giftTitle} ».`,
       offers: finalOffers,
     };
   } else {
-    if (hasN8nWebhook && webhookUrl) {
-      try {
-        const upstream = await fetch(webhookUrl, {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            "Content-Type": "application/json",
-            ...(process.env.N8N_WEBHOOK_SECRET
-              ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
-              : {}),
-          },
-          body: JSON.stringify({
-            listId: input.listId,
-            listTitle: input.listTitle,
-            giftId: input.giftId,
-            giftTitle: input.giftTitle,
-            merchant: input.merchant,
-            priceEuros,
-            externalUrl: input.externalUrl ?? null,
-          }),
-          signal: AbortSignal.timeout(25000),
-        });
-
-        if (upstream.ok) {
-          n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
-          source = "n8n-purchase-agent";
-        }
-      } catch {
-        // Repli propre si le serveur n8n est indisponible
-      }
-    }
-
-    rawProposal = buildStructuredProposal({
+    const unified = await sourceVerifiedOffersForGift({
       giftTitle: input.giftTitle,
       targetPriceEuros: priceEuros,
-      defaultMerchant: input.merchant,
-      defaultUrl: input.externalUrl ?? null,
-      source,
-      verifiedMerchant: n8nData?.verifiedMerchant ?? input.merchant,
-      verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
-      verifiedUrl: n8nData?.verifiedUrl ?? input.externalUrl ?? null,
-      stockConfirmed: n8nData?.stockConfirmed ?? true,
-      badge: n8nData?.badge ?? "Prix comparés",
-      agentLogDetail: n8nData?.agentLogDetail,
-      comparedOffers: n8nData?.comparedOffers,
+      ean: input.ean ?? null,
+      supabaseClient: supabaseAdmin,
     });
 
-    // Vérification réelle sur les pages cibles (JSON-LD Product / meta price + anti-accessoire)
-    const verifiedResults = await Promise.all(
-      rawProposal.offers.map((offer) =>
-        verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
+    const verifiedUnified = await Promise.all(
+      unified.offers.map((offer) =>
+        offer.priceVerified
+          ? Promise.resolve(offer)
+          : verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
       )
     );
-    const mergedByMerchant = new Map<string, ComparedOffer>();
-    for (const offer of [
-      ...unified.offers,
-      ...verifiedResults.filter((o): o is ComparedOffer => Boolean(o)),
-    ]) {
-      const key = offer.merchant.toLowerCase();
-      const prev = mergedByMerchant.get(key);
-      if (
-        !prev ||
-        (offer.priceVerified && !prev.priceVerified) ||
-        (offer.priceVerified === prev.priceVerified &&
-          offer.priceEuros < prev.priceEuros)
-      ) {
-        mergedByMerchant.set(key, { ...offer, isRecommended: false });
-      }
-    }
+    const cleanedUnified = sortOffersByVerification(
+      verifiedUnified.filter((o): o is ComparedOffer => Boolean(o))
+    );
+    const verifiedUnifiedCount = cleanedUnified.filter(
+      (o) => o.priceVerified === true && o.inStock !== false
+    ).length;
 
-    const filteredOffers = sortOffersByVerification(
-      Array.from(mergedByMerchant.values())
+    const webhookUrl = process.env.N8N_PURCHASE_AGENT_WEBHOOK_URL?.trim();
+    const hasN8nWebhook = Boolean(
+      webhookUrl && !webhookUrl.includes("votre-instance-n8n")
     );
 
-    if (unified.offers.length > 0 && source !== "n8n-purchase-agent") {
+    if (
+      verifiedUnifiedCount >= 2 ||
+      (cleanedUnified.length >= 1 && !hasN8nWebhook)
+    ) {
       source = "unified-sourcing";
-    }
-
-    // Toujours conserver au moins l'offre parent d'origine en secours si toutes ont été filtrées
-    finalOffers =
-      filteredOffers.length > 0
-        ? filteredOffers
-        : [
-            {
+      const mergedOffers: ComparedOffer[] = [...cleanedUnified];
+      const hasParentMerchant = mergedOffers.some(
+        (o) => o.merchant.toLowerCase() === input.merchant.trim().toLowerCase()
+      );
+      if (!hasParentMerchant && input.merchant.trim()) {
+        mergedOffers.push({
+          merchant: input.merchant,
+          priceEuros: isAmazonDomainUrl(safeCallerUrl) ? 0 : priceEuros,
+          url: safeCallerUrl,
+          inStock: true,
+          priceVerified: false,
+          verifiedAt: null,
+        });
+      }
+      finalOffers = sortOffersByVerification(mergedOffers).map((o) => ({
+        ...o,
+        isRecommended: false,
+      }));
+      const bestUnified =
+        finalOffers.find((o) => o.priceVerified === true) ?? finalOffers[0];
+      rawProposal = {
+        checkedAt: nowIso,
+        source,
+        recommendedMerchant: bestUnified?.merchant ?? input.merchant,
+        recommendedPriceEuros: bestUnified?.priceEuros || priceEuros,
+        recommendedUrl: bestUnified?.url ?? safeCallerUrl,
+        savingsEuros: 0,
+        stockConfirmed: true,
+        badge:
+          verifiedUnifiedCount > 0 ? "Prix vérifiés" : "Boutiques comparées",
+        agentLogDetail:
+          verifiedUnifiedCount > 0
+            ? `Offres vérifiées en temps réel (${verifiedUnifiedCount} boutique(s) certifiée(s)) pour « ${input.giftTitle} ».`
+            : `Liens marchands trouvés (${finalOffers.length} boutique(s)) pour « ${input.giftTitle} ».`,
+        offers: finalOffers,
+      };
+    } else {
+      if (hasN8nWebhook && webhookUrl) {
+        try {
+          const upstream = await fetch(webhookUrl, {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              ...(process.env.N8N_WEBHOOK_SECRET
+                ? { "x-cadeaubot-secret": process.env.N8N_WEBHOOK_SECRET }
+                : {}),
+            },
+            body: JSON.stringify({
+              listId: input.listId,
+              listTitle: input.listTitle,
+              giftId: input.giftId,
+              giftTitle: input.giftTitle,
               merchant: input.merchant,
               priceEuros,
-              url: safeCallerUrl,
-              inStock: true,
-              priceVerified: false,
-              verifiedAt: null,
-            },
-          ];
+              externalUrl: input.externalUrl ?? null,
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+
+          if (upstream.ok) {
+            n8nData = (await upstream.json()) as N8nPurchaseAgentResponse;
+            source = "n8n-purchase-agent";
+          }
+        } catch {
+          // Repli propre si le serveur n8n est indisponible
+        }
+      }
+
+      rawProposal = buildStructuredProposal({
+        giftTitle: input.giftTitle,
+        targetPriceEuros: priceEuros,
+        defaultMerchant: input.merchant,
+        defaultUrl: input.externalUrl ?? null,
+        source,
+        verifiedMerchant: n8nData?.verifiedMerchant ?? input.merchant,
+        verifiedPriceEuros: n8nData?.verifiedPriceEuros ?? priceEuros,
+        verifiedUrl: n8nData?.verifiedUrl ?? input.externalUrl ?? null,
+        stockConfirmed: n8nData?.stockConfirmed ?? true,
+        badge: n8nData?.badge ?? "Prix comparés",
+        agentLogDetail: n8nData?.agentLogDetail,
+        comparedOffers: n8nData?.comparedOffers,
+      });
+
+      // Vérification réelle sur les pages cibles (JSON-LD Product InStock uniquement, jamais Amazon)
+      const verifiedResults = await Promise.all(
+        rawProposal.offers.map((offer) =>
+          verifyOfferOnTargetPage(offer, input.giftTitle, priceEuros)
+        )
+      );
+      const mergedByMerchant = new Map<string, ComparedOffer>();
+      for (const offer of [
+        ...cleanedUnified,
+        ...verifiedResults.filter((o): o is ComparedOffer => Boolean(o)),
+      ]) {
+        const key = offer.merchant.toLowerCase();
+        const prev = mergedByMerchant.get(key);
+        if (
+          !prev ||
+          (offer.priceVerified && !prev.priceVerified) ||
+          (offer.priceVerified === prev.priceVerified &&
+            offer.priceEuros < prev.priceEuros)
+        ) {
+          mergedByMerchant.set(key, { ...offer, isRecommended: false });
+        }
+      }
+
+      const filteredOffers = sortOffersByVerification(
+        Array.from(mergedByMerchant.values())
+      );
+
+      if (cleanedUnified.length > 0 && source !== "n8n-purchase-agent") {
+        source = "unified-sourcing";
+      }
+
+      // Toujours conserver au moins l'offre parent d'origine en secours si toutes ont été filtrées
+      finalOffers =
+        filteredOffers.length > 0
+          ? filteredOffers
+          : [
+              {
+                merchant: input.merchant,
+                priceEuros: isAmazonDomainUrl(safeCallerUrl) ? 0 : priceEuros,
+                url: safeCallerUrl,
+                inStock: true,
+                priceVerified: false,
+                verifiedAt: null,
+              },
+            ];
+    }
   }
 
   const firstVerifiedIdx = finalOffers.findIndex(
@@ -915,10 +1000,11 @@ export async function compareGiftPricesWithCache(
     offers: finalOffers,
   };
 
-  // Ne mettre en cache mutualisé QUE les offres issues du sourcing unifié ou de l'agent n8n et vérifiées,
+  // Ne mettre en cache mutualisé QUE les offres issues du catalogue Awin, du sourcing unifié ou de l'agent n8n et vérifiées,
   // jamais les données fournies par l'appelant (`defaultUrl` / `targetPriceEuros`).
   const cacheableOffers: ComparedOffer[] = (() => {
     if (
+      source !== "merchant-catalog" &&
       source !== "unified-sourcing" &&
       (source !== "n8n-purchase-agent" || !n8nData)
     ) {
@@ -1017,13 +1103,28 @@ export async function compareAvailableListGifts(
   listId: string,
   listTitle: string
 ): Promise<{ count: number }> {
-  const { data: gifts } = await supabaseAdmin
+  const { data: initialGifts, error: giftsErr } = await supabaseAdmin
     .from("gifts")
-    .select("id, title, merchant, price_cents, external_url")
+    .select("id, title, merchant, price_cents, external_url, ean")
     .eq("list_id", listId)
     .in("status", ["available", "funding"])
     .order("position", { ascending: true })
     .limit(10);
+
+  let gifts = initialGifts;
+  if (
+    giftsErr &&
+    (giftsErr.code === "42703" || /does not exist|column/i.test(giftsErr.message))
+  ) {
+    const legacy = await supabaseAdmin
+      .from("gifts")
+      .select("id, title, merchant, price_cents, external_url")
+      .eq("list_id", listId)
+      .in("status", ["available", "funding"])
+      .order("position", { ascending: true })
+      .limit(10);
+    gifts = (legacy.data ?? []).map((row) => ({ ...row, ean: null }));
+  }
 
   const rows = gifts ?? [];
   if (rows.length === 0) {
@@ -1050,6 +1151,7 @@ export async function compareAvailableListGifts(
           merchant: sanitizePromptText(row.merchant, 80) || "Boutique partenaire",
           priceCents: Number(row.price_cents ?? 100),
           externalUrl: isSafeHttpsProductUrl(row.external_url) ?? null,
+          ean: typeof row.ean === "string" ? row.ean : null,
         });
         fulfilledCount += 1;
       } catch {

@@ -910,6 +910,7 @@ export function ParentListDetailClient({
         price: suggestion.price,
         imageUrl: suggestion.imageUrl,
         externalUrl: suggestion.externalUrl,
+        ean: suggestion.ean ?? null,
         category: suggestion.category,
         whyIdeal: suggestion.whyIdeal,
         position: list.gifts.length,
@@ -1909,7 +1910,14 @@ export function ParentListDetailClient({
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {filteredGifts.map((gift) => {
+                const hasVerifiedComparison = gift.comparedOffers.some(
+                  (o) =>
+                    o.priceVerified === true &&
+                    o.inStock !== false &&
+                    o.priceEuros > 0
+                );
                 const hasSavings =
+                  hasVerifiedComparison &&
                   typeof gift.bestPriceEuros === "number" &&
                   gift.bestPriceEuros > 0 &&
                   gift.bestPriceEuros < gift.price - 0.01;

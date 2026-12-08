@@ -330,7 +330,14 @@ export function ParentListCard({
 
   const totalSavingsEuros = useMemo(() => {
     const sum = list.gifts.reduce((acc, g) => {
+      const hasVerifiedOffer = g.comparedOffers.some(
+        (o) =>
+          o.priceVerified === true &&
+          o.inStock !== false &&
+          o.priceEuros > 0
+      );
       if (
+        hasVerifiedOffer &&
         typeof g.bestPriceEuros === "number" &&
         g.bestPriceEuros > 0 &&
         g.bestPriceEuros < g.price - 0.01
@@ -1083,6 +1090,7 @@ export function ParentListCard({
         price: suggestion.price,
         imageUrl: suggestion.imageUrl,
         externalUrl: suggestion.externalUrl,
+        ean: suggestion.ean ?? null,
         category: suggestion.category,
         whyIdeal: suggestion.whyIdeal,
         position: list.gifts.length,
@@ -1962,7 +1970,14 @@ export function ParentListCard({
               {filteredGifts.map((gift) => {
                 const giftLogs = list.agentLogs.filter((l) => l.giftId === gift.id);
                 const busy = isKeyBusy(gift.id);
+                const hasVerifiedComparison = gift.comparedOffers.some(
+                  (o) =>
+                    o.priceVerified === true &&
+                    o.inStock !== false &&
+                    o.priceEuros > 0
+                );
                 const hasSavings =
+                  hasVerifiedComparison &&
                   typeof gift.bestPriceEuros === "number" &&
                   gift.bestPriceEuros > 0 &&
                   gift.bestPriceEuros < gift.price - 0.01;
