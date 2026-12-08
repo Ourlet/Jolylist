@@ -10,6 +10,32 @@ interface SeoGuidesHubClientProps {
   guides: SeoGiftGuide[];
 }
 
+const AGE_BUCKETS = [
+  { id: "0-2", label: "0–2 ans (Bébé)", min: 0, max: 2 },
+  { id: "3-5", label: "3–5 ans (Maternelle)", min: 3, max: 5 },
+  { id: "6-8", label: "6–8 ans (Primaire)", min: 6, max: 8 },
+  { id: "9-12", label: "9–12 ans (Pré-ado)", min: 9, max: 12 },
+] as const;
+
+function parseAgeInterval(
+  ageRange: string
+): { min: number; max: number } | null {
+  const nums = Array.from(ageRange.matchAll(/\d{1,2}/g))
+    .map((m) => Number.parseInt(m[0], 10))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n <= 18);
+  if (nums.length === 0) return null;
+  if (nums.length === 1) return { min: nums[0], max: nums[0] };
+  return { min: Math.min(...nums), max: Math.max(...nums) };
+}
+
+function matchesAgeBucket(ageRange: string, bucketId: string): boolean {
+  const bucket = AGE_BUCKETS.find((b) => b.id === bucketId);
+  if (!bucket) return true;
+  const interval = parseAgeInterval(ageRange);
+  if (!interval) return false;
+  return interval.min <= bucket.max && interval.max >= bucket.min;
+}
+
 export function SeoGuidesHubClient({ guides }: SeoGuidesHubClientProps) {
   const [occasionFilter, setOccasionFilter] = useState<string>("all");
   const [ageFilter, setAgeFilter] = useState<string>("all");
@@ -19,9 +45,10 @@ export function SeoGuidesHubClient({ guides }: SeoGuidesHubClientProps) {
     return uniq;
   }, [guides]);
 
-  const ageOptions = useMemo(() => {
-    const uniq = Array.from(new Set(guides.map((g) => g.ageRange)));
-    return uniq;
+  const availableAgeBuckets = useMemo(() => {
+    return AGE_BUCKETS.filter((bucket) =>
+      guides.some((g) => matchesAgeBucket(g.ageRange, bucket.id))
+    );
   }, [guides]);
 
   const filtered = useMemo(() => {
@@ -29,7 +56,7 @@ export function SeoGuidesHubClient({ guides }: SeoGuidesHubClientProps) {
       if (occasionFilter !== "all" && g.occasion !== occasionFilter) {
         return false;
       }
-      if (ageFilter !== "all" && g.ageRange !== ageFilter) {
+      if (ageFilter !== "all" && !matchesAgeBucket(g.ageRange, ageFilter)) {
         return false;
       }
       return true;
@@ -114,19 +141,19 @@ export function SeoGuidesHubClient({ guides }: SeoGuidesHubClientProps) {
           >
             Tous les âges
           </button>
-          {ageOptions.map((age) => (
+          {availableAgeBuckets.map((bucket) => (
             <button
-              key={age}
+              key={bucket.id}
               type="button"
-              onClick={() => setAgeFilter(age)}
+              onClick={() => setAgeFilter(bucket.id)}
               className={cn(
                 "rounded-full border px-3 py-1 text-xs font-semibold transition",
-                ageFilter === age
+                ageFilter === bucket.id
                   ? "border-terracotta bg-terracotta text-white"
                   : "border-cream-dark bg-cream/60 text-ink hover:border-terracotta"
               )}
             >
-              {age}
+              {bucket.label}
             </button>
           ))}
         </div>
