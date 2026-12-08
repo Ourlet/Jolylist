@@ -5,6 +5,9 @@ export interface SeoGiftIdea {
   estimatedPriceEur: number;
   whyIdeal: string;
   searchQuery: string;
+  productUrl?: string | null;
+  imageUrl?: string | null;
+  merchantName?: string | null;
 }
 
 export interface SeoFaqItem {

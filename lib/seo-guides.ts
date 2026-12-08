@@ -45,6 +45,21 @@ function getSeoReadClient(): SupabaseClient | null {
   });
 }
 
+function sanitizeSafeHttpsUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === "localhost" || host.endsWith(".local")) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function mapRawGuide(raw: Record<string, unknown>): SeoGiftGuide | null {
   const id = typeof raw.id === "string" ? raw.id : "";
   const slug = typeof raw.slug === "string" ? raw.slug.trim() : "";
@@ -81,6 +96,11 @@ function mapRawGuide(raw: Record<string, unknown>): SeoGiftGuide | null {
         ? Math.round(price)
         : 25;
     if (!ideaTitle) continue;
+    const productUrl = sanitizeSafeHttpsUrl(obj.productUrl);
+    const imageUrl = sanitizeSafeHttpsUrl(obj.imageUrl);
+    const merchantName = obj.merchantName
+      ? sanitizePromptText(obj.merchantName, 60) || null
+      : null;
     giftIdeas.push({
       title: ideaTitle,
       brand,
@@ -90,6 +110,9 @@ function mapRawGuide(raw: Record<string, unknown>): SeoGiftGuide | null {
         whyIdeal ||
         "Une idée appréciée par les enfants et choisie pour sa durabilité.",
       searchQuery,
+      productUrl,
+      imageUrl,
+      merchantName,
     });
   }
 

@@ -269,11 +269,11 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
                 className="flex flex-col justify-between rounded-2xl border border-cream-dark bg-white p-5 shadow-2xs"
               >
                 <div className="space-y-3">
-                  {matchedOffer?.imageUrl && (
+                  {(matchedOffer?.imageUrl || idea.imageUrl) && (
                     <div className="relative h-44 w-full overflow-hidden rounded-xl border border-cream-dark bg-cream">
                       <SafeGiftImage
-                        src={matchedOffer.imageUrl}
-                        alt={matchedOffer.title}
+                        src={matchedOffer?.imageUrl || idea.imageUrl || ""}
+                        alt={matchedOffer?.title ?? idea.title}
                         category={idea.category}
                         fill
                         className="object-contain p-2"
@@ -315,7 +315,7 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
                     Ajouter à ma liste Jolylist
                   </Link>
 
-                  {matchedOffer && (
+                  {matchedOffer ? (
                     <a
                       href={matchedOffer.affiliateUrl}
                       target="_blank"
@@ -325,6 +325,18 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
                       Voir chez {matchedOffer.merchantName}
                       <ExternalLink className="h-3 w-3" />
                     </a>
+                  ) : (
+                    idea.productUrl && (
+                      <a
+                        href={idea.productUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-sm border border-cream-dark bg-cream/60 px-3 py-2 text-xs font-semibold text-ink transition hover:border-forest hover:bg-white"
+                      >
+                        Voir chez {idea.merchantName || "le marchand"}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )
                   )}
                 </div>
               </div>
