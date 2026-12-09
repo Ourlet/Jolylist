@@ -54,6 +54,9 @@ export const metadata: Metadata = {
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
   },
+  other: {
+    "p:domain_verify": "2a892b2dc552f36b1041b6c67e7cef72",
+  },
 };
 
 const ORGANIZATION_JSON_LD = JSON.stringify({
