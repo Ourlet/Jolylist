@@ -170,6 +170,8 @@ export function SafeGiftImage({
       src={resolvedSrc}
       alt={alt}
       unoptimized={unoptimized}
+      referrerPolicy={rest.referrerPolicy ?? "no-referrer"}
+      loading={rest.priority ? undefined : (rest.loading ?? "lazy")}
       className={resolvedClassName}
       onError={() => {
         if (!isFallbackActive && srcKey) {
