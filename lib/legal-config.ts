@@ -3,25 +3,41 @@
  * (`/cgv`, `/confidentialite`, `/mentions-legales`) et les métadonnées OpenGraph.
  */
 
+export function normalizeCanonicalSiteUrl(rawUrl: string): string {
+  const cleaned = rawUrl.trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.hostname.toLowerCase() === "jolylist.com") {
+      parsed.protocol = "https:";
+      parsed.hostname = "www.jolylist.com";
+      return parsed.toString().replace(/\/+$/, "");
+    }
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return cleaned;
+  }
+}
+
 export function getPublicSiteUrl(): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
   if (configured && configured.startsWith("http")) {
-    return configured.replace(/\/+$/, "");
+    return normalizeCanonicalSiteUrl(configured);
   }
   const vercelHost =
     process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
     process.env.VERCEL_URL?.trim();
   if (vercelHost) {
-    return `https://${vercelHost.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+    return normalizeCanonicalSiteUrl(
+      `https://${vercelHost.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`
+    );
   }
   return "http://localhost:3000";
 }
 
 export const LEGAL_CONFIG = {
   brandName: "Jolylist",
-  appUrl: (process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://jolylist.com").replace(
-    /\/+$/,
-    ""
+  appUrl: normalizeCanonicalSiteUrl(
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://www.jolylist.com"
   ),
   entityName: process.env.NEXT_PUBLIC_LEGAL_ENTITY_NAME?.trim() || "",
   legalForm:

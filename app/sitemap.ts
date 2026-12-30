@@ -35,6 +35,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 0.9,
     },
+    {
+      url: `${LEGAL_CONFIG.appUrl}/liste-naissance-minimaliste`,
+      lastModified: new Date("2026-12-30T00:00:00.000Z"),
+      changeFrequency: "monthly",
+      priority: 0.85,
+    },
+    {
+      url: `${LEGAL_CONFIG.appUrl}/comparatif-liste-cadeaux-universelle`,
+      lastModified: new Date("2026-12-30T00:00:00.000Z"),
+      changeFrequency: "monthly",
+      priority: 0.9,
+    },
+    {
+      url: `${LEGAL_CONFIG.appUrl}/liste-cadeaux-sans-frais-cagnotte`,
+      lastModified: new Date("2026-12-30T00:00:00.000Z"),
+      changeFrequency: "monthly",
+      priority: 0.9,
+    },
     ...guideEntries,
   ];
 }

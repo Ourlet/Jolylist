@@ -110,7 +110,32 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
+        <nav
+          aria-label="Guides et comparatifs"
+          className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-cream-dark pt-5 text-xs text-muted"
+        >
+          <span className="font-semibold text-ink">Guides &amp; Comparatifs :</span>
+          <Link
+            href="/comparatif-liste-cadeaux-universelle"
+            className="transition hover:text-forest hover:underline"
+          >
+            Jolylist vs MesEnvies vs Kadolog
+          </Link>
+          <Link
+            href="/liste-cadeaux-sans-frais-cagnotte"
+            className="transition hover:text-forest hover:underline"
+          >
+            Participations sans frais de cagnotte
+          </Link>
+          <Link
+            href="/liste-naissance-minimaliste"
+            className="transition hover:text-forest hover:underline"
+          >
+            Modèle liste de naissance minimaliste
+          </Link>
+        </nav>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
           <div className="space-y-1">
             <p>© 2026 Jolylist — Des listes de cadeaux simples, jolies et sans doublon.</p>
             <p className="text-[11px] text-muted/80">
