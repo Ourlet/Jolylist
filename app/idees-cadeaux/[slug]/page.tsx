@@ -11,10 +11,10 @@ import {
   Gift,
   HelpCircle,
   Lightbulb,
-  Plus,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { GuideGiftSelectButton } from "@/components/GuideGiftSelectButton";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
 import { LEGAL_CONFIG } from "@/lib/legal-config";
 import {
@@ -253,15 +253,23 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
 
         <div className="grid gap-5 md:grid-cols-2">
           {enrichedIdeas.map(({ idea, matchedOffer }, idx) => {
-            const addHref = buildPrefillHref({
+            const draftItem = {
+              id: `${guide.slug}::${idx}`,
               title: matchedOffer?.title ?? idea.title,
-              age: prefillAge,
-              occasion: guide.occasion,
               price: matchedOffer
                 ? Math.round(matchedOffer.totalPriceCents) / 100
                 : idea.estimatedPriceEur,
               category: idea.category,
-            });
+              merchant:
+                matchedOffer?.merchantName ?? idea.merchantName ?? idea.brand,
+              externalUrl: matchedOffer?.affiliateUrl ?? idea.productUrl ?? null,
+              imageUrl: matchedOffer?.imageUrl ?? idea.imageUrl ?? null,
+              whyIdeal: idea.whyIdeal,
+              ean: matchedOffer?.ean ?? null,
+              sourceGuideSlug: guide.slug,
+              occasion: mapOccasionToListOccasion(guide.occasion),
+              age: prefillAge,
+            };
 
             return (
               <div
@@ -307,19 +315,17 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
                 </div>
 
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-cream-dark pt-4">
-                  <Link
-                    href={addHref}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm bg-forest px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-95"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Ajouter à ma liste Jolylist
-                  </Link>
+                  <GuideGiftSelectButton
+                    item={draftItem}
+                    variant="solid"
+                    className="flex-1"
+                  />
 
                   {matchedOffer ? (
                     <a
                       href={matchedOffer.affiliateUrl}
                       target="_blank"
-                      rel="sponsored noopener noreferrer"
+                      rel="noopener noreferrer sponsored"
                       className="inline-flex items-center gap-1 rounded-sm border border-cream-dark bg-cream/60 px-3 py-2 text-xs font-semibold text-ink transition hover:border-forest hover:bg-white"
                     >
                       Voir chez {matchedOffer.merchantName}
@@ -330,7 +336,7 @@ async function SeoGuideDetailLoader({ params }: SeoGuidePageProps) {
                       <a
                         href={idea.productUrl}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="noopener noreferrer sponsored"
                         className="inline-flex items-center gap-1 rounded-sm border border-cream-dark bg-cream/60 px-3 py-2 text-xs font-semibold text-ink transition hover:border-forest hover:bg-white"
                       >
                         Voir chez {idea.merchantName || "le marchand"}

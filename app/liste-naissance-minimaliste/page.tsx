@@ -6,11 +6,13 @@ import {
   CheckCircle2,
   Clock,
   HelpCircle,
-  Plus,
   ShieldCheck,
   Sparkles,
   XCircle,
 } from "lucide-react";
+import type { DraftSelectedGift } from "@/components/GiftSelectionProvider";
+import { GuideBulkSelectButton } from "@/components/GuideBulkSelectButton";
+import { GuideGiftSelectButton } from "@/components/GuideGiftSelectButton";
 import { LEGAL_CONFIG } from "@/lib/legal-config";
 
 const PAGE_SLUG = "liste-naissance-minimaliste";
@@ -240,6 +242,25 @@ const BUDGET_TIERS: BudgetTier[] = [
 
 const ALL_ESSENTIALS = BUDGET_TIERS.flatMap((tier) => tier.items);
 
+function toDraftEssential(item: EssentialItem): DraftSelectedGift {
+  return {
+    id: `${PAGE_SLUG}::${item.number}`,
+    title: item.title,
+    price: item.prefillPrice,
+    category: item.category,
+    merchant: "Sélection Jolylist",
+    externalUrl: null,
+    imageUrl: null,
+    whyIdeal: item.reason,
+    sourceGuideSlug: PAGE_SLUG,
+    occasion: "Naissance",
+    age: 0,
+  };
+}
+
+const DRAFT_ESSENTIALS: DraftSelectedGift[] =
+  ALL_ESSENTIALS.map(toDraftEssential);
+
 const SKIP_CHECKLIST = [
   {
     item: "Chauffe-biberon dédié",
@@ -334,17 +355,6 @@ const RELATED_GUIDES = [
 
 function serializeJsonLd(payload: unknown): string {
   return JSON.stringify(payload).replace(/</g, "\\u003c");
-}
-
-function buildPrefillHref(item: EssentialItem): string {
-  const qs = new URLSearchParams({
-    prefillTitle: item.title,
-    prefillAge: "0",
-    prefillOccasion: "Naissance",
-    prefillPrice: String(item.prefillPrice),
-    prefillCategory: item.category,
-  });
-  return `/dashboard/nouvelle-liste?${qs.toString()}`;
 }
 
 export default function ListeNaissanceMinimalistePage() {
@@ -472,6 +482,17 @@ export default function ListeNaissanceMinimalistePage() {
               0 % de frais.
             </p>
           </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <GuideBulkSelectButton
+              items={DRAFT_ESSENTIALS}
+              sourceGuideSlug={PAGE_SLUG}
+              label="15 essentiels"
+            />
+            <span className="text-xs text-muted">
+              Sélectionne les 15 en un clic puis décoche ceux que tu as déjà.
+            </span>
+          </div>
         </header>
 
         {/* Section Tableau budgétaire */}
@@ -598,13 +619,10 @@ export default function ListeNaissanceMinimalistePage() {
                       </div>
 
                       <div className="mt-4 pt-2">
-                        <Link
-                          href={buildPrefillHref(item)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-forest/25 bg-cream/60 px-3.5 py-1.5 text-xs font-semibold text-forest transition hover:border-forest hover:bg-forest hover:text-white"
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Ajouter à ma liste
-                        </Link>
+                        <GuideGiftSelectButton
+                          item={toDraftEssential(item)}
+                          variant="outline"
+                        />
                       </div>
                     </li>
                   ))}

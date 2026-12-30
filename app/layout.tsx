@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
+import { GiftSelectionBar } from "@/components/GiftSelectionBar";
+import { GiftSelectionProvider } from "@/components/GiftSelectionProvider";
 import { Navbar } from "@/components/Navbar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { LEGAL_CONFIG } from "@/lib/legal-config";
@@ -99,15 +101,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: ORGANIZATION_JSON_LD }}
         />
-        <Suspense fallback={null}>
-          <Navbar />
-        </Suspense>
-        <main className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip">
-          {children}
-        </main>
-        <Suspense fallback={null}>
-          <SiteFooter />
-        </Suspense>
+        <GiftSelectionProvider>
+          <Suspense fallback={null}>
+            <Navbar />
+          </Suspense>
+          <main className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip">
+            {children}
+          </main>
+          <Suspense fallback={null}>
+            <SiteFooter />
+          </Suspense>
+          <Suspense fallback={null}>
+            <GiftSelectionBar />
+          </Suspense>
+        </GiftSelectionProvider>
         {umamiScriptUrl && umamiWebsiteId && (
           <Script
             id="umami-analytics"
