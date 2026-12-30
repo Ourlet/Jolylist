@@ -11,7 +11,11 @@ export type AnalyticsEventName =
   | "gift_reserved"
   | "gift_pledged"
   | "merchant_click"
-  | "rsvp_submitted";
+  | "rsvp_submitted"
+  | "guide_item_selected"
+  | "guide_bulk_select"
+  | "guide_selection_cta_clicked"
+  | "guide_selection_saved";
 
 export type PassModalSource =
   | "header"

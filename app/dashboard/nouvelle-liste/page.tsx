@@ -25,6 +25,11 @@ import {
   X,
 } from "lucide-react";
 import { GiftCard } from "@/components/GiftCard";
+import {
+  normalizeGiftKey,
+  useGiftSelection,
+  type DraftSelectedGift,
+} from "@/components/GiftSelectionProvider";
 import { ListThemeBanner } from "@/components/ListThemeBanner";
 import { PasswordCriteriaChecklist } from "@/components/PasswordCriteriaChecklist";
 import { SafeGiftImage } from "@/components/SafeGiftImage";
@@ -74,6 +79,44 @@ function defaultFutureDateIso(): string {
   return date.toISOString().slice(0, 10);
 }
 
+function convertDraftToGiftSuggestion(
+  draft: DraftSelectedGift,
+  idx: number
+): GiftSuggestion {
+  const safePrice =
+    typeof draft.price === "number" &&
+    Number.isFinite(draft.price) &&
+    draft.price >= 1 &&
+    draft.price <= 5000
+      ? Math.round(draft.price * 100) / 100
+      : 25;
+  const safeExternalUrl = toSafeHttpsUrl(draft.externalUrl) ?? undefined;
+  const safeImageUrl =
+    toSafeImageSrc(draft.imageUrl) ?? EDITORIAL_IMAGES.heroGiftBox;
+
+  return {
+    id: `guide-draft-${idx}-${draft.id.slice(0, 48)}`,
+    title: draft.title.slice(0, 140),
+    category: draft.category?.trim() || "Sélection guide",
+    passions: [],
+    price: safePrice,
+    originalPrice: safePrice,
+    merchant: draft.merchant?.trim() || "Sélection Jolylist",
+    externalUrl: safeExternalUrl,
+    ean: draft.ean ?? null,
+    aiScore: 95,
+    isTopPick: true,
+    imageUrl: safeImageUrl,
+    whyIdeal:
+      draft.whyIdeal?.trim() ||
+      "Idée importée depuis un guide éditorial Jolylist (prix indicatif).",
+    stockStatus: safeExternalUrl
+      ? "Lien marchand • Depuis le guide"
+      : "Prix indicatif • Depuis le guide",
+    priceVerified: false,
+  };
+}
+
 export default function NouvelleListePage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [profile, setProfile] = useState<ChildProfile>({
@@ -94,6 +137,12 @@ export default function NouvelleListePage() {
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedGifts, setSelectedGifts] = useState<GiftSuggestion[]>([]);
   const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
+  const [draftBannerDismissed, setDraftBannerDismissed] = useState(false);
+  const {
+    items: draftSelectionItems,
+    hydrated: draftHydrated,
+    clearSelection: clearDraftSelection,
+  } = useGiftSelection();
 
   // Modale compacte d'ajout manuel ou par URL à l'étape 2
   const [showUrlModal, setShowUrlModal] = useState(false);
@@ -214,6 +263,64 @@ export default function NouvelleListePage() {
   const hasPublishedRef = useRef(false);
   const seenSuggestionTitlesRef = useRef<Set<string>>(new Set());
   const prefillAppliedRef = useRef(false);
+  const draftAutoImportedRef = useRef(false);
+
+  const importDraftSelectionIntoWizard = useCallback(
+    (drafts: DraftSelectedGift[]) => {
+      if (drafts.length === 0) return;
+
+      const firstWithOccasion = drafts.find((d) => Boolean(d.occasion));
+      const firstWithAge = drafts.find((d) => typeof d.age === "number");
+
+      setProfile((prev) => ({
+        ...prev,
+        ...(firstWithOccasion?.occasion
+          ? { occasion: firstWithOccasion.occasion }
+          : {}),
+        ...(typeof firstWithAge?.age === "number"
+          ? { age: firstWithAge.age }
+          : {}),
+      }));
+
+      setSelectedGifts((prev) => {
+        const existingTitles = new Set(
+          prev.map((g) => normalizeGiftKey(g.title)).filter(Boolean)
+        );
+        const additions: GiftSuggestion[] = [];
+        for (let i = 0; i < drafts.length; i += 1) {
+          const converted = convertDraftToGiftSuggestion(drafts[i], i);
+          const normTitle = normalizeGiftKey(converted.title);
+          if (normTitle && existingTitles.has(normTitle)) continue;
+          if (normTitle) existingTitles.add(normTitle);
+          additions.push(converted);
+        }
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+
+      setPrefillNotice(
+        `${drafts.length} ${drafts.length > 1 ? "cadeaux importés" : "cadeau importé"} depuis ta sélection des guides. Tu peux compléter ta liste ou passer directement à la publication.`
+      );
+      setDraftBannerDismissed(true);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (
+      !draftHydrated ||
+      draftAutoImportedRef.current ||
+      draftSelectionItems.length === 0 ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("fromDraftSelection") !== "1") return;
+    draftAutoImportedRef.current = true;
+    queueMicrotask(() => {
+      importDraftSelectionIntoWizard(draftSelectionItems);
+    });
+  }, [draftHydrated, draftSelectionItems, importDraftSelectionIntoWizard]);
   const [wizardQuota, setWizardQuota] = useState<{
     used: number;
     limit: number;
@@ -812,6 +919,16 @@ export default function NouvelleListePage() {
 
             if (savedOnServerSlug) {
               removeLocalPublishedList(pendingSlug);
+              const draftSavedCount = selectedGifts.filter((g) =>
+                g.id.startsWith("guide-draft-")
+              ).length;
+              if (draftSavedCount > 0) {
+                clearDraftSelection();
+                trackEvent("guide_selection_saved", {
+                  count: draftSavedCount,
+                  mode: "new_list",
+                });
+              }
               trackEvent("list_published", {
                 occasion: profile.occasion,
                 partial_funding: partialFundingEnabled,
@@ -826,6 +943,16 @@ export default function NouvelleListePage() {
 
             const pendingResult = await savePublishedList(pendingPayload);
             if (!pendingResult.error) {
+              const draftSavedCount = selectedGifts.filter((g) =>
+                g.id.startsWith("guide-draft-")
+              ).length;
+              if (draftSavedCount > 0) {
+                clearDraftSelection();
+                trackEvent("guide_selection_saved", {
+                  count: draftSavedCount,
+                  mode: "new_list",
+                });
+              }
               trackEvent("list_published", {
                 occasion: profile.occasion,
                 partial_funding: partialFundingEnabled,
@@ -905,6 +1032,16 @@ export default function NouvelleListePage() {
       if (result.error) {
         setPublishError(result.error);
       } else {
+        const draftSavedCount = selectedGifts.filter((g) =>
+          g.id.startsWith("guide-draft-")
+        ).length;
+        if (draftSavedCount > 0) {
+          clearDraftSelection();
+          trackEvent("guide_selection_saved", {
+            count: draftSavedCount,
+            mode: "new_list",
+          });
+        }
         trackEvent("list_published", {
           occasion: profile.occasion,
           partial_funding: partialFundingEnabled,
@@ -1001,6 +1138,48 @@ export default function NouvelleListePage() {
           </span>
         </Link>
       </div>
+
+      {draftHydrated &&
+        !draftBannerDismissed &&
+        !publishedSlug &&
+        (() => {
+          const existingNormTitles = new Set(
+            selectedGifts.map((g) => normalizeGiftKey(g.title)).filter(Boolean)
+          );
+          const pendingDrafts = draftSelectionItems.filter(
+            (d) => !existingNormTitles.has(normalizeGiftKey(d.title))
+          );
+          if (pendingDrafts.length === 0) return null;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-terracotta/30 bg-terracotta-soft/50 px-4 py-3 text-xs text-ink">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Sparkles className="h-4 w-4 shrink-0 text-terracotta" />
+                Tu as {pendingDrafts.length}{" "}
+                {pendingDrafts.length > 1
+                  ? "cadeaux sélectionnés"
+                  : "cadeau sélectionné"}{" "}
+                dans les guides.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => importDraftSelectionIntoWizard(pendingDrafts)}
+                  className="cursor-pointer rounded-full bg-forest px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-95"
+                >
+                  Importer ces {pendingDrafts.length}{" "}
+                  {pendingDrafts.length > 1 ? "cadeaux" : "cadeau"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraftBannerDismissed(true)}
+                  className="cursor-pointer px-2 py-1 text-xs font-medium text-muted transition hover:text-ink"
+                >
+                  Ignorer
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
       {prefillNotice && !publishedSlug && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-forest/25 bg-forest-soft/50 px-4 py-3 text-xs text-forest-ink">
