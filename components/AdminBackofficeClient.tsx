@@ -1072,6 +1072,13 @@ export function AdminBackofficeClient() {
               Verrouiller
             </button>
           )}
+          <Link
+            href="/admin/seo"
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Cockpit SEO &amp; Agents
+          </Link>
           <a
             href={data.stripeDashboardBaseUrl}
             target="_blank"
