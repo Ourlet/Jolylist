@@ -131,13 +131,23 @@ const AGENTS_CATALOG: AgentCatalogEntry[] = [
   },
   {
     slug: "n8n-agent-2-creatives",
-    name: "[GROWTH] Agent 2 / 2b — Carrousels & Publisher",
+    name: "[GROWTH] Agent 2 — Carrousels TikTok & Pinterest",
     source: "n8n",
     phase: "P0",
     mission:
-      "Génère 5 slides 9:16 via Unsplash + Satori et publie en 1 tap (IG, Pinterest, TikTok Brouillon) via le bot growth.",
+      "Génère 5 slides 9:16 via Unsplash + Satori et les envoie chaque jour à 17h sur le bot growth.",
     command: "growth_creatives",
     workflowId: "prfeZC43PUyEcjgH",
+  },
+  {
+    slug: "n8n-agent-2b-facebook",
+    name: "[GROWTH] Agent 2b — Facebook Cadeaux Publisher",
+    source: "n8n",
+    phase: "P0",
+    mission:
+      "3 posts Facebook/semaine (Mar Guide, Jeu Actu, Dim Audit), visuel Satori 4:5, zéro lien dans le corps, 1er commentaire UTM et validation 1-clic Telegram growth -> Meta Graph API v22.0.",
+    command: "seo_agent_runs",
+    workflowId: "AAZdJvfBzqL3Ev2d",
   },
   {
     slug: "n8n-agent-4-prospection",

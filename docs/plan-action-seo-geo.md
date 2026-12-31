@@ -55,7 +55,7 @@
 | **`[SEO]`** | `bC2VO9eBIVJqKtYj` | **N5** — Sentinelle Santé SEO & Récap Hebdo (dimanche 18h00 CET, `/sitemap.xml`, guides, backlog & runs) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) | Inactif (à relire) |
 | **`[GEO]`** | `LTJ1Bzq4WTWc1Mub` | **N4** — Veille Communautés & Signaux GEO FR-CH-BE (mar & jeu 09h00 CET via Serper, brouillons 90/10 en copier-coller manuel sans callback, **0 autopost**) | **`GEO veille`** (`WZ38ET6wfXdoLfTd`) | Inactif (à relire) |
 | **`[GROWTH]`** | `prfeZC43PUyEcjgH` | **Agent 2** — Visuels Pinterest & Carrousels TikTok (`growth_creatives`) | **`growth`** (`9xdo76OIR5WKJyNh`) | Actif |
-| **`[GROWTH]`** | `AAZdJvfBzqL3Ev2d` | **Agent 2b** — Social Publisher 1-tap IG/Pinterest/TikTok Brouillon | **`growth`** (`9xdo76OIR5WKJyNh`) | Inactif |
+| **`[GROWTH]`** | `AAZdJvfBzqL3Ev2d` | **Agent 2b** — Facebook Cadeaux Publisher (Mar 18h30 Guide, Jeu 12h30 Actu, Dim 10h00 Audit ; visuel Satori 4:5, 1er commentaire UTM, validation 1-clic `growth` → Meta Graph API v22.0, anti-répétition 45j) | **`growth`** (`9xdo76OIR5WKJyNh`) | Inactif (à relire) |
 | **`[PROSPECTION]`** | `Br72XmlBcwU4DKb7` | **Agent 4a** — Prospection Blogs & Créatrices (`growth_prospects`) | **`Prospection`** (`jBMcyMGXlTmYHEwT`) | Actif |
 | **`[PROSPECTION]`** | `kA3acFFw8YBjG9VD` | **Agent 4b** — Relances Prospection J+3 | **`Prospection`** (`jBMcyMGXlTmYHEwT`) | Actif |
 | **`[RADAR]`** | `T6eu0lPNqoH4nvlN` | **Agent 5** — Radar Social TikTok & Instagram FR (`social_engagement_queue`, Schedule uniquement) | **`Radar Bot`** (`kUMvmSfktCOAahPi`, exclusif) | Actif |
