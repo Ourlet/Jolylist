@@ -47,6 +47,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.85,
     },
     {
+      url: `${LEGAL_CONFIG.appUrl}/modele-liste-cadeaux-noel-ado`,
+      lastModified: new Date("2026-12-31T00:00:00.000Z"),
+      changeFrequency: "monthly",
+      priority: 0.85,
+    },
+    {
       url: `${LEGAL_CONFIG.appUrl}/comparatif-liste-cadeaux-universelle`,
       lastModified: new Date("2026-12-30T00:00:00.000Z"),
       changeFrequency: "monthly",

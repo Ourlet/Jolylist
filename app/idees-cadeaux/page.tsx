@@ -29,6 +29,13 @@ const PILLAR_GUIDES = [
     description:
       "Sélection classée par budget (€ / CHF) et checklist des achats superflus à rayer sans regret.",
   },
+  {
+    href: "/modele-liste-cadeaux-noel-ado",
+    badge: "Modèle prêt à copier",
+    title: "Liste de Noël ado 2026 : 15 idées",
+    description:
+      "Tendances 2026 par budget (€ / CHF) et gros projets collaboratifs à 0 % de frais (Wero / TWINT).",
+  },
 ];
 
 export const metadata: Metadata = {
@@ -101,7 +108,7 @@ export default function IdeesCadeauxHubPage() {
           </span>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PILLAR_GUIDES.map((guide) => (
             <Link
               key={guide.href}

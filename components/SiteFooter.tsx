@@ -133,6 +133,12 @@ export function SiteFooter() {
           >
             Modèle liste de naissance minimaliste
           </Link>
+          <Link
+            href="/modele-liste-cadeaux-noel-ado"
+            className="transition hover:text-forest hover:underline"
+          >
+            Modèle liste de Noël ado 2026
+          </Link>
         </nav>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-cream-dark pt-6 text-xs text-muted">
