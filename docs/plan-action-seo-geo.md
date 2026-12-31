@@ -26,7 +26,7 @@
 | **SEO longue traîne & Mode IA / LLM (GEO)** | Capter l'intention active (*« liste de naissance gratuite sans cagnotte »*, *« liste de Noël sans doublon »*) et être cité par Google Mode IA / ChatGPT / Perplexity | **P0** | Impressions/clics GSC hors marque, taux de citation IA (24 requêtes tests), listes créées |
 | **Boucle virale produit & Modèles clonables** | Transformer chaque liste partagée et chaque modèle SEO en nouveaux créateurs | **P0** | Conversion visite → liste créée, part d'invités devenant créateurs |
 | **TikTok & Instagram Reels (+ cross-post FB)** | Découverte, démo produit et carrousels enregistrables (Agent 2 + 2b) | **P0** (TT/IG) / **P1** (FB) | Vues qualifiées, enregistrements/partages, clics UTM |
-| **Forums & Communautés (Reddit, parents, mariage)** | Mentions externes crédibles (signal fort pour les LLM) via Agent 1 + Agent 5 | **P1** | Réponses utiles publiées manuellement, clics référents |
+| **Forums & Communautés (Reddit, parents, mariage)** | Mentions externes crédibles (signal fort pour les LLM) via N4 & Agent 5 | **P1** | Réponses utiles publiées manuellement, clics référents |
 | **Email & Prospection blogs/créatrices** | Liens/citations organiques via Agent 4a/4b et rappels saisonniers | **P1** | Brouillons envoyés, mentions et backlinks acquis |
 
 ---
@@ -42,24 +42,34 @@
 | **3** | `/redaction-seo-geo` | Produit des guides (`seo_gift_guides`) ou pages piliers Next.js en format **Answer-First** avec tableaux, FAQ, JSON-LD et maillage interne. | **Human-in-the-Loop** (PR / diff) | **P0** |
 | **4** | `/recyclage-social` | Convertit chaque page pilier validée en script vidéo 20–40s, carrousel 5 slides compatible `/api/growth/render-slide` et post FB UTM. | **Human-in-the-Loop** | **P0** |
 | **5** | `/audit-geo-llm` | Teste 24 requêtes fixes sur Google Mode IA, ChatGPT et Perplexity, calcule la part de voix et liste les sources tierces citées. | Bi-mensuel | **P1** |
-| **6** | `/veille-communautes` | Prépare des réponses neutres (règle 90/10) sur Reddit FR/CH/BE et forums en synergie avec les Agents n8n 1 & 5. | **Strictement manuel** | **P1** |
+| **6** | `/veille-communautes` | Prépare des réponses neutres (règle 90/10) sur Reddit FR/CH/BE et forums en synergie avec **N4** et **Agent 5**. | **Strictement manuel** | **P1** |
 | **7** | `/fraicheur-maillage` | Audite mensuellement les guides > 60 jours, liens cassés, pages orphelines et CTA `/dashboard/nouvelle-liste`. | **Assisté** | **P2** |
 
-### B. Les 5 Agents n8n autonomes (déjà en place sur VPS)
+### B. Cartographie finale des 11 workflows n8n & 5 bots Telegram (VPS Hostinger)
 
-- **Agent 1 (`Wf7JwbD1VxI76hxK`)** : Veille Reddit via F5Bot (`growth_opportunities`).
-- **Agent 2 (`prfeZC43PUyEcjgH`)** & **Agent 2b (`AAZdJvfBzqL3Ev2d`)** : Carrousels 5 slides (`growth_creatives`) + publication 1-tap IG/Pinterest/TikTok Brouillon.
-- **Agent 3 (`GVs8L1vS7JV66oKb`)** : Génération guides SEO `seo_gift_guides` (30/30 sujets initiaux publiés).
-- **Agent 4a / 4b (`Br72XmlBcwU4DKb7` / `kA3acFFw8YBjG9VD`)** : Prospection blogs & créatrices (`growth_prospects`) + relances J+3.
-- **Agent 5 (`T6eu0lPNqoH4nvlN`)** : Radar Social TikTok & Instagram FR (`social_engagement_queue`).
+| Pôle | Workflow ID | Nom & Cadence | Bot Telegram | État |
+| :--- | :--- | :--- | :--- | :--- |
+| **`[SEO]`** | `x4l5LFY0SK05g8iG` | **N1** — Radar Tendances, Actu & Concurrence (lundi 07h30 CET, plafond dur **2 sujets/semaine** en `proposed`, anti-cannibalisation, boutons `seo_n1:*`) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) | Inactif (à relire) |
+| **`[SEO]`** | `fErHhpBpf5gGVoIX` | **N2** — Routeur Telegram SEO & Producteur Guides (`Telegram Trigger` unique pour `seo_n1:*` & `seo_n2:*` : prompt Antigravity si `nextjs_pillar`, ou brouillon `seo_gift_guides` + N3 inline + kit social `growth_creatives` + bouton `Publier en prod`) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) | Inactif (à relire) |
+| **`[SEO]`** | `FcPLfDUOoBQetMmA` | **N3** — Backfill Liens Guides SEO (Agent 3b, URLs marchands hors Amazon & `og:image`, validé 24/24) | Aucun (manuel/ponctuel) | Inactif |
+| **`[SEO]`** | `bC2VO9eBIVJqKtYj` | **N5** — Sentinelle Santé SEO & Récap Hebdo (dimanche 18h00 CET, `/sitemap.xml`, guides, backlog & runs) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) | Inactif (à relire) |
+| **`[GEO]`** | `LTJ1Bzq4WTWc1Mub` | **N4** — Veille Communautés & Signaux GEO FR-CH-BE (mar & jeu 09h00 CET via Serper, brouillons 90/10 en copier-coller manuel sans callback, **0 autopost**) | **`GEO veille`** (`WZ38ET6wfXdoLfTd`) | Inactif (à relire) |
+| **`[GROWTH]`** | `prfeZC43PUyEcjgH` | **Agent 2** — Visuels Pinterest & Carrousels TikTok (`growth_creatives`) | **`growth`** (`9xdo76OIR5WKJyNh`) | Actif |
+| **`[GROWTH]`** | `AAZdJvfBzqL3Ev2d` | **Agent 2b** — Social Publisher 1-tap IG/Pinterest/TikTok Brouillon | **`growth`** (`9xdo76OIR5WKJyNh`) | Inactif |
+| **`[PROSPECTION]`** | `Br72XmlBcwU4DKb7` | **Agent 4a** — Prospection Blogs & Créatrices (`growth_prospects`) | **`Prospection`** (`jBMcyMGXlTmYHEwT`) | Actif |
+| **`[PROSPECTION]`** | `kA3acFFw8YBjG9VD` | **Agent 4b** — Relances Prospection J+3 | **`Prospection`** (`jBMcyMGXlTmYHEwT`) | Actif |
+| **`[RADAR]`** | `T6eu0lPNqoH4nvlN` | **Agent 5** — Radar Social TikTok & Instagram FR (`social_engagement_queue`, Schedule uniquement) | **`Radar Bot`** (`kUMvmSfktCOAahPi`, exclusif) | Actif |
+| **`[AFFILIATION]`** | `UHZx8MnWdsyzaJH3` | **Sync Catalogue Awin** (prêt Phase B) | Aucun | Inactif |
+
+*(Les anciens doublons `Agent 1` et `Agent 3` ont été supprimés.)*
 
 ### C. Tableau de bord de pilotage
 
 - **`/admin/seo`** ([app/admin/seo/page.tsx](file:///app/admin/seo/page.tsx)) centralise :
   - le score de santé SEO des guides `seo_gift_guides`,
-  - le statut des 12 agents (7 Antigravity + 5 n8n),
-  - le backlog éditorial `public.seo_content_backlog`,
-  - le journal des exécutions `public.seo_agent_runs`.
+  - le statut des agents (7 Antigravity + N1–N5 + workflows growth historiques),
+  - le backlog éditorial `public.seo_content_backlog` (statuts `idea`, `proposed`, `approved`, `briefed`, `draft`, `published`, `rejected`, `archived` + `target_route_type` & `source_signal`),
+  - le journal des exécutions `public.seo_agent_runs` filtrable par source (`n8n` / `antigravity` / `script`).
 
 ---
 
@@ -92,19 +102,22 @@ scripts/seo-agents/
 
 ## 5. Feuille de route 12 semaines
 
-### Phase 1 : Fondations & Socle (Semaines 1–2)
+### Phase 1 : Fondations & Socle (Acquis)
 - [x] Créer la règle `.agents/rules/brand-and-seo.md`, les 7 skills et l'orchestrateur.
-- [x] Créer les tables `seo_agent_runs` et `seo_content_backlog` + seed P0/P1.
-- [x] Mettre en place `/admin/seo` et `/api/admin/seo-activity`.
-- [x] Lancer l'audit T0 via `node scripts/seo-agents/audit-seo-tech.mjs`.
-- [ ] Effectuer le relevé GEO T0 (`/audit-geo-llm`) sur les 24 requêtes tests.
+- [x] Créer les tables `seo_agent_runs` et `seo_content_backlog` + migration `20261231_seo_autonomous_squad.sql` (`source_signal`, `target_route_type`, `telegram_message_id`, `draft_guide_id`, statuts `proposed`/`approved`/`rejected`).
+- [x] Mettre en place `/admin/seo` et `/api/admin/seo-activity` (agents N1–N5, filtres source, `target_route_type`).
+- [x] Assainir les 30 guides `seo_gift_guides` (`100/100`) et capturer la baseline GEO T0 (`0/24` dans `docs/audit-geo-t0-2026-12.md`).
+- [x] Publier les 3 pages piliers P0 (`/comparatif-liste-cadeaux-universelle`, `/liste-cadeaux-sans-frais-cagnotte`, `/liste-naissance-minimaliste`), `docs/kits-sociaux-p0-2026-12.md` et le Panier d'idées persistant (Sprint #2, `c88897f`).
+- [x] Corriger `<lastmod>` de `/idees-cadeaux` dans `app/sitemap.ts` (calé sur le `updated_at` réel des guides publiés).
 
-### Phase 2 : Production P0 & Boucle Virale (Semaines 3–6)
-- [ ] Rédiger et valider 1 page pilier/modèle par semaine depuis `seo_content_backlog` via `/redaction-seo-geo`.
-- [ ] Recycler chaque nouvelle page validée via `/recyclage-social` (carrousels 5 slides + Reels/TikTok + FB).
-- [ ] Faire le point S6 (impressions GSC, conversions et 2e relevé GEO).
+### Phase 2 : Déploiement N1–N5 & Boucle Virale (En cours)
+- [x] Créer N1 (`x4l5LFY0SK05g8iG`), N2 (`fErHhpBpf5gGVoIX`), N4 (`LTJ1Bzq4WTWc1Mub`) et N5 (`bC2VO9eBIVJqKtYj`) inactifs dans n8n + réutiliser N3 (`FcPLfDUOoBQetMmA`) + supprimer les anciens doublons `Agent 1` / `Agent 3`.
+- [x] Séparer les **5 bots Telegram** (`SEO Studio` pour N1/N2/N5, `GEO veille` pour N4 sans callback, `growth` pour 2/2b, `Prospection` pour 4a/4b, `Radar Bot` exclusif à Agent 5) et préfixer les 11 workflows par pôle.
+- [ ] Relecture humaine des credentials `HTTP Request` dans l'UI n8n, tests manuels (`N2` actif → `N5` → `N4` → `N1`) et activation.
+- [ ] Recycler et diffuser les 3 kits sociaux P0 + demander l'indexation GSC des 3 pages piliers.
+- [ ] Faire le point S+4 (conversions Umami `guide_selection_saved`, impressions GSC et relevé GEO T1).
 
 ### Phase 3 : Signaux Externes P1 & Consolidation (Semaines 7–12)
-- [ ] Maintenir 3 à 5 réponses manuelles/semaine via Agent 1 / Agent 5 / `/veille-communautes`.
+- [ ] Maintenir 3 à 5 réponses manuelles/semaine via N4 / Agent 5 / `/veille-communautes` et outreach blogs T0 (`mamanboussole.ch`, `leslouves.com`, `keepcoolnewmom.com`).
 - [ ] Enrichir le maillage interne des guides en position 6–15 via `/fraicheur-maillage`.
-- [ ] Mettre à jour les 30 guides `seo_gift_guides` dont les liens marchands ou dates dépassent 60 jours.
+- [ ] Mettre à jour les guides `seo_gift_guides` dont les liens marchands ou dates dépassent 60 jours.

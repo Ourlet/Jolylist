@@ -80,52 +80,82 @@ const AGENTS_CATALOG: AgentCatalogEntry[] = [
     command: "/fraicheur-maillage",
   },
   {
-    slug: "n8n-agent-1-reddit",
-    name: "Agent 1 — Veille Reddit (F5Bot)",
-    source: "n8n",
-    phase: "P1",
-    mission:
-      "Détecte les posts Reddit via Gmail F5Bot, score avec Gemini et alerte sur Telegram.",
-    command: "growth_opportunities",
-    workflowId: "Wf7JwbD1VxI76hxK",
-  },
-  {
-    slug: "n8n-agent-2-creatives",
-    name: "Agent 2 / 2b — Carrousels & Publisher",
+    slug: "n8n-n1-radar",
+    name: "[SEO] N1 — Radar Tendances, Actu & Concurrence",
     source: "n8n",
     phase: "P0",
     mission:
-      "Génère 5 slides 9:16 via Unsplash + Satori et publie en 1 tap (IG, Pinterest, TikTok Brouillon).",
+      "Collecte Google Trends FR/CH, Google News et médias T0 (lundi 07h30 CET), filtre anti-cannibalisation et propose max 2 sujets/semaine sur SEO Studio.",
+    command: "seo_content_backlog",
+    workflowId: "x4l5LFY0SK05g8iG",
+  },
+  {
+    slug: "n8n-n2-producteur",
+    name: "[SEO] N2 — Routeur SEO Studio & Producteur Guides",
+    source: "n8n",
+    phase: "P0",
+    mission:
+      "Routeur Telegram SEO Studio (N1/N2) : produit les brouillons Supabase + kit social (N3 inline), envoie les prompts piliers et publie en prod avec revalidation.",
+    command: "seo_gift_guides",
+    workflowId: "fErHhpBpf5gGVoIX",
+  },
+  {
+    slug: "n8n-agent-3-seo-guides",
+    name: "[SEO] N3 — Backfill Liens & Images Guides (Agent 3b)",
+    source: "n8n",
+    phase: "P0",
+    mission:
+      "Enrichit les URLs marchands vérifiées (hors Amazon) et images produits des guides SEO dans seo_gift_guides (24/24 validé).",
+    command: "seo_gift_guides",
+    workflowId: "FcPLfDUOoBQetMmA",
+  },
+  {
+    slug: "n8n-n4-communautes",
+    name: "[GEO] N4 — Veille Communautés FR/CH/BE",
+    source: "n8n",
+    phase: "P1",
+    mission:
+      "Détecte les posts Reddit FR/CH/BE et forums (mar/jeu 09h00 CET) via Serper et envoie des brouillons 90/10 sur GEO veille (copier-coller manuel, 0 autopost).",
+    command: "growth_opportunities",
+    workflowId: "LTJ1Bzq4WTWc1Mub",
+  },
+  {
+    slug: "n8n-n5-sentinelle",
+    name: "[SEO] N5 — Sentinelle Santé SEO & Récap Hebdo",
+    source: "n8n",
+    phase: "P1",
+    mission:
+      "Contrôle le sitemap prod, les guides et les runs (dimanche 18h00 CET) puis envoie un récap compact sur SEO Studio.",
+    command: "seo_agent_runs",
+    workflowId: "bC2VO9eBIVJqKtYj",
+  },
+  {
+    slug: "n8n-agent-2-creatives",
+    name: "[GROWTH] Agent 2 / 2b — Carrousels & Publisher",
+    source: "n8n",
+    phase: "P0",
+    mission:
+      "Génère 5 slides 9:16 via Unsplash + Satori et publie en 1 tap (IG, Pinterest, TikTok Brouillon) via le bot growth.",
     command: "growth_creatives",
     workflowId: "prfeZC43PUyEcjgH",
   },
   {
-    slug: "n8n-agent-3-seo-guides",
-    name: "Agent 3 — Guides SEO Idées Cadeaux",
-    source: "n8n",
-    phase: "P0",
-    mission:
-      "Génère et enrichit les guides FR dans seo_gift_guides (30/30 sujets initiaux publiés).",
-    command: "seo_gift_guides",
-    workflowId: "GVs8L1vS7JV66oKb",
-  },
-  {
     slug: "n8n-agent-4-prospection",
-    name: "Agent 4a / 4b — Prospection Blogs",
+    name: "[PROSPECTION] Agent 4a / 4b — Prospection Blogs",
     source: "n8n",
     phase: "P1",
     mission:
-      "Crée des brouillons Gmail / DM personnalisés pour blogs et créatrices + relances J+3.",
+      "Crée des brouillons Gmail / DM personnalisés pour blogs et créatrices + relances J+3 via le bot Prospection.",
     command: "growth_prospects",
     workflowId: "Br72XmlBcwU4DKb7",
   },
   {
     slug: "n8n-agent-5-radar-social",
-    name: "Agent 5 — Radar Social TikTok & IG",
+    name: "[RADAR] Agent 5 — Radar Social TikTok & IG",
     source: "n8n",
     phase: "P1",
     mission:
-      "Repère quotidiennement 5 vidéos FR via Serper et envoie des commentaires humains sans autopromo.",
+      "Repère quotidiennement 5 vidéos FR via Serper et envoie des commentaires humains sans autopromo via Radar Bot (exclusif).",
     command: "social_engagement_queue",
     workflowId: "T6eu0lPNqoH4nvlN",
   },
@@ -311,7 +341,7 @@ async function fetchDashboardPayload(
     supabaseAdmin
       .from("seo_content_backlog")
       .select(
-        "id, slug, title, target_query, page_type, event_type, market, priority, status, assigned_agent, notes, created_at, updated_at"
+        "id, slug, title, target_query, page_type, event_type, market, priority, status, assigned_agent, notes, source_signal, target_route_type, telegram_message_id, draft_guide_id, created_at, updated_at"
       )
       .order("created_at", { ascending: false })
       .limit(100),
@@ -362,10 +392,6 @@ async function fetchDashboardPayload(
   }
 
   const n8nStatsBySlug: Record<string, { count: number; lastAt: string | null }> = {
-    "n8n-agent-1-reddit": {
-      count: opportunitiesRes.count ?? 0,
-      lastAt: opportunitiesRes.data?.[0]?.created_at ?? null,
-    },
     "n8n-agent-2-creatives": {
       count: creativesRes.count ?? 0,
       lastAt: creativesRes.data?.[0]?.created_at ?? null,
@@ -395,7 +421,7 @@ async function fetchDashboardPayload(
           : runInfo?.count ?? 0,
       lastRunAt:
         agent.source === "n8n"
-          ? n8nStat?.lastAt ?? runInfo?.lastRun?.created_at ?? null
+          ? runInfo?.lastRun?.created_at ?? n8nStat?.lastAt ?? null
           : runInfo?.lastRun?.created_at ?? null,
       lastStatus:
         runInfo?.lastRun?.status ??
@@ -407,10 +433,19 @@ async function fetchDashboardPayload(
   });
 
   const backlogActiveCount = backlog.filter(
-    (b) => b.status === "idea" || b.status === "briefed" || b.status === "draft"
+    (b) =>
+      b.status === "idea" ||
+      b.status === "proposed" ||
+      b.status === "approved" ||
+      b.status === "briefed" ||
+      b.status === "draft"
   ).length;
   const backlogP0Count = backlog.filter(
-    (b) => b.priority === "P0" && b.status !== "published" && b.status !== "archived"
+    (b) =>
+      b.priority === "P0" &&
+      b.status !== "published" &&
+      b.status !== "rejected" &&
+      b.status !== "archived"
   ).length;
 
   const sevenDaysAgoMs = Date.now() - 7 * DAY_MS;
@@ -488,9 +523,12 @@ const ALLOWED_PAGE_TYPES = new Set([
 const ALLOWED_PRIORITIES = new Set(["P0", "P1", "P2"]);
 const ALLOWED_BACKLOG_STATUSES = new Set([
   "idea",
+  "proposed",
+  "approved",
   "briefed",
   "draft",
   "published",
+  "rejected",
   "archived",
 ]);
 

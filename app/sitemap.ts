@@ -6,11 +6,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticDate = new Date("2026-12-01T00:00:00.000Z");
   const guideSlugs = await fetchPublishedSeoGuideSlugs();
 
+  let latestGuideDate = staticDate;
   const guideEntries: MetadataRoute.Sitemap = guideSlugs.map((item) => {
     const parsed = new Date(item.updatedAt);
+    const validDate = Number.isNaN(parsed.getTime()) ? staticDate : parsed;
+    if (validDate.getTime() > latestGuideDate.getTime()) {
+      latestGuideDate = validDate;
+    }
     return {
       url: `${LEGAL_CONFIG.appUrl}/idees-cadeaux/${encodeURIComponent(item.slug)}`,
-      lastModified: Number.isNaN(parsed.getTime()) ? staticDate : parsed,
+      lastModified: validDate,
       changeFrequency: "weekly",
       priority: 0.8,
     };
@@ -31,7 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     {
       url: `${LEGAL_CONFIG.appUrl}/idees-cadeaux`,
-      lastModified: new Date(),
+      lastModified: latestGuideDate,
       changeFrequency: "weekly",
       priority: 0.9,
     },

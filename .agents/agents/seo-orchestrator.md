@@ -18,12 +18,21 @@ Tu coordonnes le groupe d'agents SEO/GEO de Jolylist (`https://www.jolylist.com`
 6. `veille-communautes` — Brouillons de réponses utiles (90 % conseil / 10 % produit) sur Reddit FR/CH/BE et forums (zéro post auto).
 7. `fraicheur-maillage` — Maintenance mensuelle des guides > 60 jours, liens marchands cassés et maillage interne.
 
-### Workflows n8n complémentaires (VPS)
-- **Agent 1 (`Wf7JwbD1VxI76hxK`)** : Veille Reddit via F5Bot (`growth_opportunities`).
-- **Agent 2 (`prfeZC43PUyEcjgH`)** & **Agent 2b (`AAZdJvfBzqL3Ev2d`)** : Carrousels (`growth_creatives`) & publication 1-tap IG/Pinterest/TikTok Brouillon.
-- **Agent 3 (`GVs8L1vS7JV66oKb`)** : Génération guides SEO `seo_gift_guides`.
-- **Agent 4a/4b (`Br72XmlBcwU4DKb7` / `kA3acFFw8YBjG9VD`)** : Prospection blogs & créatrices (`growth_prospects`).
-- **Agent 5 (`T6eu0lPNqoH4nvlN`)** : Radar Social TikTok & IG FR (`social_engagement_queue`).
+### Workflows n8n — 11 workflows par pôle & 5 bots Telegram (VPS Hostinger)
+
+| Pôle | Workflow ID | Nom & Rôle | Bot Telegram |
+| :--- | :--- | :--- | :--- |
+| **`[SEO]`** | `x4l5LFY0SK05g8iG` | **N1** — Radar Tendances, Actu & Concurrence (lundi 07h30 CET, plafond 2 sujets/semaine en `proposed`, anti-cannibalisation, boutons `seo_n1:*`) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) |
+| **`[SEO]`** | `fErHhpBpf5gGVoIX` | **N2** — Routeur Telegram SEO & Producteur Guides (1 seul `Telegram Trigger` pour `seo_n1:*` & `seo_n2:*`, brouillon `seo_gift_guides` + N3 inline + kit social + publication/revalidation) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) |
+| **`[SEO]`** | `FcPLfDUOoBQetMmA` | **N3** — Backfill Liens Guides SEO (Agent 3b, enrichissement liens marchands hors Amazon & images, validé 24/24) | Aucun (manuel/ponctuel) |
+| **`[SEO]`** | `bC2VO9eBIVJqKtYj` | **N5** — Sentinelle Santé SEO & Récap Hebdo (dimanche 18h00 CET, `/sitemap.xml`, guides, backlog & runs) | **`SEO Studio`** (`5fk9Ivn89IbGpOYz`) |
+| **`[GEO]`** | `LTJ1Bzq4WTWc1Mub` | **N4** — Veille Communautés & Signaux GEO FR-CH-BE (mar & jeu 09h00 CET via Serper, brouillons 90/10 en copier-coller manuel sans callback, 0 autopost) | **`GEO veille`** (`WZ38ET6wfXdoLfTd`) |
+| **`[GROWTH]`** | `prfeZC43PUyEcjgH` | **Agent 2** — Visuels Pinterest & Carrousels TikTok (`growth_creatives`, actif) | **`growth`** (`9xdo76OIR5WKJyNh`) |
+| **`[GROWTH]`** | `AAZdJvfBzqL3Ev2d` | **Agent 2b** — Social Publisher 1-tap IG/Pinterest/TikTok Brouillon (inactif) | **`growth`** (`9xdo76OIR5WKJyNh`) |
+| **`[PROSPECTION]`** | `Br72XmlBcwU4DKb7` | **Agent 4a** — Prospection Blogs & Créatrices (`growth_prospects`, actif) | **`Prospection`** (`jBMcyMGXlTmYHEwT`) |
+| **`[PROSPECTION]`** | `kA3acFFw8YBjG9VD` | **Agent 4b** — Relances Prospection J+3 (actif) | **`Prospection`** (`jBMcyMGXlTmYHEwT`) |
+| **`[RADAR]`** | `T6eu0lPNqoH4nvlN` | **Agent 5** — Radar Social TikTok & IG FR (`social_engagement_queue`, actif, Schedule uniquement) | **`Radar Bot`** (`kUMvmSfktCOAahPi`, exclusif) |
+| **`[AFFILIATION]`** | `UHZx8MnWdsyzaJH3` | **Sync Catalogue Awin** (prêt Phase B, inactif) | Aucun |
 
 ## Cycle hebdomadaire recommandé
 1. **Audit (`seo-tech-audit`)** : lancer `node scripts/seo-agents/audit-seo-tech.mjs` et relever les alertes prioritaires.

@@ -25,9 +25,18 @@ import { cn } from "@/lib/utils";
 
 type AuthState = "loading" | "not-found" | "passcode-required" | "ready" | "error";
 type AgentFilter = "all" | "antigravity" | "n8n";
-type BacklogStatus = "idea" | "briefed" | "draft" | "published" | "archived";
+type BacklogStatus =
+  | "idea"
+  | "proposed"
+  | "approved"
+  | "briefed"
+  | "draft"
+  | "published"
+  | "rejected"
+  | "archived";
 type BacklogPriority = "P0" | "P1" | "P2";
 type PageType = "guide-pratique" | "modele-de-liste" | "comparatif-neutre";
+type TargetRouteType = "supabase_guide" | "nextjs_pillar";
 
 interface SeoAgentCard {
   slug: string;
@@ -55,6 +64,10 @@ interface BacklogRow {
   status: BacklogStatus;
   assigned_agent: string;
   notes: string | null;
+  source_signal?: string | null;
+  target_route_type?: TargetRouteType | null;
+  telegram_message_id?: string | null;
+  draft_guide_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -126,10 +139,18 @@ const ADMIN_PASSCODE_STORAGE_KEY = "cadeaubot_admin_passcode";
 
 const STATUS_LABELS: Record<BacklogStatus, string> = {
   idea: "Idée",
+  proposed: "Proposé (N1)",
+  approved: "Validé",
   briefed: "Briefé",
   draft: "Brouillon",
   published: "Publié",
+  rejected: "Rejeté",
   archived: "Archivé",
+};
+
+const ROUTE_TYPE_LABELS: Record<TargetRouteType, string> = {
+  supabase_guide: "Guide Supabase",
+  nextjs_pillar: "Page Pilier Next.js",
 };
 
 const PAGE_TYPE_LABELS: Record<PageType, string> = {
@@ -206,6 +227,9 @@ export function AdminSeoDashboardClient() {
   const [agentFilter, setAgentFilter] = useState<AgentFilter>("all");
   const [backlogFilter, setBacklogFilter] = useState<"all" | BacklogStatus>("all");
   const [runAgentFilter, setRunAgentFilter] = useState("all");
+  const [runSourceFilter, setRunSourceFilter] = useState<
+    "all" | "n8n" | "antigravity" | "script"
+  >("all");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
@@ -422,9 +446,16 @@ export function AdminSeoDashboardClient() {
 
   const filteredRuns = useMemo(() => {
     const list = data?.recentRuns ?? [];
-    if (runAgentFilter === "all") return list;
-    return list.filter((r) => r.agent_slug === runAgentFilter);
-  }, [data?.recentRuns, runAgentFilter]);
+    return list.filter((r) => {
+      if (runSourceFilter !== "all" && r.agent_source !== runSourceFilter) {
+        return false;
+      }
+      if (runAgentFilter !== "all" && r.agent_slug !== runAgentFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [data?.recentRuns, runAgentFilter, runSourceFilter]);
 
   if (authState === "loading") {
     return (
@@ -524,6 +555,10 @@ export function AdminSeoDashboardClient() {
   }
 
   const { kpis, guideHealth } = data;
+  const antigravityCount = data.agents.filter(
+    (a) => a.source === "antigravity"
+  ).length;
+  const n8nCount = data.agents.filter((a) => a.source === "n8n").length;
   const uniqueRunSlugs = Array.from(
     new Set(data.recentRuns.map((r) => r.agent_slug))
   );
@@ -550,7 +585,7 @@ export function AdminSeoDashboardClient() {
             Escouade SEO/GEO &amp; Journal d&apos;activité
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Pilote tes 7 skills Antigravity, tes 5 workflows n8n et ton backlog éditorial au même endroit.
+            Pilote tes {antigravityCount} skills Antigravity, tes {n8nCount} workflows n8n (N1–N5 + growth) et ton backlog éditorial au même endroit.
           </p>
         </div>
 
@@ -683,9 +718,9 @@ export function AdminSeoDashboardClient() {
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                ["all", "Tous (12)"],
-                ["antigravity", "Antigravity (7)"],
-                ["n8n", "n8n (5)"],
+                ["all", `Tous (${data.agents.length})`],
+                ["antigravity", `Antigravity (${antigravityCount})`],
+                ["n8n", `n8n (${n8nCount})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -789,6 +824,7 @@ export function AdminSeoDashboardClient() {
                     </button>
                   ) : (
                     <span className="font-mono text-[10px] text-stone-500">
+                      {agent.workflowId ? `${agent.workflowId} • ` : ""}
                       {agent.command}
                     </span>
                   )}
@@ -819,10 +855,13 @@ export function AdminSeoDashboardClient() {
               className="rounded-full border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700"
             >
               <option value="all">Tous statuts</option>
+              <option value="proposed">Proposé (N1)</option>
+              <option value="approved">Validé</option>
               <option value="idea">Idée</option>
               <option value="briefed">Briefé</option>
               <option value="draft">Brouillon</option>
               <option value="published">Publié</option>
+              <option value="rejected">Rejeté</option>
               <option value="archived">Archivé</option>
             </select>
             <button
@@ -949,12 +988,43 @@ export function AdminSeoDashboardClient() {
                         {item.notes && (
                           <p className="mt-1 text-[11px] text-stone-500">{item.notes}</p>
                         )}
+                        {item.source_signal && (
+                          <p className="mt-1 text-[11px] text-stone-500">
+                            Signal :{" "}
+                            {item.source_signal.startsWith("https://") ? (
+                              <a
+                                href={item.source_signal}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-900"
+                              >
+                                Source
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ) : (
+                              <span>{item.source_signal}</span>
+                            )}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-stone-700">
                         <p>{PAGE_TYPE_LABELS[item.page_type] || item.page_type}</p>
                         <p className="mt-0.5 text-stone-500">
                           {item.event_type} • {item.market}
                         </p>
+                        {item.target_route_type && (
+                          <span
+                            className={cn(
+                              "mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                              item.target_route_type === "nextjs_pillar"
+                                ? "bg-emerald-50 text-emerald-900"
+                                : "bg-stone-100 text-stone-700"
+                            )}
+                          >
+                            {ROUTE_TYPE_LABELS[item.target_route_type] ||
+                              item.target_route_type}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <span
@@ -1028,18 +1098,34 @@ export function AdminSeoDashboardClient() {
               <Activity className="h-4 w-4 text-emerald-700" />
               Journal des exécutions
             </h2>
-            <select
-              value={runAgentFilter}
-              onChange={(e) => setRunAgentFilter(e.target.value)}
-              className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-700"
-            >
-              <option value="all">Tous agents</option>
-              {uniqueRunSlugs.map((slug) => (
-                <option key={slug} value={slug}>
-                  {slug}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={runSourceFilter}
+                onChange={(e) =>
+                  setRunSourceFilter(
+                    e.target.value as "all" | "n8n" | "antigravity" | "script"
+                  )
+                }
+                className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-700"
+              >
+                <option value="all">Toutes sources</option>
+                <option value="n8n">n8n</option>
+                <option value="antigravity">antigravity</option>
+                <option value="script">script</option>
+              </select>
+              <select
+                value={runAgentFilter}
+                onChange={(e) => setRunAgentFilter(e.target.value)}
+                className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-700"
+              >
+                <option value="all">Tous agents</option>
+                {uniqueRunSlugs.map((slug) => (
+                  <option key={slug} value={slug}>
+                    {slug}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="mt-4 space-y-3">
