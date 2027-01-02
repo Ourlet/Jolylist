@@ -21,9 +21,11 @@ interface CreativeSlideData {
 
 interface SlideRenderInput {
   creativeId?: string;
+  format?: string;
   slideIndex?: number;
   totalSlides?: number;
   bgImageUrl?: string;
+  productImageUrl?: string;
   badge?: string;
   title?: string;
   subtitle?: string;
@@ -43,6 +45,7 @@ function cleanSatoriText(value: unknown, maxLen: number): string {
   if (!base) return "";
 
   const stripped = base
+    .normalize("NFC")
     .replace(
       /[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0E\uFE0F\u200D\u20E3\u200B-\u200F\u2600-\u27BF\u{1F000}-\u{1FAFF}]/gu,
       ""
@@ -182,9 +185,11 @@ async function parseSlideRequest(request: Request): Promise<{
   return {
     input: {
       creativeId: readString("creativeId")?.trim(),
+      format: readString("format")?.trim(),
       slideIndex: readInt("slideIndex"),
       totalSlides: readInt("totalSlides"),
       bgImageUrl: bgImageUrl?.trim(),
+      productImageUrl: readString("productImageUrl")?.trim(),
       badge: readString("badge"),
       title: readString("title"),
       subtitle: readString("subtitle"),
@@ -297,15 +302,249 @@ async function handleRenderSlide(request: Request): Promise<Response> {
     (typeof slideItem?.bgImageUrl === "string" ? slideItem.bgImageUrl : "") ||
     (typeof slideItem?.imageUrl === "string" ? slideItem.imageUrl : "");
 
+  const isFacebook4x5 =
+    String(input.format ?? "")
+      .trim()
+      .toLowerCase() === "facebook_4x5";
+
   const isLegacyPinterest =
+    !isFacebook4x5 &&
     String(creativeRow?.format ?? "")
       .trim()
       .toLowerCase() === "pinterest_pin" &&
     !hasExplicitBgParam &&
     input.slideIndex === undefined;
 
-  const width = isLegacyPinterest ? 1000 : 1080;
-  const height = isLegacyPinterest ? 1500 : 1920;
+  const width = isFacebook4x5 ? 1080 : isLegacyPinterest ? 1000 : 1080;
+  const height = isFacebook4x5 ? 1350 : isLegacyPinterest ? 1500 : 1920;
+
+  if (isFacebook4x5) {
+    const productDataUri = input.productImageUrl
+      ? await fetchBgImageAsDataUri(input.productImageUrl)
+      : null;
+
+    const fbTitleSize = productDataUri
+      ? title.length > 36
+        ? 60
+        : 68
+      : title.length > 36
+        ? 72
+        : 82;
+    const fbFooterLabel = pillCta || "Lien en 1er commentaire";
+
+    const fbImage = new ImageResponse(
+      (
+        <div
+          style={{
+            width,
+            height,
+            position: "relative",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            backgroundImage:
+              "linear-gradient(155deg, #1B4332 0%, #143627 55%, #0F291E 100%)",
+            color: "#FFFFFF",
+            fontFamily: "sans-serif",
+            paddingTop: 92,
+            paddingLeft: 80,
+            paddingRight: 80,
+            paddingBottom: 74,
+            overflow: "hidden",
+          }}
+        >
+          {/* Accents graphiques discrets aux couleurs Jolylist */}
+          <div
+            style={{
+              position: "absolute",
+              top: -120,
+              right: -120,
+              width: 420,
+              height: 420,
+              borderRadius: 999,
+              backgroundColor: "rgba(250, 247, 242, 0.06)",
+              display: "flex",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              bottom: -140,
+              left: -100,
+              width: 380,
+              height: 380,
+              borderRadius: 999,
+              backgroundColor: "rgba(200, 109, 81, 0.14)",
+              display: "flex",
+            }}
+          />
+
+          {/* Bloc supérieur : en-tête + titre + sous-titre */}
+          <div
+            style={{
+              position: "relative",
+              display: "flex",
+              flexDirection: "column",
+              width: "100%",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                width: "100%",
+                marginBottom: productDataUri ? 44 : 68,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: "#FAF7F2",
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                Jolylist
+              </span>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#F9EAE6",
+                  color: "#A64B3A",
+                  borderRadius: 999,
+                  padding: "12px 26px",
+                  fontSize: 22,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.05em",
+                }}
+              >
+                {badge}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                width: 96,
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: "#C86D51",
+                marginBottom: 34,
+              }}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                fontSize: fbTitleSize,
+                fontWeight: 800,
+                lineHeight: 1.1,
+                color: "#FFFFFF",
+                textAlign: "left",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              {title}
+            </div>
+
+            {subtitle && (
+              <div
+                style={{
+                  display: "flex",
+                  marginTop: 30,
+                  fontSize: productDataUri ? 32 : 36,
+                  fontWeight: 400,
+                  lineHeight: 1.38,
+                  color: "rgba(250, 247, 242, 0.90)",
+                  textAlign: "left",
+                }}
+              >
+                {subtitle}
+              </div>
+            )}
+          </div>
+
+          {/* Carte produit vérifiée optionnelle */}
+          {productDataUri && (
+            <div
+              style={{
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "100%",
+                height: 380,
+                backgroundColor: "#FFFFFF",
+                borderRadius: 28,
+                padding: 24,
+                marginTop: 32,
+                marginBottom: 24,
+                boxShadow: "0 18px 40px rgba(0, 0, 0, 0.22)",
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={productDataUri}
+                alt=""
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: "100%",
+                  objectFit: "contain",
+                }}
+              />
+            </div>
+          )}
+
+          {/* Pied éditorial sobre (zéro faux bouton non cliquable) */}
+          <div
+            style={{
+              position: "relative",
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              width: "100%",
+              paddingTop: 28,
+              borderTop: "1px solid rgba(250, 247, 242, 0.22)",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 28,
+                fontWeight: 500,
+                color: "rgba(250, 247, 242, 0.85)",
+              }}
+            >
+              {fbFooterLabel}
+            </span>
+            <span
+              style={{
+                fontSize: 26,
+                fontWeight: 600,
+                color: "rgba(250, 247, 242, 0.65)",
+              }}
+            >
+              jolylist.com
+            </span>
+          </div>
+        </div>
+      ),
+      {
+        width,
+        height,
+      }
+    );
+
+    fbImage.headers.set("Cache-Control", "no-store");
+    fbImage.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return fbImage;
+  }
 
   const bgDataUri = candidateBgUrl
     ? await fetchBgImageAsDataUri(candidateBgUrl)
